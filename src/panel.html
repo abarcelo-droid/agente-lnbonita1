@@ -88748,6 +88748,18 @@ function spAyudaHtml(d) {
     + 'curso</strong> —lo cerrado lo descarta la consulta, antes del tope—, así que una orden parada '
     + 'hace meses esperando tu firma te aparece igual.</div>';
 
+  // ── Cambiar a quién le toca un paso (V1154) ──
+  html += '<h3>Si cambia quién hace un paso <span class="sp-chica">V1154</span></h3>'
+    + '<p>Un administrador cambia quién está habilitado en cada paso desde <strong>Circuito y avisos → '
+    + 'Cambiar</strong>. <strong>El cambio vale en el acto para todo lo que ya está esperando en ese '
+    + 'paso</strong>, no sólo para lo que se pida de ahí en adelante: si hoy firma una persona y se '
+    + 'pone a otra, todas las órdenes pendientes de firma le aparecen enseguida en <strong>Me toca a mí'
+    + '</strong> a la nueva. Al guardar, el panel dice cuántas había esperando.</p>'
+    + '<p>Así ninguna orden queda dando vueltas a nombre de alguien que ya no hace ese paso. Lo que '
+    + '<strong>no</strong> cambia es el recorrido de una solicitud ya iniciada, ni la regla de que una '
+    + 'misma persona no puede hacer dos pasos incompatibles del mismo pago: si el firmante nuevo '
+    + 'autorizó ese pago, ése no lo puede firmar él.</p>';
+
   // ── Comprador ──
   var pAut = spPasoDe(d, 'autorizacion');
   html += '<h3>Si vos pedís pagos</h3><ol style="padding-left:20px">'
@@ -89024,7 +89036,9 @@ function spCircuitoRender() {
 
   html += '<div class="sp-chica" style="margin-bottom:10px">Versión ' + c.version.version
     + ' · Los pasos y las plantillas de mail se editan por API; acá se asigna <strong>quién está habilitado</strong> '
-    + 'en cada paso, que es lo que hace falta para que el circuito no dependa de los administradores.</div>';
+    + 'en cada paso, que es lo que hace falta para que el circuito no dependa de los administradores. '
+    + '<strong>El cambio vale también para lo que ya está esperando en ese paso</strong>: no hace falta '
+    + 'volver a pedir nada (V1154).</div>';
 
   html += '<div class="ab-table-wrap"><table class="pa-tbl" style="font-size:12px"><thead><tr>'
     + '<th>Paso</th><th>Etiqueta interna</th><th>Habilitados hoy</th><th style="width:110px"></th>'
@@ -89232,7 +89246,14 @@ function spAutGuardar() {
       if (r.validacion && !r.validacion.ok) {
         alert('Se guardó, pero el circuito quedó con problemas:\n\n' + r.validacion.errores.join('\n'));
       } else {
-        toast('✓ Habilitados actualizados', 'ok');
+        // V1154: la asignación vale también para lo que YA estaba esperando en ese paso.
+        // Se dice cuántas, porque es justo lo que el que reasigna quiere saber.
+        var n = r.en_espera || 0;
+        toast('✓ Habilitados actualizados' + (n
+          ? ' · ' + n + (n === 1 ? ' solicitud que esperaba' : ' solicitudes que esperaban')
+            + ' en «' + (r.paso_nombre || 'este paso') + '» ya le' + (n === 1 ? '' : 's')
+            + ' aparece' + (n === 1 ? '' : 'n') + ' a los nuevos'
+          : ''), 'ok');
       }
       spCircuitoCargar();
     });

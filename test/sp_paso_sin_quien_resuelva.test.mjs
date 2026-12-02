@@ -72,14 +72,18 @@ function base() {
   return db;
 }
 
+// Cuántas veces el guardado le pidió al motor que olvide los habilitados que tenía en
+// memoria (V1154): sin eso, las solicitudes en vuelo seguirían viendo la lista vieja.
+let olvidos = 0;
 function rutas(db) {
-  return new Function('db', 'versionActiva', 'armarSnapshot', 'validarDefinicion', [
+  return new Function('db', 'versionActiva', 'armarSnapshot', 'validarDefinicion', 'olvidarHabilitadosVigentes', [
     linea(/^const bad = .*;$/m),
     linea(/^const noEncontrado = .*;$/m),
     linea(/^const esAdmin = .*;$/m),
     SP.slice(SP.indexOf('const wrap = (fn) => (req, res) => {'), SP.indexOf('\n};', SP.indexOf('const wrap = (fn)')) + 3),
     'return { autorizados: wrap(' + handler("router.put('/circuito/pasos/:clave/autorizados'") + ') };',
-  ].join('\n'))(db, () => ({ id: 1 }), () => ({ pasos: [], autorizados: {} }), () => ({ ok: true, errores: [], warnings: [] }));
+  ].join('\n'))(db, () => ({ id: 1 }), () => ({ pasos: [], autorizados: {} }), () => ({ ok: true, errores: [], warnings: [] }),
+    () => { olvidos++; });
 }
 const llamar = (h, req) => {
   const res = { code: 200, body: null, status(c) { this.code = c; return this; }, json(o) { this.body = o; return this; } };
