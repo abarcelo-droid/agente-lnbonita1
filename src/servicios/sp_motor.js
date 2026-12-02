@@ -14,9 +14,12 @@ export { HITOS_OBLIGATORIOS };
 const err = (status, msg, extra) => Object.assign(new Error(msg), { status, extra });
 
 // ── Snapshot de la definición ─────────────────────────────────────────────
-// Se aplana el grafo a JSON y la solicitud se lo queda. El motor resuelve SIEMPRE
-// contra el snapshot: editar la configuración no puede cambiar el circuito de una
-// solicitud que ya está en vuelo.
+// Se aplana el grafo a JSON y la solicitud se lo queda. Lo que se congela es el
+// CAMINO —pasos, transiciones, segregación de funciones—: editar la configuración
+// no puede cambiarle el recorrido a una solicitud que ya está en vuelo.
+//
+// QUIÉN está habilitado en cada paso, en cambio, NO se congela: ver
+// conHabilitadosVigentes() más abajo.
 
 export function armarSnapshot(versionId) {
   const pasos = db.prepare('SELECT * FROM sp_pasos WHERE version_id=? ORDER BY orden, id').all(versionId);
@@ -48,6 +51,75 @@ export function armarSnapshot(versionId) {
     plantillas: plant
   };
 }
+
+// ── LOS HABILITADOS SE LEEN EN VIVO, NO DEL SNAPSHOT (V1154) ─────────────
+//
+// Pablo, 2/12/2026: «si hoy la firma la tiene Pablo y ponemos a Andrés como
+// firmante, que automáticamente todo lo que está pendiente de firma también le
+// aparezca a Andrés, porque si no en el medio perdemos circuito».
+//
+// Hasta acá la lista de habilitados viajaba congelada adentro de cada solicitud.
+// Cambiar a alguien en «Circuito y avisos» sólo valía para las solicitudes NUEVAS:
+// las que ya estaban en vuelo seguían esperando a la persona de antes —que capaz ya
+// no está, que es justo por qué se la cambió—, el nuevo no las veía en «Me toca a
+// mí», y la orden quedaba dando vueltas sin dueño. Se vio con SP-2026-0558: parada
+// en «Fechas de pago» esperando a quien tenía ese paso cuando se pidió, mientras el
+// circuito ya decía otra persona.
+//
+// Por eso la asignación se toma SIEMPRE de la versión activa del circuito, con la
+// misma clave de paso. Si el paso ya no existe en la versión activa, se busca uno
+// con el mismo hito (es el mismo acto: autorizar, firmar); y si tampoco hay, queda
+// la lista congelada, que es mejor que dejar el paso sin nadie.
+//
+// Lo que NO cambia: el camino, y la segregación de funciones, que se sigue
+// evaluando contra el historial de ESTA solicitud. Si el firmante nuevo autorizó
+// ese mismo pago, no lo puede firmar.
+export function conHabilitadosVigentes(def, vigentes) {
+  if (!def || !vigentes || !vigentes.autorizados) return def;
+  const porClave = vigentes.autorizados;
+  const porHito = {};
+  for (const p of (vigentes.pasos || [])) {
+    if (!p.hito) continue;
+    (porHito[p.hito] = porHito[p.hito] || []).push(p.clave);
+  }
+  const autorizados = { ...(def.autorizados || {}) };
+  for (const p of (def.pasos || [])) {
+    if (Object.prototype.hasOwnProperty.call(porClave, p.clave)) {
+      autorizados[p.clave] = porClave[p.clave];
+    } else if (p.hito && (porHito[p.hito] || []).length === 1) {
+      // Con DOS pasos del mismo hito no se adivina cuál es: queda lo congelado.
+      autorizados[p.clave] = porClave[porHito[p.hito][0]] || autorizados[p.clave];
+    }
+  }
+  return { ...def, autorizados };
+}
+
+// Los habilitados de la versión activa. Se guardan unos segundos porque la bandeja
+// los pide una vez por fila (hasta 400), y se olvidan apenas alguien los edita.
+let _vigentes = null;
+const VIGENTES_TTL_MS = 5000;
+export function habilitadosVigentes() {
+  if (_vigentes && Date.now() - _vigentes.at < VIGENTES_TTL_MS) return _vigentes.data;
+  let data = null;
+  try {
+    const v = db.prepare(`
+      SELECT v.id FROM sp_flujo_versiones v JOIN sp_flujos f ON f.id = v.flujo_id
+       WHERE v.estado='activa' AND f.activo=1 AND f.clave='pago_proveedor'`).get();
+    if (v) {
+      const pasos = db.prepare('SELECT id, clave, hito FROM sp_pasos WHERE version_id=?').all(v.id);
+      const leer = db.prepare('SELECT tipo, usuario_id, rol, area_id, watcher FROM sp_paso_autorizados WHERE paso_id=?');
+      const autorizados = {};
+      for (const p of pasos) autorizados[p.clave] = leer.all(p.id);
+      data = { version_id: v.id, pasos: pasos.map(p => ({ clave: p.clave, hito: p.hito })), autorizados };
+    }
+  } catch (e) {
+    // Si no se puede leer, se sigue con lo congelado: peor sería trabar la bandeja.
+    console.error('[SP] No se pudieron leer los habilitados vigentes:', e.message);
+  }
+  _vigentes = { at: Date.now(), data };
+  return data;
+}
+export function olvidarHabilitadosVigentes() { _vigentes = null; }
 
 // ── Validación de la definición ───────────────────────────────────────────
 // Corre al validar Y de nuevo al activar. La parte estructural (grafo, caminos,

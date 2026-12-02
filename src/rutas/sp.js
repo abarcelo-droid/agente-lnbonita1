@@ -13,7 +13,8 @@ import { subirArchivo, obtenerArchivo, storageConfigurado } from '../servicios/s
 import {
   armarSnapshot, validarDefinicion, resolverAutorizados, bloqueadoPorSoD, sodOmitida,
   accionesDisponibles, aplicarCambioDePaso, registrarEvento
-, destinoDevolucion, pasoInicio, destinosDevolucion} from '../servicios/sp_motor.js';
+, destinoDevolucion, pasoInicio, destinosDevolucion,
+  conHabilitadosVigentes, habilitadosVigentes, olvidarHabilitadosVigentes } from '../servicios/sp_motor.js';
 import { encolar, render, procesarEnBackground } from '../servicios/sp_outbox.js';
 import { CANALES, ETIQUETA_CANAL, pideCanal, canalDeLinea, resumenCanales } from '../servicios/sp_canal.js';
 // El cerrojo de empresa. Antes cada router tenia su propia copia de esta
@@ -529,11 +530,23 @@ router.put('/circuito/pasos/:clave/autorizados', wrap((req, res) => {
     }
   })();
 
+  // Las solicitudes en vuelo toman la asignación nueva en el acto (V1154): no hay
+  // que esperar los segundos de la memoria de la bandeja.
+  olvidarHabilitadosVigentes();
+
   // Se revalida DESPUÉS de guardar y se devuelve el resultado: si la edición dejó
   // el circuito trabado, el usuario tiene que verlo ahora, no cuando una solicitud
   // se clave.
   const val = validarDefinicion(armarSnapshot(v.id));
-  res.json({ ok: true, validacion: val });
+  // Y se dice cuántas estaban esperando en ese paso: son las que acaban de cambiar
+  // de manos. Sin el número, el que reasigna no sabe si movió algo o nada.
+  let enEspera = 0;
+  try {
+    enEspera = db.prepare(`SELECT COUNT(*) AS n FROM sp_solicitudes
+      WHERE paso_actual_clave=? AND estado_global='en_curso' AND eliminado_en IS NULL`)
+      .get(paso.clave).n;
+  } catch (e) { enEspera = 0; }
+  res.json({ ok: true, validacion: val, en_espera: enEspera, paso_nombre: paso.nombre });
 }));
 
 // A quién le puede pedir el OK el solicitante: los habilitados del paso de
@@ -682,7 +695,10 @@ function getSol(soc, id) {
   if (!s) throw noEncontrado('Solicitud no encontrada');
   return s;
 }
-const defDe = (sol) => JSON.parse(sol.def_snapshot_json);
+// El camino es el congelado de la solicitud; QUIÉN resuelve cada paso es el de
+// hoy (V1154, ver conHabilitadosVigentes en sp_motor.js). Todo lo que decide a
+// quién le toca —bandejas, permiso para actuar, avisos— pasa por acá.
+const defDe = (sol) => conHabilitadosVigentes(JSON.parse(sol.def_snapshot_json), habilitadosVigentes());
 
 function numeroNuevo(soc) {
   const anio = new Date().getFullYear();
