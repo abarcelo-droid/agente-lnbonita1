@@ -117,6 +117,7 @@ function rutas(db, { detalleMax } = {}) {
     '  restablecer: ' + handler("router.delete('/rubros'") + ',',
     '  detalle: ' + handler("router.get('/detalle'") + ',',
     '  noBalancea: ' + handler("router.get('/no-balancea'") + ',',
+    '  reclamos: ' + handler("router.put('/reclamos'") + ',',
     '  ajusteNuevo: ' + handler("router.post('/ajustes'") + ',',
     '  ajusteCorregir: ' + handler("router.put('/ajustes/:id'") + ',',
     '  ajusteEliminar: ' + handler("router.delete('/ajustes/:id'") + ',',
@@ -874,7 +875,7 @@ test('la solapa en la pantalla: el día cerrado, al abrirlo sus asientos y rengl
   assert.match(s, /Otros 2 asientos de esos días no cierran solos pero se compensan de a dos/);
   pintar(NB, { '2026-07-06': true });
   assert.match(els['pla-nb-tabla'].innerHTML,
-    /<td>Asiento 373340<\/td><td>1 renglón · <span style="font-weight:400;color:var\(--mut\)">Un solo renglón<\/span><\/td>/);
+    /<td><label class="pla-nb-rec"[^>]*><input type="checkbox" data-as="373340" data-f="2026-07-06" onchange="plaNbReclamo\(this\)">Reclamado<\/label>Asiento 373340<\/td><td>1 renglón · <span style="font-weight:400;color:var\(--mut\)">Un solo renglón<\/span><\/td>/);
   // Con un solo asiento no hay patrón que contar: el resumen no inventa uno.
   assert.ok(!els['pla-nb-resumen'].innerHTML.includes('El patrón que más se repite'));
   assert.match(els['pla-nb-tabla'].innerHTML, /1\.1\.03\.01\.000\.6105 · CENCOSUD/);
@@ -1979,9 +1980,9 @@ test('No balancea: la hoja de asientos lleva uno por fila y cierra con el total 
     ['P&L Abasto — asientos que no balancean'],
     ['Período', 'Jul 2026 a Sep 2026'],
     [],
-    ['Fecha', 'Asiento', 'Cuentas del asiento', 'Debe', 'Haber', 'Diferencia (debe − haber)'],
-    ['09/09/2026', '380782', 'CENCOSUD + VENTAS', 1796256, 1596672, 199584],
-    ['06/07/2026', '373340', 'CENCOSUD', 0, 12323225.19, -12323225.19],
+    ['Fecha', 'Asiento', 'Cuentas del asiento', 'Debe', 'Haber', 'Diferencia (debe − haber)', 'Reclamado'],
+    ['09/09/2026', '380782', 'CENCOSUD + VENTAS', 1796256, 1596672, 199584, ''],
+    ['06/07/2026', '373340', 'CENCOSUD', 0, 12323225.19, -12323225.19, ''],
     [],
     ['TOTAL', '2 asientos', '', 1796256, 13919897.19, -12123641.19]]);
   // El total del pie tiene que dar la diferencia que el servidor informa para el período: si
@@ -3389,4 +3390,109 @@ test('manual V1070: el ajuste pendiente, y lo que sigue valiendo', () => {
   assert.match(M, /<b>Vaciar<\/b> un ajuste que ya tenía importes <b>no<\/b> es la manera de sacarlo/);
   assert.ok(!/Un ajuste no puede quedar sin importes/.test(M), 'el manual sigue diciendo lo contrario');
   assert.match(M, /<span class="ver">V1070<\/span> Un ajuste manual puede quedar pendiente/);
+});
+
+// ══ V1155 · «YA LO RECLAMÉ» ═══════════════════════════════════════════════════════
+// Pablo, 3/12/2026: «en el NO BALANCEA poneme un BOX para ver si ya hice el reclamo o no».
+
+function cargarDosQueNoBalancean(db, R) {
+  const N = Object.assign({}, NOMBRES, { '1.1.03.01.000.6105': 'CENCOSUD' });
+  assert.equal(llamar(R.cargar, { body: { cuentas: N, renglones: [
+    ['2026-07-06', '373340', '1.1.03.01.000.6105', 0, 12323225.19],
+    ['2026-09-09', '380782', '4.1.01.00.000.0000', 0, 1596672], ['2026-09-09', '380782', '1.1.03.01.000.6105', 1796256, 0],
+  ] } }).code, 200);
+}
+const asientoDe = (d, n) => d.dias.flatMap((x) => x.asientos).find((a) => a.asiento === n);
+
+test('V1155: se tilda Reclamado, la lista lo trae con quién y cuándo, y se destilda', () => {
+  const db = base();
+  const R = rutas(db);
+  cargarDosQueNoBalancean(db, R);
+  let d = llamar(R.noBalancea, {}).body.data;
+  assert.equal(d.reclamados, 0);
+  assert.equal(asientoDe(d, '373340').reclamado, null);
+
+  const r = llamar(R.reclamos, { body: { asiento: '373340', fecha: '2026-07-06', reclamado: true } });
+  assert.equal(r.code, 200);
+  assert.equal(r.body.reclamado.por, 'Pablo', 'no queda quién lo reclamó');
+  d = llamar(R.noBalancea, {}).body.data;
+  assert.equal(d.reclamados, 1);
+  assert.equal(asientoDe(d, '373340').reclamado.por, 'Pablo');
+  assert.equal(asientoDe(d, '380782').reclamado, null, 'la marca se le pegó a otro asiento');
+
+  // Tildarlo dos veces no duplica ni cambia quién lo marcó primero.
+  llamar(R.reclamos, { body: { asiento: '373340', fecha: '2026-07-06', reclamado: true }, user: { id: 99 } });
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM pl_abasto_reclamos').get().n, 1);
+  assert.equal(llamar(R.noBalancea, {}).body.data.reclamados, 1);
+
+  const sacar = llamar(R.reclamos, { body: { asiento: '373340', fecha: '2026-07-06', reclamado: false } });
+  assert.equal(sacar.body.reclamado, null);
+  assert.equal(llamar(R.noBalancea, {}).body.data.reclamados, 0);
+});
+
+test('V1155: la marca sobrevive a volver a subir el diario', () => {
+  const db = base();
+  const R = rutas(db);
+  cargarDosQueNoBalancean(db, R);
+  llamar(R.reclamos, { body: { asiento: '380782', fecha: '2026-09-09', reclamado: true } });
+  cargarDosQueNoBalancean(db, R);   // la carga reemplaza los renglones del período
+  assert.equal(asientoDe(llamar(R.noBalancea, {}).body.data, '380782').reclamado.por, 'Pablo',
+    'se perdió el reclamo al volver a subir el mismo diario');
+});
+
+test('V1155: un asiento sin número o sin fecha no se marca', () => {
+  const db = base();
+  const R = rutas(db);
+  assert.equal(llamar(R.reclamos, { body: { asiento: '', fecha: '2026-07-06', reclamado: true } }).code, 400);
+  assert.equal(llamar(R.reclamos, { body: { asiento: '1', fecha: 'ayer', reclamado: true } }).code, 400);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM pl_abasto_reclamos').get().n, 0);
+});
+
+test('V1155: en la pantalla, lo reclamado se apaga, se cuenta, y se puede ocultar', () => {
+  const els = { 'pla-nb-tabla': { innerHTML: '' }, 'pla-nb-resumen': { innerHTML: '' }, 'pla-nb-ocultar': { checked: false } };
+  const pintar = (nb, abiertos) => new Function('PLA', 'eid', 'escH', 'nr', [
+    /^var PLA_MES = .*;\r?$/m.exec(PANEL)[0],
+    fuente(PANEL, 'function plaMesTxt(m){'), fuente(PANEL, 'function plaFechaTxt(f){'), fuente(PANEL, 'function plaImporte(v, usd){'),
+    fuente(PANEL, 'function plaNbEsResultado(c){'), fuente(PANEL, 'function plaNbTipo(a){'),
+    fuente(PANEL, 'function plaNbPatron(a){'), fuente(PANEL, 'function plaNbAgrupar(d, clave){'),
+    fuente(PANEL, 'function plaNbPatronTxt(d){'),
+    fuente(PANEL, 'function plaNbResumen(d){'), fuente(PANEL, 'function plaNbPintar(){'), 'plaNbPintar();',
+  ].join('\n'))({ nb, nbAbiertos: abiertos || {} }, (id) => els[id], String, String);
+  const ren = [{ cuenta: '1.1.03.01.000.6105', nombre: 'CENCOSUD', debe: 0, haber: 10 }];
+  const NB = { meses_disponibles: ['2026-07'], desde: '2026-07', hasta: '2026-07', total: { diferencia: -20 },
+    no_cierran: 2, emparejados: 0, sin_pareja: 2, recortado: 0, reclamados: 1,
+    dias: [{ fecha: '2026-07-06', debe: 0, haber: 20, diferencia: -20, asientos: [
+      { asiento: '1', debe: 0, haber: 10, diferencia: -10, renglones: ren,
+        reclamado: { por: 'Pablo', en: '2026-12-03 10:00:00' } },
+      { asiento: '2', debe: 0, haber: 10, diferencia: -10, renglones: ren, reclamado: null },
+      { asiento: '', debe: 0, haber: 0, diferencia: 0, renglones: [], reclamado: null }] }] };
+  pintar(NB, { '2026-07-06': true });
+  const t = els['pla-nb-tabla'].innerHTML;
+  assert.match(els['pla-nb-resumen'].innerHTML, /Ya reclamaste <b>1 de 2<\/b>\./);
+  assert.match(t, /3 asientos sin pareja <span class="pla-nb-recq">· 1 reclamado<\/span>/);
+  assert.match(t, /<tr class="pla-nb-as rec"><td><label[^>]*title="Reclamado por Pablo el 03\/12\/2026"><input type="checkbox" data-as="1" data-f="2026-07-06" checked/);
+  assert.match(t, /· reclamado por Pablo el 03\/12\/2026/);
+  assert.match(t, /<tr class="pla-nb-as"><td><label[^>]*><input type="checkbox" data-as="2" data-f="2026-07-06" onchange/);
+  assert.match(t, /<tr class="pla-nb-as"><td>Asiento s\/n<\/td>/, 'el asiento sin número no debería tener tilde');
+
+  els['pla-nb-ocultar'].checked = true;
+  pintar(NB, { '2026-07-06': true });
+  const o = els['pla-nb-tabla'].innerHTML;
+  assert.ok(!o.includes('data-as="1"'), 'ocultar los reclamados no oculta nada');
+  assert.match(o, /2 asientos sin pareja<\/td>/, 'el día sigue contando lo ya reclamado');
+
+  const todo = JSON.parse(JSON.stringify(NB));
+  todo.dias[0].asientos = todo.dias[0].asientos.slice(0, 1);
+  pintar(todo, {});
+  assert.match(els['pla-nb-tabla'].innerHTML, /✓ Ya reclamaste todo lo que no balancea en este período/);
+});
+
+test('V1155: si no se pudo guardar, el tilde vuelve a como estaba', () => {
+  const f = fuente(PANEL, 'function plaNbReclamo(chk){');
+  assert.match(f, /api\('\/api\/pl-abasto\/reclamos', 'PUT', \{ asiento: asiento, fecha: fecha, reclamado: quiere \}\)/);
+  assert.match(f, /if \(!r \|\| !r\.ok\) \{\s*chk\.checked = !quiere;/);
+  // Y el manual dice lo que hace la ruta.
+  const M = manual();
+  assert.match(M, /<b>no se pierde al volver a subir el diario<\/b>, porque va atado al número y la fecha del asiento/);
+  assert.match(RUTA, /PRIMARY KEY \(asiento, fecha\)/);
 });

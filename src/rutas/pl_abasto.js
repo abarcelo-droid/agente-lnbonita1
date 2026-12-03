@@ -109,6 +109,19 @@ db.exec(`
     modificado_por INTEGER,
     modificado_en  TEXT DEFAULT (datetime('now','localtime'))
   );
+  -- V1155. Los asientos que no balancean y que ya se le reclamaron al otro sistema. La clave es
+  -- número + fecha —la misma que identifica un asiento en todo el módulo— y no la carga: cada
+  -- carga reemplaza los renglones, y la marca tiene que sobrevivir a que se vuelva a subir el
+  -- diario. Si el otro sistema corrige el asiento, deja de aparecer en No balancea y la marca
+  -- queda dormida sin molestar.
+  CREATE TABLE IF NOT EXISTS pl_abasto_reclamos (
+    asiento        TEXT NOT NULL,
+    fecha          TEXT NOT NULL,
+    usuario_id     INTEGER,
+    usuario_nombre TEXT,
+    creado_en      TEXT DEFAULT (datetime('now','localtime')),
+    PRIMARY KEY (asiento, fecha)
+  );
 `);
 
 // LOS TÍTULOS CAMBIARON (V1056). Una clasificación guardada con un título que ya no existe
@@ -759,7 +772,7 @@ router.get('/no-balancea', requireAuth, (req, res) => {
       GROUP BY fecha HAVING ABS(SUM(debe) - SUM(haber)) >= 0.005 ORDER BY fecha DESC`).all(desde, hasta)
       .map((d) => Object.assign({}, d, { asientos: [] }));
     const porDia = new Map(dias.map((d) => [d.fecha, d]));
-    let noCierran = 0, emparejados = 0, sinPareja = 0, recortado = 0;
+    let noCierran = 0, emparejados = 0, sinPareja = 0, recortado = 0, reclamados = 0;
     if (dias.length) {
       // Sólo los días que no balancean: en uno que da cero, lo que no cierra se compensa.
       const asientos = db.prepare(`SELECT asiento, fecha, COUNT(*) AS renglones, ROUND(SUM(debe), 2) AS debe,
@@ -787,13 +800,46 @@ router.get('/no-balancea', requireAuth, (req, res) => {
           renglones.get(k).push({ cuenta: r.cuenta, nombre: r.nombre, debe: r.debe, haber: r.haber });
         }
       }
+      // Cuáles ya se reclamaron (V1155). Se leen todas de una: son pocas, y una consulta por
+      // asiento serían dos mil.
+      const reclamos = new Map(db.prepare('SELECT asiento, fecha, usuario_nombre, creado_en FROM pl_abasto_reclamos')
+        .all().map((x) => [x.asiento + '|' + x.fecha, { por: x.usuario_nombre || '', en: x.creado_en }]));
       for (const a of solos) {
+        const k = a.asiento + '|' + a.fecha;
+        const rec = a.asiento ? reclamos.get(k) || null : null;
+        if (rec) reclamados++;
         porDia.get(a.fecha).asientos.push(Object.assign({}, a, { diferencia: r2(a.debe - a.haber),
-          renglones: renglones.get(a.asiento + '|' + a.fecha) || [] }));
+          renglones: renglones.get(k) || [], reclamado: rec }));
       }
     }
     res.json({ ok: true, data: { meses_disponibles: disponibles, desde, hasta, total: t, dias,
-      no_cierran: noCierran, emparejados, sin_pareja: sinPareja, recortado } });
+      no_cierran: noCierran, emparejados, sin_pareja: sinPareja, recortado, reclamados } });
+  } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
+});
+
+// ── YA LO RECLAMÉ (V1155) ────────────────────────────────────────────────────
+// Pablo, 3/12/2026: «en el No balancea poneme un box para ver si ya hice el reclamo o no».
+// Una marca por asiento, compartida: el que entra después ve que ya se reclamó y quién. Es una
+// nota de trabajo, no toca el resultado ni el libro, así que tildarla y destildarla es operar
+// (PUT) — destildar no es anular nada.
+// Un asiento SIN NÚMERO no se puede marcar: dos del mismo día serían la misma marca.
+router.put('/reclamos', requireAuth, (req, res) => {
+  try {
+    const b = req.body || {};
+    const asiento = String(b.asiento || '').trim(), fecha = String(b.fecha || '');
+    if (!asiento) return res.status(400).json({ ok: false, error: 'Un asiento sin número no se puede marcar como reclamado' });
+    if (!FECHA.test(fecha)) return res.status(400).json({ ok: false, error: 'Falta la fecha del asiento' });
+    if (b.reclamado) {
+      const u = db.prepare('SELECT nombre FROM usuarios WHERE id = ?').get(usuarioId(req));
+      db.prepare(`INSERT INTO pl_abasto_reclamos (asiento, fecha, usuario_id, usuario_nombre) VALUES (?, ?, ?, ?)
+        ON CONFLICT(asiento, fecha) DO NOTHING`)
+        .run(asiento, fecha, usuarioId(req), (u && u.nombre) || (req.user && req.user.nombre) || null);
+    } else {
+      db.prepare('DELETE FROM pl_abasto_reclamos WHERE asiento = ? AND fecha = ?').run(asiento, fecha);
+    }
+    const r = db.prepare('SELECT usuario_nombre, creado_en FROM pl_abasto_reclamos WHERE asiento = ? AND fecha = ?')
+      .get(asiento, fecha);
+    res.json({ ok: true, reclamado: r ? { por: r.usuario_nombre || '', en: r.creado_en } : null });
   } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
 });
 

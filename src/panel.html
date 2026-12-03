@@ -5712,6 +5712,13 @@ if ('serviceWorker' in navigator) {
     #sec-pl-abasto .pla-nb-as td{font-weight:600}
     #sec-pl-abasto .pla-nb-as td:first-child{padding-left:18px}
     #sec-pl-abasto .pla-nb-ren td{color:#475569;font-size:11px}
+    /* V1155: la marca de «ya lo reclamé». Lo reclamado se apaga, así lo que falta resalta. */
+    #sec-pl-abasto .pla-nb-rec{display:inline-flex;align-items:center;gap:3px;margin-right:6px;cursor:pointer;
+      font-weight:400;font-size:10.5px;color:var(--mut)}
+    #sec-pl-abasto .pla-nb-rec input{margin:0;cursor:pointer}
+    #sec-pl-abasto .pla-nb-as.rec td,#sec-pl-abasto .pla-nb-ren.rec td{opacity:.55}
+    #sec-pl-abasto .pla-nb-as.rec td:first-child{opacity:1}
+    #sec-pl-abasto .pla-nb-recq{color:#166534;font-weight:400}
     @media(max-width:900px){ #sec-pl-abasto .ab-table-wrap{overflow-x:auto !important}
       /* En un teléfono no hay alto que acotar; y con table-layout:auto el concepto puede pasar
          los 248 px y la columna TOTAL —clavada ahí— se le monta encima. Se sueltan las dos. */
@@ -5809,7 +5816,9 @@ if ('serviceWorker' in navigator) {
       <div><label>Hasta</label><select id="pla-nb-hasta" data-sin-buscador="1"></select></div>
       <button class="btn bo" onclick="plaNbCargar()">↻ Actualizar</button>
       <button class="btn bo" onclick="plaNbExcel()">⬇️ Descargar Excel</button>
-      <div style="font-size:11px;color:var(--mut);align-self:center">Clic en un día: sus asientos sin pareja y sus renglones</div>
+      <label style="font-size:12px;align-self:center;display:flex;gap:5px;align-items:center;white-space:nowrap;cursor:pointer">
+        <input type="checkbox" id="pla-nb-ocultar" onchange="plaNbPintar()"> Ocultar los ya reclamados</label>
+      <div style="font-size:11px;color:var(--mut);align-self:center">Clic en un día: sus asientos sin pareja y sus renglones · tildá <b>Reclamado</b> en cada asiento que ya le pasaste al otro sistema</div>
     </div>
     <div id="pla-nb-resumen" style="font-size:12.5px;margin:2px 0 10px"></div>
     <div class="ab-table-wrap"><table class="pla-tbl pla-nb" id="pla-nb-tabla"></table></div>
@@ -27387,6 +27396,14 @@ SG_MANUAL.plabasto = { titulo: 'P&L Abasto', html:
   + 'que más se repite a la que menos, cada uno con cuántos asientos son, cuánta diferencia hacen y <b>un asiento '
   + 'de ejemplo</b> para ir a buscarlo. En la pantalla, cada asiento dice de qué tipo es, y arriba se lee el '
   + 'patrón que más se repite: casi siempre es el mismo circuito fallando siempre.</li>'
+  + '<li><span class="ver">V1155</span> Cada asiento tiene un tilde <b>Reclamado</b>: se marca cuando ya se le '
+  + 'pasó al otro sistema para que lo corrija. <b>Lo ve cualquiera que entre</b>, con quién lo marcó y cuándo, y '
+  + '<b>no se pierde al volver a subir el diario</b>, porque va atado al número y la fecha del asiento. Lo '
+  + 'reclamado se ve más claro, cada día dice cuántos tiene reclamados, y arriba se lee cuántos van del total. '
+  + 'Con <b>Ocultar los ya reclamados</b> quedan sólo los que faltan. En el Excel, la hoja Asientos trae la '
+  + 'columna <b>Reclamado</b>. Un asiento <b>sin número</b> no se puede marcar: no hay cómo distinguirlo de otro '
+  + 'del mismo día. Cuando el otro sistema lo corrige y se vuelve a subir el diario, el asiento deja de '
+  + 'aparecer acá solo.</li>'
   + '</ul>'
 
   + '<h3>Configurar rubros</h3>'
@@ -27441,6 +27458,8 @@ SG_MANUAL.plabasto = { titulo: 'P&L Abasto', html:
   + '<li><span class="ver">V1072</span> El cuadro dejó de temblar al llegar al final de los meses. Las dos '
   + 'barras no corrían lo mismo —la de arriba se quedaba 15 px antes, los que el cuadro pierde con su barra '
   + 'de bajar— y se devolvían la tabla la una a la otra.</li>'
+  + '<li><span class="ver">V1155</span> En No balancea, un tilde <b>Reclamado</b> por asiento para saber qué ya '
+  + 'se le pasó al otro sistema, y la opción de ocultar lo ya reclamado.</li>'
   + '<li><span class="ver">V1078</span> En la ventana de buscar se ve la cuenta de cada renglón, y se avisa '
   + 'si la búsqueda tenía más de 6 palabras.</li>'
   + '<li><span class="ver">V1077</span> Un buscador de asientos en la barra de arriba, que busca en el '
@@ -50443,6 +50462,8 @@ function plaNbResumen(d){
     + (d.emparejados ? '<div style="color:var(--mut);margin-top:3px">Otros ' + nr(d.emparejados) + ' asientos de esos días no '
         + 'cierran solos pero se compensan de a dos —la operación quedó partida en dos números, el mismo día—: no son '
         + 'error y no se listan.</div>' : '')
+    + (d.reclamados ? '<div style="color:#166534;margin-top:3px">Ya reclamaste <b>' + nr(d.reclamados) + ' de '
+        + nr(d.sin_pareja) + '</b>' + (d.reclamados === d.sin_pareja ? ': no queda ninguno por reclamar.' : '.') + '</div>' : '')
     + plaNbPatronTxt(d)
     + (d.recortado ? '<div style="color:#92400e;margin-top:3px">Se muestran los primeros ' + nr(d.dias.reduce(function(s, x){
         return s + x.asientos.length; }, 0)) + ' asientos: elegí un período más corto para ver el resto.</div>' : '');
@@ -50466,26 +50487,74 @@ function plaNbPintar(){
   var imp = function(v){ return Number(v) ? plaImporte(v) : ''; };
   var h = '<colgroup><col style="width:17%"><col><col style="width:15%"><col style="width:15%"><col style="width:15%"></colgroup>'
     + '<thead><tr><th>Día / asiento</th><th>Cuenta</th><th>Debe</th><th>Haber</th><th>Diferencia</th></tr></thead><tbody>';
+  // «Ocultar los ya reclamados» (V1155): un día con todo reclamado desaparece entero, y el
+  // de los que quedan cuenta sólo lo que falta. El importe del día sigue siendo el del día.
+  var ocultar = !!(eid('pla-nb-ocultar') || {}).checked, quedan = 0;
   d.dias.forEach(function(dia){
-    var abierto = !!PLA.nbAbiertos[dia.fecha], n = dia.asientos.length;
+    var lista = ocultar ? dia.asientos.filter(function(a){ return !a.reclamado; }) : dia.asientos;
+    if (!lista.length) return;
+    quedan++;
+    var abierto = !!PLA.nbAbiertos[dia.fecha], n = lista.length;
+    var rec = dia.asientos.filter(function(a){ return a.reclamado; }).length;
     h += '<tr class="pla-nb-dia" onclick="plaNbToggle(\'' + dia.fecha + '\')"><td>' + (abierto ? '▼ ' : '▶ ')
-      + plaFechaTxt(dia.fecha) + '</td><td>' + nr(n) + (n === 1 ? ' asiento sin pareja' : ' asientos sin pareja') + '</td>'
+      + plaFechaTxt(dia.fecha) + '</td><td>' + nr(n) + (n === 1 ? ' asiento sin pareja' : ' asientos sin pareja')
+      + (rec && !ocultar ? ' <span class="pla-nb-recq">· ' + nr(rec) + (rec === 1 ? ' reclamado' : ' reclamados') + '</span>' : '')
+      + '</td>'
       + '<td>' + plaImporte(dia.debe) + '</td><td>' + plaImporte(dia.haber) + '</td><td>' + dif(dia.diferencia) + '</td></tr>';
     if (!abierto) return;
-    dia.asientos.forEach(function(a){
-      var nr_ = a.renglones.length;
-      h += '<tr class="pla-nb-as"><td>Asiento ' + escH(a.asiento || 's/n') + '</td><td>' + nr_
+    lista.forEach(function(a){
+      var nr_ = a.renglones.length, cl = a.reclamado ? ' rec' : '';
+      // Sin número no hay con qué identificarlo: dos del mismo día serían la misma marca.
+      var box = a.asiento
+        ? '<label class="pla-nb-rec" title="' + escH(a.reclamado
+            ? 'Reclamado por ' + (a.reclamado.por || 'alguien') + ' el ' + plaFechaTxt(String(a.reclamado.en || '').slice(0, 10))
+            : 'Tildalo cuando ya le reclamaste este asiento al otro sistema') + '">'
+          + '<input type="checkbox" data-as="' + escH(a.asiento) + '" data-f="' + escH(dia.fecha) + '"'
+          + (a.reclamado ? ' checked' : '') + ' onchange="plaNbReclamo(this)">Reclamado</label>'
+        : '';
+      h += '<tr class="pla-nb-as' + cl + '"><td>' + box + 'Asiento ' + escH(a.asiento || 's/n') + '</td><td>' + nr_
         + (nr_ === 1 ? ' renglón' : ' renglones')
         + ' · <span style="font-weight:400;color:var(--mut)">' + escH(plaNbTipo(a)) + '</span>'
+        + (a.reclamado ? ' <span class="pla-nb-recq">· reclamado por ' + escH(a.reclamado.por || 'alguien') + ' el '
+            + plaFechaTxt(String(a.reclamado.en || '').slice(0, 10)) + '</span>' : '')
         + '</td><td>' + imp(a.debe) + '</td><td>' + imp(a.haber) + '</td>'
         + '<td>' + dif(a.diferencia) + '</td></tr>';
       a.renglones.forEach(function(x){
-        h += '<tr class="pla-nb-ren"><td></td><td title="' + escH(x.cuenta + ' · ' + x.nombre) + '">' + escH(x.cuenta)
+        h += '<tr class="pla-nb-ren' + cl + '"><td></td><td title="' + escH(x.cuenta + ' · ' + x.nombre) + '">' + escH(x.cuenta)
           + ' · ' + escH(x.nombre) + '</td><td>' + imp(x.debe) + '</td><td>' + imp(x.haber) + '</td><td></td></tr>';
       });
     });
   });
+  if (!quedan) h += '<tr><td colspan="5" style="text-align:center;color:#166534;padding:14px">✓ Ya reclamaste todo lo '
+    + 'que no balancea en este período.</td></tr>';
   tb.innerHTML = h + '</tbody>';
+}
+
+// Tildar o destildar «Reclamado» (V1155). Se guarda en el servidor —lo ve cualquiera que entre,
+// y sobrevive a que se vuelva a subir el diario—. Si no se pudo guardar, el tilde vuelve a
+// como estaba: un tilde que dice reclamado sin estar guardado es peor que no tenerlo.
+function plaNbReclamo(chk){
+  var asiento = chk.getAttribute('data-as'), fecha = chk.getAttribute('data-f'), quiere = chk.checked;
+  var d = PLA.nb, a = null;
+  (d && d.dias || []).forEach(function(dia){
+    if (dia.fecha !== fecha) return;
+    dia.asientos.forEach(function(x){ if (String(x.asiento) === asiento) a = x; });
+  });
+  chk.disabled = true;
+  api('/api/pl-abasto/reclamos', 'PUT', { asiento: asiento, fecha: fecha, reclamado: quiere }).then(function(r){
+    chk.disabled = false;
+    if (!r || !r.ok) {
+      chk.checked = !quiere;
+      toast((r && r.error) || 'No se pudo guardar la marca', 'er');
+      return;
+    }
+    if (a) {
+      var antes = !!a.reclamado;
+      a.reclamado = r.reclamado;
+      d.reclamados = Math.max(0, (d.reclamados || 0) + (!!r.reclamado === antes ? 0 : (r.reclamado ? 1 : -1)));
+    }
+    plaNbPintar();
+  });
 }
 
 function plaNbToggle(f){ PLA.nbAbiertos[f] = !PLA.nbAbiertos[f]; plaNbPintar(); }
@@ -50560,7 +50629,7 @@ function plaNbFilas(d){
   var asientos = [['P&L Abasto — asientos que no balancean'],
     ['Período', plaMesTxt(d.desde) + ' a ' + plaMesTxt(d.hasta)]];
   if (d.recortado) asientos.push(['Atención', 'Hay más asientos sin pareja de los que trae esta planilla: elegí un período más corto.']);
-  asientos.push([], ['Fecha', 'Asiento', 'Cuentas del asiento', 'Debe', 'Haber', 'Diferencia (debe − haber)']);
+  asientos.push([], ['Fecha', 'Asiento', 'Cuentas del asiento', 'Debe', 'Haber', 'Diferencia (debe − haber)', 'Reclamado']);
   // ── HOJA 2 · EL DETALLE, UN ASIENTO ABAJO DEL OTRO ─────────────────────────
   // «un detalle de cada asiento y la diferencia por la que no balancea, separando con una
   // fila en blanco para que quede prolijo». La fecha y el número van en el primer renglón
@@ -50574,7 +50643,8 @@ function plaNbFilas(d){
       totHaber += Number(a.haber) || 0;
       totDif += Number(a.diferencia) || 0;
       asientos.push([plaFechaTxt(dia.fecha), a.asiento || '', plaNbPatron(a),
-        r2(a.debe), r2(a.haber), r2(a.diferencia)]);
+        r2(a.debe), r2(a.haber), r2(a.diferencia),
+        a.reclamado ? 'Sí — ' + (a.reclamado.por || '') + ' ' + plaFechaTxt(String(a.reclamado.en || '').slice(0, 10)) : '']);
       (a.renglones || []).forEach(function(x, i){
         detalle.push([i === 0 ? plaFechaTxt(dia.fecha) : '', i === 0 ? (a.asiento || '') : '',
           x.cuenta, x.nombre, r2(x.debe), r2(x.haber), '']);
