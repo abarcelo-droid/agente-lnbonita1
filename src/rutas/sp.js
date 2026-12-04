@@ -153,11 +153,20 @@ const linkA = (id, accion) =>
 const plantillaDe = (def, clave) => (def.plantillas || []).find(p => p.clave === clave) || null;
 const money = (m, mon) => (mon || 'ARS') + ' ' + Number(m || 0).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
+// «Factura A Nº 0001-00012345» (V1156). Es lo que el que confecciona y el que firma controlan
+// contra el papel: tiene que viajar en el mail, no sólo estar cargado en la solicitud.
+function comprobanteTxt(sol) {
+  const t = String((sol && sol.comprobante_tipo) || '').trim(), n = String((sol && sol.comprobante_numero) || '').trim();
+  if (!t && !n) return '';
+  return (t || 'Comprobante') + (n ? ' Nº ' + n : '');
+}
+
 function varsDe(sol, extra) {
   return {
     numero: sol.numero, proveedor: sol.proveedor_texto, cuenta: sol.cuenta_texto,
     monto: money(sol.monto, sol.moneda), concepto: sol.concepto,
     condicion_pago: sol.condicion_pago,
+    comprobante: comprobanteTxt(sol),
     solicitante: sol.solicitante_nombre, fecha_pago: sol.fecha_pago_confirmada,
     link: linkA(sol.id), ...(extra || {})
   };
@@ -277,6 +286,9 @@ function avisarPaso(def, sol, pasoClave, eventoId) {
   if (sol.condicion_pago && texto.indexOf(sol.condicion_pago) === -1) {
     texto = insertar(texto, 'Condición de pago: ' + sol.condicion_pago);
   }
+  // Y qué comprobante se paga (V1156), con el mismo criterio: si la plantilla ya lo trae, no se repite.
+  const cbte = comprobanteTxt(sol);
+  if (cbte && texto.indexOf(cbte) === -1) texto = insertar(texto, 'Comprobante: ' + cbte);
   // Y TAMBIÉN AL QUE FIRMA. Antes esto iba sólo al que confecciona, y quien firma
   // recibía un mail que no decía nada del pago: firmar un papel o autorizar en el
   // homebanking es literalmente su acto, y se enteraba al abrir el panel.
