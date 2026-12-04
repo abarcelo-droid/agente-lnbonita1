@@ -87201,6 +87201,14 @@ function spEsc(s) {
   return String(s === null || s === undefined ? '' : s)
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
+// El comprobante que se está pagando, en una línea: «Factura A Nº 0001-00012345» (V1156).
+// Vacío si no se cargó ninguno de los dos datos.
+function spComprobanteTxt(s) {
+  var t = String((s && s.comprobante_tipo) || '').trim(), n = String((s && s.comprobante_numero) || '').trim();
+  if (!t && !n) return '';
+  return (t || 'Comprobante') + (n ? ' Nº ' + n : '');
+}
+
 function spMoney(m, mon) {
   return (mon || 'ARS') + ' ' + (Number(m) || 0).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
@@ -87690,7 +87698,10 @@ function spTablaHtml(arr, vista) {
               + spEsc(s.cuenta_texto) + '</span></div>' : '') + '</td>'
       + '<td class="sp-num" title="' + spEsc(mon) + '"><strong>' + spEsc(mon) + '</strong></td>'
       + '<td class="sp-chica" title="' + spEsc(String(s.concepto || '')) + '">'
-        + spEsc(String(s.concepto || '').slice(0, 60)) + '</td>'
+        + spEsc(String(s.concepto || '').slice(0, 60))
+        // V1156: qué comprobante se paga, para seguirlo sin abrir la orden.
+        + (spComprobanteTxt(s) ? '<div style="color:var(--mut);font-size:10.5px;margin-top:2px">🧾 '
+            + spEsc(spComprobanteTxt(s)) + '</div>' : '') + '</td>'
       + '<td title="' + spEsc(s.paso_nombre || '')
           + (s.fecha_pago_confirmada ? ' — pago: ' + spEsc(s.fecha_pago_confirmada) : '') + '">' + badge
         + (s.fecha_pago_confirmada ? '<div class="sp-chica">pago: ' + spEsc(s.fecha_pago_confirmada) + '</div>' : '') + '</td>'
@@ -88089,6 +88100,13 @@ function spDetalleRender() {
     + '<div style="flex:1;min-width:230px;border:1px solid var(--bor);border-radius:10px;padding:11px;background:var(--sur)">'
       + '<div class="sp-chica">Monto</div><div style="font-size:20px;font-weight:700">' + spEsc(spMoney(s.monto, s.moneda)) + '</div>'
       + '<div class="sp-chica" style="margin-top:5px">' + spEsc(s.concepto) + '</div>'
+      // V1156. Pablo, 4/12/2026: «cuando consultamos el estado de la confección del pago que figuren
+      // los datos de tipo y factura que se están solicitando; es importante para el seguimiento».
+      // Se cargaba al pedir el pago y después no se veía en ningún lado. Si falta, se dice: en
+      // blanco se lee como que no hace falta.
+      + '<div class="sp-chica" style="margin-top:4px">Comprobante: '
+        + (spComprobanteTxt(s) ? '<strong>' + spEsc(spComprobanteTxt(s)) + '</strong>'
+            : '<span style="color:#b45309">no informado</span>') + '</div>'
       + (s.condicion_pago
           ? '<div class="sp-chica" style="margin-top:4px">Condición de pago: <strong>'
             + spEsc(s.condicion_pago) + '</strong></div>' : '')
@@ -88839,6 +88857,10 @@ function spAyudaHtml(d) {
       + '(por ejemplo: <em>30 días fecha factura</em>, <em>contado contra entrega</em>, '
       + '<em>50% anticipo y 50% a 60 días</em>). Es texto libre porque manejamos varias, y la leen '
       + 'el que autoriza y Tesorería para poner la fecha.</li>'
+    + '<li>Cargá el <strong>tipo y número de comprobante</strong> que se paga (por ejemplo, <em>Factura A</em> y '
+      + '<em>0001-00012345</em>). <span class="sp-chica">V1156</span> Se ve en la ficha de la solicitud, debajo del '
+      + 'concepto en todas las listas, y va en el mail de cada paso: es con lo que el que confecciona y el que '
+      + 'firma controlan qué factura están pagando. Si no lo cargás, la ficha dice <em>no informado</em>.</li>'
     + '<li><strong>Adjuntá el respaldo</strong> —factura, proforma o remito— desde la solicitud, en '
       + '<em>Adjuntos</em>. Es obligatorio: sin al menos un archivo no vas a poder enviarla a autorizar.</li>'
     + '<li>Elegí <strong>a quién le pedís el OK</strong>. El aviso por mail le llega solo a esa persona. '
