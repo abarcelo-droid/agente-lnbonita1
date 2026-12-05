@@ -266,3 +266,70 @@ export function validarCotizaciones(body) {
   }
   return { meses };
 }
+
+// ── LA MERCADERÍA QUE TODAVÍA NO TIENE PRECIO FIJADO (V1157) ──────────────────
+//
+// Pablo, 5/12/2026: «te voy a subir un Excel con toda la mercadería que aún no tiene precio
+// FIJADO por algún tipo de comprobante, ordenado por proveedor y por fecha. Preparás un
+// detalle de cuánto tenemos pendiente por proveedor y por mes, y mandás a cada mes del P&L el
+// ajuste correspondiente en negativo. Siempre pisa según la última info que te mando».
+//
+// Es el listado «Guías pendientes de comprobantes» del otro sistema. La pantalla lo lee y manda
+// las guías; acá se valida. LO QUE SE PISA ES EL PERÍODO DEL ENCABEZADO (Desde / Hasta), no el
+// de la primera a la última guía: un mes que ya tiene todo con precio viene SIN guías, y tiene
+// que quedar en cero —con «primera a última» quedaría con lo del archivo anterior para siempre—.
+// Por la misma razón un archivo sin ninguna guía es válido.
+//
+// LO PENDIENTE ES LO QUE RESTA: «Cant Resto» de lo que vino. Si una guía ya tiene parte con
+// comprobante, sólo lo que falta pesa. El importe de lo que resta se saca en proporción del
+// importe de la guía, para que con todo pendiente dé EXACTO el importe del archivo.
+export const GUIAS_MAX = 100000;
+export function pendienteDeGuia(cantidad, resto, importe) {
+  const c = Number(cantidad) || 0, rs = Number(resto) || 0, im = Number(importe) || 0;
+  if (c <= 0 || rs >= c) return r2(im);
+  if (rs <= 0) return 0;
+  return r2(im * rs / c);
+}
+export function validarGuias(body) {
+  const b = body || {};
+  const fd = FECHA.exec(String(b.desde || '')), fh = FECHA.exec(String(b.hasta || ''));
+  if (!fd || !fh) return { error: 'No encuentro el período del archivo (Desde / Hasta).' };
+  const desde = fd[0], hasta = fh[0];
+  if (desde > hasta) return { error: 'El período del archivo está al revés: Desde es posterior a Hasta.' };
+  const filas = Array.isArray(b.guias) ? b.guias : null;
+  if (!filas) return { error: 'El archivo no trae la lista de guías.' };
+  if (filas.length > GUIAS_MAX) return { error: 'Son demasiadas guías para una sola carga (' + filas.length + ').' };
+  const guias = [];
+  let total = 0, pendiente = 0;
+  const provs = new Set();
+  for (let i = 0; i < filas.length; i++) {
+    const f = filas[i] || {};
+    const mal = (que) => ({ error: 'La guía ' + (i + 1) + ' ' + que + '. No se guardó nada.' });
+    const m = FECHA.exec(String(f.fecha || ''));
+    if (!m || +m[2] < 1 || +m[2] > 12 || +m[3] < 1 || +m[3] > 31) return mal('tiene una fecha que no se entiende');
+    // FUERA DEL PERÍODO NO ENTRA: la próxima carga de ese mes no la pisaría, y quedaría sumando
+    // en un mes que nadie volvió a mandar.
+    if (m[0] < desde || m[0] > hasta) {
+      return mal('es del ' + m[3] + '/' + m[2] + '/' + m[1] + ', fuera del período del archivo');
+    }
+    const proveedor = String(f.proveedor == null ? '' : f.proveedor).trim().replace(/\s+/g, ' ').slice(0, 120);
+    if (!proveedor) return mal('no tiene proveedor');
+    const nums = {};
+    for (const k of ['cantidad', 'resto', 'precio', 'importe']) {
+      const v = f[k] == null || f[k] === '' ? 0 : Number(f[k]);
+      if (typeof f[k] === 'boolean' || !Number.isFinite(v) || Math.abs(v) >= 1e13) return mal('tiene un ' + k + ' que no es un número');
+      nums[k] = v;
+    }
+    const p = pendienteDeGuia(nums.cantidad, nums.resto, nums.importe);
+    guias.push({ proveedor, guia: String(f.guia == null ? '' : f.guia).trim().slice(0, 30),
+      linea: String(f.linea == null ? '' : f.linea).trim().slice(0, 30), fecha: m[0], mes: m[0].slice(0, 7),
+      producto: String(f.producto == null ? '' : f.producto).trim().replace(/\s+/g, ' ').slice(0, 160),
+      cantidad: nums.cantidad, resto: nums.resto, precio: nums.precio, importe: r2(nums.importe), pendiente: p });
+    total += nums.importe;
+    pendiente += p;
+    provs.add(proveedor);
+  }
+  return { desde, hasta, guias, total: r2(total), pendiente: r2(pendiente), proveedores: provs.size,
+    empresa: String(b.empresa == null ? '' : b.empresa).trim().slice(0, 80),
+    archivo: String(b.archivo == null ? '' : b.archivo).trim().slice(0, 200) };
+}
