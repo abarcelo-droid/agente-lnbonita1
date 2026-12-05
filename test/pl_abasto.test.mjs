@@ -103,6 +103,7 @@ function rutas(db, { detalleMax } = {}) {
     fuente(RUTA, 'function migrarTitulos('),
     fuente(RUTA, 'function ajusteVivo('),
     fuente(RUTA, 'function escribirMesesDeAjuste('),
+    fuente(RUTA, 'function filasDeReglas('),
     fuente(RUTA, 'function ajustesDelPeriodo('),
     fuente(RUTA, 'function cotizacionesDelPeriodo('),
     fuente(RUTA, 'function volverAlPropuesto('),

@@ -171,6 +171,7 @@ function rutas(db) {
     fuente(RUTA, 'function usuarioId('),
     fuente(RUTA, 'function ajusteVivo('),
     fuente(RUTA, 'function escribirMesesDeAjuste('),
+    fuente(RUTA, 'function filasDeReglas('),
     fuente(RUTA, 'function ajustesDelPeriodo('),
     fuente(RUTA, 'function ajusteDeGuias('),
     fuente(RUTA, 'function migrarFuenteAjustes('),

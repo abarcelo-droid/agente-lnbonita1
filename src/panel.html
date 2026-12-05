@@ -10962,17 +10962,56 @@ if ('serviceWorker' in navigator) {
     #pla-envios-modal table{width:100%;table-layout:fixed;border-collapse:collapse;font-size:12px}
     #pla-envios-modal th{text-align:left;font-size:10.5px;color:var(--mut);font-weight:600;padding:5px 6px;border-bottom:1px solid var(--bor2)}
     #pla-envios-modal td{padding:5px 6px;border-bottom:1px solid var(--bor);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    #pla-envios-modal tr.pla-env-fila{cursor:pointer}
+    #pla-envios-modal tr.pla-env-fila:hover td{background:#f1f5f9}
+    #pla-envios-modal .pla-env-sub{font-size:11px;font-weight:700;color:#0a2744;text-transform:uppercase;letter-spacing:.03em;margin:12px 0 4px}
+    #pla-envios-modal .pla-regla{border:1px solid var(--bor);border-radius:8px;padding:8px 10px;margin-bottom:8px;background:#fcfdff}
+    #pla-envios-modal .pla-regla-tit{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:12.5px;margin-bottom:4px}
   </style>
-  <div class="ab-modal" style="width:min(900px,96vw);max-width:96vw;max-height:90vh;overflow-y:auto;overflow-x:hidden">
+  <div class="ab-modal" style="width:min(1100px,96vw);max-width:96vw;max-height:90vh;overflow-y:auto;overflow-x:hidden">
     <div class="mhd"><div class="mht" id="pla-envios-tit">↩ Ajuste</div>
       <button class="mcl" onclick="closeMB('pla-envios-modal')">×</button></div>
     <div style="font-size:12.5px;color:var(--mut);margin-bottom:8px">Los renglones del libro que se mandaron a este ajuste
-      con <b>↩ A ajuste</b>, desde la ventana de asientos. Cada uno entra con el <b>signo contrario</b> en su mes, así la
-      cuenta queda sin ese gasto. Para sumar otro, buscalo con doble clic en un importe y apretá <b>↩ A ajuste</b>.</div>
+      con <b>↩ A ajuste</b>, y los que entran solos por una <b>regla</b>. Cada uno entra con el <b>signo contrario</b> en su mes,
+      así la cuenta queda sin ese gasto. <b>Un clic en un renglón muestra el asiento entero</b>: el proveedor y todas sus cuentas.
+      Para sumar otro, buscalo con doble clic en un importe del cuadro y apretá <b>↩ A ajuste</b>.</div>
     <div id="pla-envios-nota" style="font-size:12px;margin-bottom:6px"></div>
-    <div class="ab-table-wrap" style="overflow-x:hidden !important"><table id="pla-envios-tabla"></table></div>
+    <div class="ab-table-wrap" style="overflow-x:hidden !important" id="pla-envios-cuerpo"></div>
     <div style="display:flex;justify-content:flex-end;margin-top:14px">
       <button class="btn bo" onclick="closeMB('pla-envios-modal')">Cerrar</button>
+    </div>
+  </div>
+</div>
+
+<!-- ══ P&L ABASTO: MANDAR UN RENGLÓN A AJUSTE, O CREAR UNA REGLA (V1161) ═════════════
+     Se abre desde «↩ A ajuste» en la ventana de asientos: es la acción de una lista, no un
+     formulario metido adentro de una ficha. Se abre en blanco cada vez. -->
+<div class="ab-modal-overlay" id="pla-envio-modal">
+  <style>
+    #pla-envio-modal .pla-op{display:flex;gap:9px;align-items:flex-start;font-size:13px;cursor:pointer;padding:8px 10px;border:1px solid var(--bor);
+      border-radius:8px;margin-bottom:8px;text-transform:none;letter-spacing:0;color:var(--tx,#0f172a)}
+    #pla-envio-modal .pla-op:hover{background:#f8fafc}
+    #pla-envio-modal .pla-op input{margin:2px 0 0;flex:none;width:auto}
+  </style>
+  <div class="ab-modal" style="width:min(640px,96vw);max-width:96vw;max-height:90vh;overflow-y:auto;overflow-x:hidden">
+    <div class="mhd"><div class="mht">↩ Mandar a ajuste</div>
+      <button class="mcl" onclick="closeMB('pla-envio-modal')">×</button></div>
+    <div id="pla-envio-renglon" style="font-size:12.5px;border:1px solid var(--bor);border-radius:8px;padding:9px 11px;background:var(--bg);margin-bottom:12px"></div>
+    <div class="pla-op" onclick="if(event.target.tagName!=='INPUT'){eid('pla-envio-solo').checked=true;plaEnvioModo()}">
+      <input type="radio" name="pla-envio-modo" id="pla-envio-solo" checked onchange="plaEnvioModo()">
+      <span><b>Sólo este renglón</b></span></div>
+    <div class="pla-op" onclick="if(event.target.tagName!=='INPUT'&&event.target.tagName!=='SELECT'&&event.target.tagName!=='OPTION'){eid('pla-envio-regla').checked=true;plaEnvioModo()}">
+      <input type="radio" name="pla-envio-modo" id="pla-envio-regla" onchange="plaEnvioModo()">
+      <span><b>Crear una regla:</b> mandar siempre todo lo que se registre igual, en todos los meses y en los que vengan.
+    <div id="pla-envio-regla-caja" style="margin:8px 0 0;font-size:12.5px;opacity:.55">
+      La cuenta <b id="pla-envio-cuenta">—</b>, cuando el asiento
+      <select id="pla-envio-contra" data-sin-buscador="1" onchange="eid('pla-envio-regla').checked=true;plaEnvioModo()"
+        style="padding:5px 8px;border:1px solid var(--bor);border-radius:6px;background:var(--bg);font-size:12.5px;max-width:100%"></select>
+      <div id="pla-envio-previa" style="margin-top:8px;color:#0f172a"></div>
+    </div></span></div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px">
+      <button class="btn bo" onclick="closeMB('pla-envio-modal')">Cancelar</button>
+      <button class="btn bb" id="pla-envio-ok" onclick="plaEnvioMandar()">Mandar</button>
     </div>
   </div>
 </div>
@@ -27630,6 +27669,28 @@ SG_MANUAL.plabasto = { titulo: 'P&L Abasto', html:
   + 'en ámbar. Sus importes no se cargan a mano.</li>'
   + '<li>Sólo se pueden mandar renglones <b>con número de asiento</b> y de una cuenta que <b>está en el cuadro</b>. Mandar pide '
   + '<b>Operar</b>; <b>sacar</b> un renglón del ajuste —el gasto vuelve a pesar entero— pide <b>Anular</b>, como eliminar un ajuste.</li>'
+  + '<li><span class="ver">V1161</span> <b>El renglón del cuadro dice qué descuenta</b>: <b>↩ Ajuste de G - Honorarios · COMPARTIDO '
+  + 'CON OTRAS SOCIEDADES</b>. Si tiene más de dos cuentas, nombra dos y dice cuántas más; pasando el mouse se ven todas y el rubro.</li>'
+  + '<li><span class="ver">V1161</span> En la lista del ajuste hay una columna <b>Proveedor</b>: el resto de las cuentas del '
+  + 'asiento. <b>Un clic —o doble clic— en un renglón despliega el asiento entero</b> debajo, con todas sus cuentas, el debe, '
+  + 'el haber y si balancea. Otro clic lo cierra.</li>'
+  + '</ul>'
+
+  + '<h3>Reglas: lo que se registra igual va solo al ajuste <span class="ver">V1161</span></h3>'
+  + '<ul>'
+  + '<li>Al apretar <b>↩ A ajuste</b> se abre una ventana con dos opciones: <b>Sólo este renglón</b> (como siempre) o '
+  + '<b>Crear una regla</b>, para no tener que entrar mes por mes cuando el mismo gasto se repite.</li>'
+  + '<li>Una regla es <b>la cuenta del gasto, cuando el asiento lleva a tal proveedor</b>: por ejemplo «G - Honorarios cuando el '
+  + 'asiento lleva GRBAVAC ELIANA». La ventana propone primero la cuenta de mayor importe del otro lado del asiento, que en un '
+  + 'gasto es el proveedor; se puede elegir otra, o <b>cualquier asiento: toda la cuenta</b>.</li>'
+  + '<li>Antes de crearla dice <b>cuánto agarra hoy</b>: cuántos renglones, de cuántos meses y por cuánta plata.</li>'
+  + '<li>La regla vale para <b>todos los meses cargados y para los que vengan</b>: cuando se sube el diario de nuevo, lo que '
+  + 'se registró igual entra solo, con el signo contrario, en el mismo ajuste del rubro.</li>'
+  + '<li><b>Nada se resta dos veces</b>: lo que ya se había mandado a mano no lo cuenta la regla, y un renglón que cae en dos '
+  + 'reglas cuenta en la más vieja.</li>'
+  + '<li>En la ventana de asientos, lo que entra por una regla dice <b>✓ Por regla</b>. No se saca de a uno: en la lista del '
+  + 'ajuste, abajo, están las reglas con lo que agarra cada una, y <b>Quitar regla</b> devuelve todo eso al resultado '
+  + '(pide <b>Anular</b>). Crearla pide <b>Operar</b>.</li>'
   + '</ul>'
 
   + '<h3>Mercadería sin precio fijado</h3>'
@@ -49946,9 +50007,13 @@ function plaPintar(){
           var vs = { TOTAL: x.total }, abrir = x.a.guias ? 'plaGuiasAbrir()'
             : (x.a.movs ? 'plaEnviosAbrir(' + Number(x.a.id) + ')' : 'plaAjusteAbrir(' + Number(x.a.id) + ')');
           d.meses.forEach(function(m){ vs[m] = Number(x.a.meses[m]) || 0; });
-          h += fila('pla-aju', (x.a.guias ? '🧾 Ajuste: ' : (x.a.movs ? '↩ Ajuste: ' : '✎ Ajuste: ')) + x.a.nombre, vs, false, function(){ return abrir; }, abrir,
+          // QUÉ DESCUENTA, PRIMERO (V1161): «↩ Ajuste de G - Honorarios · COMPARTIDO CON OTRAS SOCIEDADES».
+          var cTxt = x.a.movs ? plaAjusteCuentasTxt(x.a.cuentas) : '';
+          h += fila('pla-aju', (x.a.guias ? '🧾 Ajuste: ' : (x.a.movs ? (cTxt ? '↩ Ajuste de ' + cTxt + ' · ' : '↩ Ajuste: ') : '✎ Ajuste: '))
+              + x.a.nombre, vs, false, function(){ return abrir; }, abrir,
             x.a.guias ? 'Sale de las guías sin comprobante: clic para ver el detalle por proveedor y por mes'
-              : (x.a.movs ? 'Renglones mandados desde los asientos con «↩ A ajuste»: clic para verlos' : undefined));
+              : (x.a.movs ? 'Descuenta de ' + r.label + ': ' + (x.a.cuentas || []).join(', ')
+                + '. Renglones mandados con «↩ A ajuste» y lo que entra por regla: clic para verlos' : undefined));
         });
         // Los pendientes, al final: son los que hay que ir a buscar, y el renglón es su única
         // puerta de vuelta —no hay ninguna lista de ajustes en el panel—.
@@ -50106,6 +50171,11 @@ function plaEnvioDe(f){ return (PLA.envios && f.asiento) ? PLA.envios[plaEnvioCl
 // Sólo un renglón con número de asiento y de una cuenta que está en el cuadro: uno del patrimonio
 // sin título no tiene rubro al que ir.
 function plaEnvioBoton(f, env){
+  // LO QUE ENTRA POR UNA REGLA (V1161) no se saca de a uno: se quita la regla, desde la lista del ajuste.
+  if (env && env.regla_id) {
+    return '<button class="pla-env ok" disabled title="Entra por una regla de «' + escH(env.ajuste || '')
+      + '»: para sacarlo, quitá la regla desde el renglón del ajuste en el cuadro">✓ Por regla</button>';
+  }
   if (env) {
     var puede = lnbPuedeAnular('pl-abasto');
     return '<button class="pla-env ok"' + (puede ? ' onclick="event.stopPropagation();plaEnvioQuitar(' + Number(env.id) + ')"' : ' disabled')
@@ -50127,17 +50197,101 @@ function plaEnviosCargar(){
     return m;
   });
 }
+// «↩ A AJUSTE» ABRE UNA VENTANA (V1161): sólo este renglón, o una REGLA para todo lo que se
+// registre igual. Pablo, 5/12/2026: «que me permita o no generar una regla cuando hago el ajuste,
+// así no tengo que entrar mes por mes». La ventana se abre en blanco cada vez: la elección del
+// renglón anterior no tiene por qué seguir puesta.
 function plaEnviar(btn){
   var b = { asiento: btn.getAttribute('data-a'), fecha: btn.getAttribute('data-f'), cuenta: btn.getAttribute('data-c'),
     debe: Number(btn.getAttribute('data-d')) || 0, haber: Number(btn.getAttribute('data-h')) || 0 };
-  btn.disabled = true;
-  api('/api/pl-abasto/ajustes/envios', 'POST', b).then(function(r){
-    if (!r || !r.ok) { btn.disabled = false; toast((r && r.error) || 'No se pudo mandar al ajuste', 'er'); return; }
+  var c = ((PLA.datos || {}).cuentas || []).filter(function(x){ return x.cuenta === b.cuenta; })[0] || {};
+  var rub = (((PLA.datos || {}).rubros || []).filter(function(x){ return x.k === c.rubro; })[0] || {}).label || '';
+  PLA.envio = { renglon: b, nombre: c.nombre || b.cuenta, rubro: rub, asiento: null };
+  var imp = Math.round((b.haber - b.debe) * 100) / 100;
+  eid('pla-envio-renglon').innerHTML = '<b>' + escH(c.nombre || b.cuenta) + '</b> · asiento ' + escH(b.asiento) + ' del '
+    + plaFechaTxt(b.fecha) + '<br>En el cuadro vale <b>' + plaImporte(imp) + '</b>' + (rub ? ', en <b>' + escH(rub) + '</b>' : '')
+    + '. Entra al ajuste con el signo contrario: <b>' + plaImporte(-imp) + '</b>.';
+  eid('pla-envio-solo').checked = true;
+  eid('pla-envio-cuenta').textContent = c.nombre || b.cuenta;
+  eid('pla-envio-contra').innerHTML = '<option value="">Cargando el asiento…</option>';
+  eid('pla-envio-contra').disabled = true;
+  eid('pla-envio-previa').innerHTML = '';
+  eid('pla-envio-ok').disabled = false;
+  sgModalArriba('pla-envio-modal');
+  api('/api/pl-abasto/asiento?asiento=' + encodeURIComponent(b.asiento) + '&fecha=' + encodeURIComponent(b.fecha)).then(function(r){
+    if (!PLA.envio || PLA.envio.renglon !== b) return;
+    PLA.envio.asiento = (r && r.ok) ? r.data : null;
+    eid('pla-envio-contra').innerHTML = plaEnvioContraOpts(PLA.envio.asiento, b);
+    eid('pla-envio-contra').disabled = false;
+    if (eid('pla-envio-regla').checked) plaEnvioPrevia();
+  });
+}
+
+// LAS OTRAS CUENTAS DEL ASIENTO, para elegir con cuál se reconoce «lo registrado igual». Primero
+// la de mayor importe del lado contrario, que en un gasto es el proveedor; al final, la cuenta
+// entera, sin mirar el resto del asiento.
+function plaEnvioContraOpts(a, b){
+  var lado = b.debe ? 'haber' : 'debe', vistas = {}, otras = [];
+  ((a && a.renglones) || []).forEach(function(x){
+    if (x.cuenta === b.cuenta || vistas[x.cuenta]) return;
+    vistas[x.cuenta] = 1;
+    otras.push({ cuenta: x.cuenta, nombre: x.nombre, peso: Number(x[lado]) || 0, otro: Number(x[lado === 'haber' ? 'debe' : 'haber']) || 0 });
+  });
+  otras.sort(function(p, q){ return (q.peso - p.peso) || (q.otro - p.otro); });
+  return otras.map(function(x){
+    return '<option value="' + escH(x.cuenta) + '">lleva «' + escH(x.nombre) + '»</option>';
+  }).join('') + '<option value="">cualquier asiento: toda la cuenta</option>';
+}
+
+function plaEnvioModo(){
+  eid('pla-envio-regla-caja').style.opacity = eid('pla-envio-regla').checked ? '1' : '.55';
+  if (eid('pla-envio-regla').checked) plaEnvioPrevia();
+  else eid('pla-envio-previa').innerHTML = '';
+}
+
+// CUÁNTO AGARRARÍA HOY, antes de crearla: en todos los meses cargados, sin contar lo ya mandado a mano.
+function plaEnvioPrevia(){
+  var E = PLA.envio; if (!E) return;
+  var contra = eid('pla-envio-contra').value, caja = eid('pla-envio-previa');
+  caja.innerHTML = 'Calculando…';
+  var pedido = E.previa = E.renglon.cuenta + '|' + contra;
+  api('/api/pl-abasto/ajustes/reglas/previa?cuenta=' + encodeURIComponent(E.renglon.cuenta) + '&contra=' + encodeURIComponent(contra)).then(function(r){
+    if (PLA.envio !== E || E.previa !== pedido) return;
+    if (!r || !r.ok) { caja.innerHTML = '<span style="color:var(--err)">' + escH((r && r.error) || 'No se pudo calcular') + '</span>'; return; }
+    var d = r.data;
+    caja.innerHTML = d.renglones
+      ? 'Hoy agarra <b>' + nr(d.renglones) + (d.renglones === 1 ? ' renglón' : ' renglones') + '</b> de ' + nr(d.meses)
+        + (d.meses === 1 ? ' mes' : ' meses') + ': al ajuste entran <b>' + plaImporte(d.importe) + '</b>. Y lo que se registre igual '
+        + 'en las próximas cargas del libro entra solo.'
+      : 'Hoy no agarra nada más que lo ya mandado.';
+  });
+}
+
+function plaEnvioMandar(){
+  var E = PLA.envio; if (!E) return;
+  var ok = eid('pla-envio-ok'), regla = eid('pla-envio-regla').checked;
+  ok.disabled = true;
+  var p = regla
+    ? api('/api/pl-abasto/ajustes/reglas', 'POST', { cuenta: E.renglon.cuenta, contra: eid('pla-envio-contra').value || null })
+    : api('/api/pl-abasto/ajustes/envios', 'POST', E.renglon);
+  p.then(function(r){
+    if (!r || !r.ok) { ok.disabled = false; toast((r && r.error) || 'No se pudo mandar al ajuste', 'er'); return; }
     var rub = (((PLA.datos || {}).rubros || []).filter(function(x){ return x.k === r.data.ajuste.rubro; })[0] || {}).label || '';
-    toast('Mandado a «' + r.data.ajuste.nombre + '» en ' + rub + ': ' + plaImporte(r.data.importe) + ' en ' + plaMesTxt(r.data.mes), 'ok');
+    toast(regla
+      ? 'Regla creada en «' + r.data.ajuste.nombre + '» (' + rub + '): ' + nr(r.data.renglones) + ' renglones, ' + plaImporte(r.data.importe)
+      : 'Mandado a «' + r.data.ajuste.nombre + '» en ' + rub + ': ' + plaImporte(r.data.importe) + ' en ' + plaMesTxt(r.data.mes), 'ok');
     PLA.abiertos[r.data.ajuste.rubro] = true;
+    PLA.envio = null;
+    closeMB('pla-envio-modal');
     plaEnviosRefrescar();
   });
+}
+
+// Las cuentas que descuenta un ajuste: hasta dos por nombre, y cuántas más.
+function plaAjusteCuentasTxt(cs){
+  cs = cs || [];
+  if (!cs.length) return '';
+  return cs.slice(0, 2).join(', ') + (cs.length > 2 ? ' y ' + (cs.length - 2) + ' más' : '');
 }
 function plaEnvioQuitar(id){
   if (!confirm('¿Sacarlo del ajuste? El gasto vuelve a pesar entero en esta sociedad.')) return;
@@ -50150,6 +50304,7 @@ function plaEnvioQuitar(id){
 // Después de mandar o sacar: las marcas de la ventana, la lista del ajuste si está abierta, y el
 // cuadro de atrás, que es donde se ve el efecto.
 function plaEnviosRefrescar(){
+  if (PLA.enviosVer) PLA.enviosVer.reglas = null;
   plaEnviosCargar().then(function(){
     if (PLA.detalle && PLA.detalle.total) plaDetallePintar();
     if (PLA.enviosVer) plaEnviosPintar();
@@ -50160,36 +50315,112 @@ function plaEnviosRefrescar(){
 // LA LISTA DE UN AJUSTE: qué renglones tiene, de quién, y la puerta para sacar uno. Se abre con un
 // clic en el renglón del ajuste en el cuadro, como el de las guías.
 function plaEnviosAbrir(id){
-  PLA.enviosVer = { id: id };
+  PLA.enviosVer = { id: id, reglas: null, asientos: {} };
   var a = ((PLA.datos || {}).ajustes || []).filter(function(x){ return x.id === id; })[0];
   var rub = a ? (((PLA.datos || {}).rubros || []).filter(function(x){ return x.k === a.rubro; })[0] || {}).label : '';
   eid('pla-envios-tit').textContent = '↩ ' + (a ? a.nombre : 'Ajuste') + (rub ? ' — ' + rub : '');
-  eid('pla-envios-tabla').innerHTML = '<tr><td>Cargando…</td></tr>';
+  eid('pla-envios-cuerpo').innerHTML = 'Cargando…';
   sgModalArriba('pla-envios-modal');
   plaEnviosCargar().then(plaEnviosPintar);
 }
+// V1161: con el PROVEEDOR (las otras cuentas del asiento), el asiento entero con un clic —o doble
+// clic— en el renglón, y abajo las REGLAS del ajuste con lo que agarra cada una.
 function plaEnviosPintar(){
   var V = PLA.enviosVer; if (!V) return;
-  var filas = Object.keys(PLA.envios || {}).map(function(k){ return PLA.envios[k]; })
-    .filter(function(e){ return e.ajuste_id === V.id; })
+  if (!V.reglas) {
+    api('/api/pl-abasto/ajustes/reglas?ajuste=' + Number(V.id)).then(function(r){
+      if (PLA.enviosVer !== V) return;
+      V.reglas = (r && r.ok && r.data) || [];
+      plaEnviosPintar();
+    });
+  }
+  var todas = Object.keys(PLA.envios || {}).map(function(k){ return PLA.envios[k]; })
+    .filter(function(e){ return e.ajuste_id === V.id; });
+  var porRegla = todas.filter(function(e){ return e.regla_id; });
+  var filas = todas.filter(function(e){ return !e.regla_id; })
     .sort(function(a, b){ return a.fecha < b.fecha ? 1 : (a.fecha > b.fecha ? -1 : b.id - a.id); });
-  var puede = lnbPuedeAnular('pl-abasto'), tot = 0, fuera = 0;
+  var puede = lnbPuedeAnular('pl-abasto'), tot = 0, totR = 0, fuera = 0;
   filas.forEach(function(e){ tot += Number(e.importe) || 0; if (!e.en_libro) fuera++; });
-  eid('pla-envios-nota').innerHTML = filas.length ? nr(filas.length) + (filas.length === 1 ? ' renglón mandado' : ' renglones mandados')
-    + ' · en total ' + plaImporte(Math.round(tot * 100) / 100) + (fuera ? ' · <span style="color:#b45309">⚠️ ' + nr(fuera)
-    + (fuera === 1 ? ' ya no está' : ' ya no están') + ' en el libro diario: el otro sistema lo cambió o lo borró</span>' : '')
+  porRegla.forEach(function(e){ totR += Number(e.importe) || 0; });
+  var r2 = function(v){ return Math.round(v * 100) / 100; };
+  eid('pla-envios-nota').innerHTML = (filas.length || porRegla.length)
+    ? 'En total <b>' + plaImporte(r2(tot + totR)) + '</b>: ' + nr(filas.length) + (filas.length === 1 ? ' renglón mandado' : ' renglones mandados')
+      + ' a mano (' + plaImporte(r2(tot)) + ')' + (porRegla.length ? ' y ' + nr(porRegla.length) + ' por regla (' + plaImporte(r2(totR)) + ')' : '')
+      + (fuera ? ' · <span style="color:#b45309">⚠️ ' + nr(fuera) + (fuera === 1 ? ' ya no está' : ' ya no están')
+        + ' en el libro diario: el otro sistema lo cambió o lo borró</span>' : '')
     : 'Este ajuste ya no tiene renglones.';
-  eid('pla-envios-tabla').innerHTML = '<colgroup><col style="width:11%"><col style="width:10%"><col><col style="width:9%">'
-    + '<col style="width:16%"><col style="width:14%"><col style="width:11%"></colgroup><thead><tr><th>Fecha</th><th>Asiento</th>'
-    + '<th>Cuenta</th><th>Mes</th><th style="text-align:right">En el ajuste</th><th>Mandado por</th><th></th></tr></thead><tbody>'
-    + filas.map(function(e){
-      return '<tr' + (e.en_libro ? '' : ' style="background:#fffbeb" title="Ya no está en el libro diario cargado"') + '><td>'
-        + plaFechaTxt(e.fecha) + '</td><td>' + escH(e.asiento) + '</td><td title="' + escH(e.cuenta + ' · ' + e.nombre) + '">'
-        + escH(e.nombre) + '</td><td>' + plaMesCorto(e.mes) + '</td><td style="text-align:right;color:'
-        + (e.importe < 0 ? '#dc2626' : '#0f172a') + '">' + plaImporte(e.importe) + '</td><td title="'
-        + escH(String(e.creado_en || '')) + '">' + escH(e.usuario_nombre || '—') + '</td><td>'
-        + (puede ? '<button class="btn bo bs" onclick="plaEnvioQuitar(' + Number(e.id) + ')">Sacar</button>' : '') + '</td></tr>';
-    }).join('') + '</tbody>';
+  var tabla = function(lista, conBoton){
+    if (!lista.length) return '';
+    return '<table><colgroup><col style="width:10%"><col style="width:9%"><col style="width:17%"><col><col style="width:8%">'
+      + '<col style="width:14%"><col style="width:12%"><col style="width:9%"></colgroup><thead><tr><th>Fecha</th><th>Asiento</th>'
+      + '<th>Cuenta</th><th>Proveedor (el resto del asiento)</th><th>Mes</th><th style="text-align:right">En el ajuste</th>'
+      + '<th>' + (conBoton ? 'Mandado por' : '') + '</th><th></th></tr></thead><tbody>'
+      + lista.map(function(e){
+        return '<tr class="pla-env-fila"' + (e.en_libro ? '' : ' style="background:#fffbeb"') + ' data-k="' + escH(e.asiento + '|' + e.fecha) + '" title="Clic: ver el asiento entero"'
+          + ' onclick="if(event.detail<2)plaEnvAsiento(this,\'' + escH(e.asiento) + '\',\'' + escH(e.fecha) + '\')"><td>'
+          + plaFechaTxt(e.fecha) + '</td><td>' + escH(e.asiento) + '</td><td title="' + escH(e.cuenta + ' · ' + e.nombre) + '">'
+          + escH(e.nombre) + '</td><td title="' + escH(e.contrapartida || '') + '">' + escH(e.contrapartida || '—') + '</td><td>'
+          + plaMesCorto(e.mes) + '</td><td style="text-align:right;color:' + (e.importe < 0 ? '#dc2626' : '#0f172a') + '">'
+          + plaImporte(e.importe) + '</td><td title="' + escH(String(e.creado_en || '')) + '">' + (conBoton ? escH(e.usuario_nombre || '—') : '')
+          + '</td><td>' + (conBoton && puede ? '<button class="btn bo bs" onclick="event.stopPropagation();plaEnvioQuitar(' + Number(e.id)
+            + ')">Sacar</button>' : '') + '</td></tr>';
+      }).join('') + '</tbody></table>';
+  };
+  var h = filas.length ? '<div class="pla-env-sub">Mandados a mano</div>' + tabla(filas, true) : '';
+  var reglas = V.reglas || [];
+  if (reglas.length) {
+    h += '<div class="pla-env-sub">📌 Reglas: lo que se registre igual entra solo</div>';
+    reglas.forEach(function(g){
+      var suyas = porRegla.filter(function(e){ return e.regla_id === g.id; });
+      h += '<div class="pla-regla"><div class="pla-regla-tit"><span><b>' + escH(g.nombre) + '</b>'
+        + (g.contra ? ' cuando el asiento lleva <b>' + escH(g.contra_nombre) + '</b>' : ' · toda la cuenta, en cualquier asiento')
+        + ' <span style="color:var(--mut)">— ' + nr(g.renglones) + (g.renglones === 1 ? ' renglón' : ' renglones') + ', '
+        + plaImporte(g.importe) + (g.usuario_nombre ? ' · la creó ' + escH(g.usuario_nombre) : '') + '</span></span>'
+        + (puede ? '<button class="btn bo bs" onclick="plaReglaQuitar(' + Number(g.id) + ')">Quitar regla</button>' : '') + '</div>'
+        + (suyas.length ? tabla(suyas, false) : '<div style="font-size:12px;color:var(--mut);padding:4px 0">Hoy no agarra ningún renglón.</div>')
+        + '</div>';
+    });
+  } else if (!V.reglas) h += '<div style="font-size:12px;color:var(--mut);margin-top:8px">Cargando las reglas…</div>';
+  eid('pla-envios-cuerpo').innerHTML = h;
+  // Los asientos que estaban abiertos siguen abiertos después de repintar.
+  Object.keys(V.abiertos || {}).forEach(function(k){
+    var tr = [].filter.call(eid('pla-envios-cuerpo').querySelectorAll('tr.pla-env-fila'), function(x){ return x.getAttribute('data-k') === k; })[0];
+    if (tr) plaEnvAsiento(tr, k.split('|')[0], k.split('|')[1]);
+  });
+}
+
+// EL ASIENTO ENTERO DEBAJO DEL RENGLÓN (V1161). Pablo: «cuando hacemos doble clic debe mostrarme
+// el total del asiento, así sé qué rubro y proveedor es el que se ajusta». Un clic lo abre y otro
+// lo cierra; el segundo clic de un doble clic no cuenta, así no se abre y se cierra de golpe.
+function plaEnvAsiento(tr, asiento, fecha){
+  var V = PLA.enviosVer; if (!V || !tr) return;
+  var k = asiento + '|' + fecha, sig = tr.nextSibling;
+  tr.setAttribute('data-k', k);
+  V.abiertos = V.abiertos || {};
+  if (sig && sig.getAttribute && sig.getAttribute('data-asiento') === k) {
+    sig.parentNode.removeChild(sig); delete V.abiertos[k]; return;
+  }
+  V.abiertos[k] = 1;
+  var fila = document.createElement('tr');
+  fila.setAttribute('data-asiento', k);
+  fila.innerHTML = '<td colspan="' + tr.children.length + '" style="white-space:normal;background:#f8fafc">Cargando el asiento…</td>';
+  tr.parentNode.insertBefore(fila, sig);
+  if (V.asientos[k]) { fila.firstChild.innerHTML = plaAsientoHtml(V.asientos[k]); return; }
+  api('/api/pl-abasto/asiento?asiento=' + encodeURIComponent(asiento) + '&fecha=' + encodeURIComponent(fecha)).then(function(r){
+    if (!r || !r.ok) { fila.firstChild.innerHTML = '<span style="color:var(--err)">' + escH((r && r.error) || 'No se pudo leer el asiento') + '</span>'; return; }
+    V.asientos[k] = r.data;
+    fila.firstChild.innerHTML = plaAsientoHtml(r.data);
+  });
+}
+
+function plaReglaQuitar(id){
+  if (!confirm('¿Quitar la regla? Todo lo que agarraba vuelve a pesar entero en esta sociedad. Lo mandado a mano no se toca.')) return;
+  api('/api/pl-abasto/ajustes/reglas/' + Number(id), 'DELETE').then(function(r){
+    if (!r || !r.ok) { toast((r && r.error) || 'No se pudo quitar la regla', 'er'); return; }
+    toast('Regla quitada', 'ok');
+    if (PLA.enviosVer) PLA.enviosVer.reglas = null;
+    plaEnviosRefrescar();
+  });
 }
 
 function plaDetPedir(){
