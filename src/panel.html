@@ -10973,7 +10973,7 @@ if ('serviceWorker' in navigator) {
       <button class="mcl" onclick="closeMB('pla-envios-modal')">×</button></div>
     <div style="font-size:12.5px;color:var(--mut);margin-bottom:8px">Los renglones del libro que se mandaron a este ajuste
       con <b>↩ A ajuste</b>, y los que entran solos por una <b>regla</b>. Cada uno entra con el <b>signo contrario</b> en su mes,
-      así la cuenta queda sin ese gasto. <b>Un clic en un renglón muestra el asiento entero</b>: el proveedor y todas sus cuentas.
+      así la cuenta queda sin ese gasto. Debajo de cada renglón va <b>el asiento entero</b>: el proveedor y todas sus cuentas (un clic en el renglón lo cierra).
       Para sumar otro, buscalo con doble clic en un importe del cuadro y apretá <b>↩ A ajuste</b>.</div>
     <div id="pla-envios-nota" style="font-size:12px;margin-bottom:6px"></div>
     <div class="ab-table-wrap" style="overflow-x:hidden !important" id="pla-envios-cuerpo"></div>
@@ -27674,6 +27674,9 @@ SG_MANUAL.plabasto = { titulo: 'P&L Abasto', html:
   + '<li><span class="ver">V1161</span> En la lista del ajuste hay una columna <b>Proveedor</b>: el resto de las cuentas del '
   + 'asiento. <b>Un clic —o doble clic— en un renglón despliega el asiento entero</b> debajo, con todas sus cuentas, el debe, '
   + 'el haber y si balancea. Otro clic lo cierra.</li>'
+  + '<li><span class="ver">V1162</span> <b>El asiento entero ya viene desplegado</b> debajo de cada renglón de la lista del '
+  + 'ajuste —los mandados a mano y los de cada regla—: no hace falta hacer clic para ver el proveedor. Un clic en el renglón '
+  + 'lo cierra si molesta, y queda cerrado mientras la ventana siga abierta.</li>'
   + '</ul>'
 
   + '<h3>Reglas: lo que se registra igual va solo al ajuste <span class="ver">V1161</span></h3>'
@@ -50356,7 +50359,7 @@ function plaEnviosPintar(){
       + '<th>Cuenta</th><th>Proveedor (el resto del asiento)</th><th>Mes</th><th style="text-align:right">En el ajuste</th>'
       + '<th>' + (conBoton ? 'Mandado por' : '') + '</th><th></th></tr></thead><tbody>'
       + lista.map(function(e){
-        return '<tr class="pla-env-fila"' + (e.en_libro ? '' : ' style="background:#fffbeb"') + ' data-k="' + escH(e.asiento + '|' + e.fecha) + '" title="Clic: ver el asiento entero"'
+        return '<tr class="pla-env-fila"' + (e.en_libro ? '' : ' style="background:#fffbeb"') + ' data-k="' + escH(e.asiento + '|' + e.fecha) + '" title="Clic: cerrar o abrir el asiento entero"'
           + ' onclick="if(event.detail<2)plaEnvAsiento(this,\'' + escH(e.asiento) + '\',\'' + escH(e.fecha) + '\')"><td>'
           + plaFechaTxt(e.fecha) + '</td><td>' + escH(e.asiento) + '</td><td title="' + escH(e.cuenta + ' · ' + e.nombre) + '">'
           + escH(e.nombre) + '</td><td title="' + escH(e.contrapartida || '') + '">' + escH(e.contrapartida || '—') + '</td><td>'
@@ -50382,10 +50385,12 @@ function plaEnviosPintar(){
     });
   } else if (!V.reglas) h += '<div style="font-size:12px;color:var(--mut);margin-top:8px">Cargando las reglas…</div>';
   eid('pla-envios-cuerpo').innerHTML = h;
-  // Los asientos que estaban abiertos siguen abiertos después de repintar.
-  Object.keys(V.abiertos || {}).forEach(function(k){
-    var tr = [].filter.call(eid('pla-envios-cuerpo').querySelectorAll('tr.pla-env-fila'), function(x){ return x.getAttribute('data-k') === k; })[0];
-    if (tr) plaEnvAsiento(tr, k.split('|')[0], k.split('|')[1]);
+  // V1162: TODOS LOS ASIENTOS VIENEN ABIERTOS. Pablo: «mostrámelo directamente, así no tengo que
+  // hacer doble clic para verlo». Se salta sólo el que el usuario cerró a mano, que sigue cerrado
+  // después de repintar (mandar, sacar, quitar una regla).
+  [].forEach.call(eid('pla-envios-cuerpo').querySelectorAll('tr.pla-env-fila'), function(tr){
+    var k = tr.getAttribute('data-k');
+    if (!(V.cerrados || {})[k]) plaEnvAsiento(tr, k.split('|')[0], k.split('|')[1]);
   });
 }
 
@@ -50396,11 +50401,11 @@ function plaEnvAsiento(tr, asiento, fecha){
   var V = PLA.enviosVer; if (!V || !tr) return;
   var k = asiento + '|' + fecha, sig = tr.nextSibling;
   tr.setAttribute('data-k', k);
-  V.abiertos = V.abiertos || {};
+  V.cerrados = V.cerrados || {};
   if (sig && sig.getAttribute && sig.getAttribute('data-asiento') === k) {
-    sig.parentNode.removeChild(sig); delete V.abiertos[k]; return;
+    sig.parentNode.removeChild(sig); V.cerrados[k] = 1; return;
   }
-  V.abiertos[k] = 1;
+  delete V.cerrados[k];
   var fila = document.createElement('tr');
   fila.setAttribute('data-asiento', k);
   fila.innerHTML = '<td colspan="' + tr.children.length + '" style="white-space:normal;background:#f8fafc">Cargando el asiento…</td>';

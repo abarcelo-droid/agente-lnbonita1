@@ -230,6 +230,10 @@ test('el renglón del cuadro dice qué cuentas descuenta', () => {
   const p = fuente(PANEL, 'function plaEnviosPintar(){');
   assert.match(p, /Proveedor \(el resto del asiento\)/);
   assert.match(p, /plaEnvAsiento\(this,/);
+  // V1162: los asientos vienen abiertos; sólo se salta el que el usuario cerró.
+  assert.match(p, /querySelectorAll\('tr\.pla-env-fila'\)[^]*?!\(V\.cerrados \|\| \{\}\)\[k\]\) plaEnvAsiento\(tr,/);
+  assert.doesNotMatch(p, /V\.abiertos/);
+  assert.match(fuente(PANEL, 'function plaEnvAsiento(tr, asiento, fecha){'), /V\.cerrados\[k\] = 1/);
   assert.match(p, /plaReglaQuitar\(/);
   assert.match(fuente(PANEL, 'function plaEnvioMandar(){'), /\/api\/pl-abasto\/ajustes\/reglas', 'POST'/);
   assert.match(fuente(PANEL, 'function plaReglaQuitar(id){'), /'DELETE'/);
