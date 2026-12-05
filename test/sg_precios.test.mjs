@@ -44,10 +44,11 @@ function handler(firma) {
 const FRONT = new Function([
   'function plaFecha(v){', 'function plaNumero(v){', 'function cprPlata(v, dec){', 'function cprCant(v){',
   'function cprDiaTxt(f){', 'function cprLunes(fecha){', 'function cprSemanaTxt(lunes){', 'function cprLeerExcel(hojas){',
-  'function cprCelda(){', 'function cprSumar(c, r){', 'function cprPrecio(c){', 'function cprArbol(rows, claves, familia){',
-  'function cprDesvio(c, nodo){', 'function cprColor(desvio){',
+  'function cprCelda(){', 'function cprSumar(c, r){', 'function cprPrecio(c){', 'function cprArbol(rows, claves, familia, ocultos){',
+  'function cprDesvio(c, nodo){', 'function cprColor(desvio){', 'function cprOrdenCols(arbol, claves){',
+  'function cprVolumen(arbol, clave){', 'function cprOcultoTxt(k){',
 ].map((f) => fuente(PANEL, f)).join('\n')
-  + '\nreturn { cprLeerExcel, cprArbol, cprPrecio, cprDesvio, cprColor, cprLunes, cprSemanaTxt };')();
+  + '\nreturn { cprLeerExcel, cprArbol, cprPrecio, cprDesvio, cprColor, cprLunes, cprSemanaTxt, cprOrdenCols, cprVolumen, cprOcultoTxt };')();
 
 // Como lo entrega SheetJS con cellDates: la fecha es la medianoche de Buenos Aires (03:00 UTC).
 const dia = (s) => new Date(s + 'T03:00:00.000Z');
@@ -221,6 +222,40 @@ test('el color: verde el que paga más, rojo el que paga menos, nada si no hay c
   assert.equal(FRONT.cprColor(0.001), '');
 });
 
+// ── V1161: el orden de las columnas y lo escondido ─────────────────────────────
+test('las columnas van del que más volumen lleva al que menos, en lo que se está mirando', () => {
+  const claves = ['ROMERO', 'OTRO', 'BENDITA'];
+  // OTRO elegido pero sin nada en la vista va último; BENDITA (300 b.) antes que ROMERO (198 b.).
+  const sinOtro = FILAS().filter((r) => r.clave !== 'OTRO');
+  assert.deepEqual(FRONT.cprOrdenCols(FRONT.cprArbol(sinOtro, claves, ''), claves), ['BENDITA', 'ROMERO', 'OTRO']);
+  // Con OTRO adentro: 500 bultos, primero.
+  assert.deepEqual(FRONT.cprOrdenCols(FRONT.cprArbol(FILAS(), claves, ''), claves), ['OTRO', 'BENDITA', 'ROMERO']);
+  // Filtrando melón manda el melón: sólo Bendita lleva; los demás, en el orden en que se eligieron.
+  assert.deepEqual(FRONT.cprOrdenCols(FRONT.cprArbol(FILAS(), claves, 'MELON'), claves), ['BENDITA', 'ROMERO', 'OTRO']);
+  assert.equal(FRONT.cprVolumen(FRONT.cprArbol(FILAS(), claves, ''), 'ROMERO'), 198);
+});
+
+test('lo escondido no entra: ni su renglón, ni el total de la familia, ni el volumen', () => {
+  const claves = ['ROMERO', 'BENDITA'];
+  const oc = { 'f|DAMASCO|10 KG CAJA': 1 };
+  const dam = FRONT.cprArbol(FILAS(), claves, '', oc).find((f) => f.label === 'DAMASCO');
+  assert.deepEqual(dam.hijos.map((p) => p.label), ['LNB 10 CUBETAS']);
+  assert.equal(dam.celdas.ROMERO.cant, 190);   // sin las 8 cajas de 10 kg
+  assert.equal(FRONT.cprPrecio(dam.celdas.ROMERO), 46000);
+  // La familia entera: se va del mapa y del volumen que ordena.
+  const A = FRONT.cprArbol(FILAS(), claves, '', { 'f|DAMASCO': 1 });
+  assert.deepEqual(A.map((f) => f.label), ['MELON']);
+  assert.equal(FRONT.cprVolumen(A, 'ROMERO'), 0);
+  assert.equal(FRONT.cprOcultoTxt('f|DAMASCO|10 KG CAJA'), 'DAMASCO · 10 KG CAJA');
+  assert.equal(FRONT.cprOcultoTxt('f|UVA'), 'UVA (toda la familia)');
+});
+
+test('el encabezado del mapa queda fijo: la tabla scrollea adentro de su caja', () => {
+  const css = PANEL.slice(PANEL.indexOf('<div class="sec sg-mod" id="sec-sg-precios">'));
+  assert.match(css, /\.cpr-wrap\{[^}]*overflow-y:auto;max-height:calc\(100vh - 150px\)/);
+  assert.match(css, /\.cpr-tbl thead th\{position:sticky;top:0;z-index:3\}/);
+});
+
 // ── las rutas ──────────────────────────────────────────────────────────────────
 function base() {
   const db = new DatabaseSync(':memory:');
@@ -237,6 +272,7 @@ function rutas(db) {
     'const { validarCargaPrecios } = SVC;',
     'const FECHA = /^\\d{4}-\\d{2}-\\d{2}$/;',
     /^const SEGUIDOS_MAX = .*;\r?$/m.exec(RUTA)[0],
+    /^const OCULTOS_MAX = .*;\r?$/m.exec(RUTA)[0],
     fuente(RUTA, 'function usuarioId('),
     'return {',
     '  info: ' + handler("router.get('/',") + ',',
@@ -244,6 +280,7 @@ function rutas(db) {
     '  existentes: ' + handler("router.get('/existentes'") + ',',
     '  carga: ' + handler("router.post('/carga'") + ',',
     '  seguidos: ' + handler("router.put('/seguidos'") + ',',
+    '  ocultos: ' + handler("router.put('/ocultos'") + ',',
     '};',
   ].join('\n'))(db, SVC);
 }
@@ -330,6 +367,18 @@ test('los clientes que se comparan son de cada usuario, en el orden elegido', ()
   assert.equal(llamar(H.seguidos, { body: {} }).code, 400);
 });
 
+test('lo escondido es de cada usuario y sólo acepta familias o productos', () => {
+  const db = base(), H = rutas(db);
+  assert.equal(llamar(H.ocultos, { body: { claves: ['f|UVA', 'f|DAMASCO|10 KG CAJA', 'f|UVA'] } }).code, 200);
+  llamar(H.ocultos, { user: { id: 9 }, body: { claves: ['f|MELON'] } });
+  assert.deepEqual(llamar(H.info, {}).body.data.ocultos, ['f|DAMASCO|10 KG CAJA', 'f|UVA']);
+  assert.deepEqual(llamar(H.info, { user: { id: 9 } }).body.data.ocultos, ['f|MELON']);
+  llamar(H.ocultos, { body: { claves: [] } });
+  assert.deepEqual(llamar(H.info, {}).body.data.ocultos, []);
+  assert.equal(llamar(H.ocultos, { body: { claves: ['DROP TABLE'] } }).code, 400);
+  assert.equal(llamar(H.ocultos, { body: {} }).code, 400);
+});
+
 // ── el cableado ────────────────────────────────────────────────────────────────
 test('la pantalla está en el menú de Ventas, con su permiso, su lectura cerrada y su manual', () => {
   assert.match(leer('src/index.js'), /app\.use\("\/api\/sg\/precios",\s*sgPreciosRouter\)/);
@@ -347,6 +396,7 @@ test('la pantalla está en el menú de Ventas, con su permiso, su lectura cerrad
   assert.match(PANEL, /sgManualAbrir\('precios'\)/);
   assert.match(PANEL, /SG_MANUAL\.precios = \{ titulo: 'Comparador de precios'/);
   assert.match(fuente(PANEL, 'SG_MANUAL.precios = {'), /V1160/);
+  assert.match(fuente(PANEL, 'SG_MANUAL.precios = {'), /V1161[\s\S]*Esconder lo que no interesa/);
   // Subir es de quien puede operar.
   assert.match(fuente(PANEL, 'function cprInit(){'), /lnbPuedeOperar\('sg-precios'\)/);
 });

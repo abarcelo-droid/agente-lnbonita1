@@ -178,6 +178,21 @@ db.exec(`
     creado_en      TEXT DEFAULT (datetime('now','localtime')),
     UNIQUE (asiento, fecha, cuenta, debe, haber)
   );
+  -- V1161. LAS REGLAS: «todo lo que esté registrado de igual manera, mandarlo al ajuste». Una
+  -- regla es una CUENTA y, opcional, la OTRA cuenta que tiene que tener el mismo asiento —el
+  -- proveedor—. Sin contra, es la cuenta entera. Entra sola en todos los meses cargados y en los
+  -- que vengan, con el signo contrario, en el ajuste de su rubro.
+  CREATE TABLE IF NOT EXISTS pl_abasto_ajuste_reglas (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    ajuste_id      INTEGER NOT NULL,
+    cuenta         TEXT NOT NULL,
+    contra         TEXT,
+    creado_por     INTEGER,
+    usuario_nombre TEXT,
+    creado_en      TEXT DEFAULT (datetime('now','localtime')),
+    eliminado_por  INTEGER,
+    eliminado_en   TEXT
+  );
 `);
 
 // LOS TÍTULOS CAMBIARON (V1056). Una clasificación guardada con un título que ya no existe
@@ -524,22 +539,36 @@ function ajustesDelPeriodo(db, desde, hasta) {
     const subido = !!db.prepare('SELECT 1 FROM pl_abasto_guias_cargas LIMIT 1').get();
     porId.set(g.id, Object.assign({}, g, { meses, pendiente: subido ? 0 : 1, guias: 1 }));
   }
-  // LOS DE «↩ A AJUSTE» (V1159), uno por rubro: cada mes es la suma de lo mandado de ese mes.
-  // Si se le sacó todo, sigue vivo pero vacío, y no se dibuja: no hay nada que mostrar.
-  const envios = db.prepare(`SELECT a.id, a.rubro, a.nombre, a.creado_en, a.modificado_en,
-      uc.nombre AS creado_por, um.nombre AS modificado_por, e.mes, ROUND(SUM(e.importe), 2) AS importe
+  // LOS DE «↩ A AJUSTE» (V1159), uno por rubro: cada mes es la suma de lo mandado de ese mes,
+  // MÁS lo que entra por sus reglas (V1161). Si no tiene nada en el período, no se dibuja.
+  //
+  // Y DICE QUÉ DESCUENTA (V1161). Pablo, 5/12/2026: «debe especificarme ahí qué rubro es el que
+  // estoy ajustando, así lo tenemos identificado». Viajan los nombres de las cuentas que tiene
+  // adentro —«G - Honorarios»—: «COMPARTIDO CON OTRAS SOCIEDADES» solo no dice de qué.
+  const movsAj = db.prepare(`SELECT a.id, a.rubro, a.nombre, a.creado_en, a.modificado_en,
+      uc.nombre AS creado_por, um.nombre AS modificado_por
     FROM pl_abasto_ajustes a
-    JOIN pl_abasto_ajuste_envios e ON e.ajuste_id = a.id AND e.mes BETWEEN ? AND ?
     LEFT JOIN usuarios uc ON uc.id = a.creado_por
     LEFT JOIN usuarios um ON um.id = a.modificado_por
-    WHERE a.eliminado_en IS NULL AND a.fuente = 'movimientos'
-    GROUP BY a.id, e.mes ORDER BY a.id, e.mes`).all(desde, hasta);
-  for (const x of envios) {
-    if (!porId.has(x.id)) {
-      porId.set(x.id, { id: x.id, rubro: x.rubro, nombre: x.nombre, creado_por: x.creado_por, creado_en: x.creado_en,
-        modificado_por: x.modificado_por, modificado_en: x.modificado_en, meses: {}, pendiente: 0, movs: 1 });
+    WHERE a.eliminado_en IS NULL AND a.fuente = 'movimientos' ORDER BY a.id`).all();
+  if (movsAj.length) {
+    const acum = new Map(movsAj.map((a) => [a.id, { meses: {}, cuentas: new Set() }]));
+    const sumar = (id, mes, importe, cuenta) => {
+      const x = acum.get(id); if (!x) return;
+      x.meses[mes] = (x.meses[mes] || 0) + (Number(importe) || 0);
+      x.cuentas.add(cuenta);
+    };
+    for (const e of db.prepare(`SELECT ajuste_id, mes, cuenta, importe FROM pl_abasto_ajuste_envios
+        WHERE mes BETWEEN ? AND ?`).all(desde, hasta)) sumar(e.ajuste_id, e.mes, e.importe, e.cuenta);
+    for (const f of filasDeReglas(db, { desde, hasta })) sumar(f.ajuste_id, f.mes, f.importe, f.cuenta);
+    const nombres = new Map(db.prepare('SELECT cuenta, nombre FROM pl_abasto_cuentas').all().map((x) => [x.cuenta, x.nombre]));
+    for (const a of movsAj) {
+      const x = acum.get(a.id), meses = {};
+      for (const m of Object.keys(x.meses)) { const v = r2(x.meses[m]); if (v) meses[m] = v; }
+      if (!Object.keys(meses).length) continue;
+      porId.set(a.id, Object.assign({}, a, { meses, pendiente: 0, movs: 1,
+        cuentas: [...new Set([...x.cuentas].map((c) => nombres.get(c) || c))].sort() }));
     }
-    if (x.importe) porId.get(x.id).meses[x.mes] = x.importe;
   }
   return [...porId.values()];
 }
@@ -1011,6 +1040,55 @@ router.put('/reclamos', requireAuth, (req, res) => {
 // algo de ese rubro. Mandar dos veces el mismo renglón no se puede: lo sacaría dos veces.
 const ENVIOS_AJUSTE_NOMBRE = 'COMPARTIDO CON OTRAS SOCIEDADES';
 
+// El ajuste de «↩ A ajuste» de un rubro: el que hay, o uno nuevo la primera vez.
+function ajusteDeMovimientos(db, rubro, uid) {
+  const a = db.prepare(`SELECT id, nombre, rubro FROM pl_abasto_ajustes
+    WHERE eliminado_en IS NULL AND fuente = 'movimientos' AND rubro = ? ORDER BY id LIMIT 1`).get(rubro);
+  if (a) return { id: a.id, nombre: a.nombre, rubro: a.rubro };
+  const id = Number(db.prepare(`INSERT INTO pl_abasto_ajustes (rubro, nombre, creado_por, fuente)
+    VALUES (?, ?, ?, 'movimientos')`).run(rubro, ENVIOS_AJUSTE_NOMBRE, uid).lastInsertRowid);
+  return { id, nombre: ENVIOS_AJUSTE_NOMBRE, rubro };
+}
+
+// ── LO QUE ENTRA POR LAS REGLAS (V1161) ──────────────────────────────────────
+// Los renglones del libro que caen en alguna regla viva: su cuenta, y —si la regla la pide— la
+// otra cuenta en el MISMO asiento (número y fecha). Se dejan afuera:
+//   · los que ya se mandaron uno por uno: si no, se restarían dos veces;
+//   · un renglón sin número de asiento, cuando la regla pide contra: no hay asiento donde buscarla.
+// Un renglón que cae en dos reglas cuenta UNA vez, en la más vieja.
+// opciones: desde/hasta (meses), cuenta + contra (para la vista previa de una regla que todavía
+// no existe), ajuste, regla.
+function filasDeReglas(db, o) {
+  o = o || {};
+  const args = [];
+  let reglas;
+  if (o.cuenta) {
+    reglas = 'SELECT 0 AS id, 0 AS ajuste_id, ? AS cuenta, ? AS contra';
+    args.push(o.cuenta, o.contra || null);
+  } else {
+    reglas = `SELECT r.id, r.ajuste_id, r.cuenta, r.contra FROM pl_abasto_ajuste_reglas r
+      JOIN pl_abasto_ajustes a ON a.id = r.ajuste_id AND a.eliminado_en IS NULL
+      WHERE r.eliminado_en IS NULL`;
+    if (o.ajuste) { reglas += ' AND r.ajuste_id = ?'; args.push(Number(o.ajuste)); }
+    if (o.regla) { reglas += ' AND r.id = ?'; args.push(Number(o.regla)); }
+  }
+  let mes = '';
+  if (o.desde && o.hasta) { mes = ' AND m.mes BETWEEN ? AND ?'; args.push(o.desde, o.hasta); }
+  return db.prepare(`WITH reg AS (${reglas}),
+    hit AS (SELECT m.id, MIN(reg.id) AS regla
+      FROM pl_abasto_movimientos m JOIN reg ON reg.cuenta = m.cuenta
+      WHERE (reg.contra IS NULL OR (COALESCE(m.asiento, '') <> '' AND EXISTS (SELECT 1 FROM pl_abasto_movimientos o
+          WHERE o.asiento = m.asiento AND o.fecha = m.fecha AND o.cuenta = reg.contra)))
+        AND NOT EXISTS (SELECT 1 FROM pl_abasto_ajuste_envios e JOIN pl_abasto_ajustes ea ON ea.id = e.ajuste_id
+          AND ea.eliminado_en IS NULL WHERE e.asiento = m.asiento AND e.fecha = m.fecha AND e.cuenta = m.cuenta
+          AND e.debe = m.debe AND e.haber = m.haber)${mes}
+      GROUP BY m.id)
+    SELECT reg.id AS regla_id, reg.ajuste_id, m.asiento, m.fecha, m.cuenta, m.debe, m.haber, m.mes,
+           ROUND(m.debe - m.haber, 2) AS importe
+      FROM hit JOIN reg ON reg.id = hit.regla JOIN pl_abasto_movimientos m ON m.id = hit.id
+     ORDER BY m.fecha DESC, m.id DESC`).all(...args);
+}
+
 router.get('/ajustes/envios', requireAuth, (req, res) => {
   try {
     const filas = db.prepare(`SELECT e.id, e.ajuste_id, e.asiento, e.fecha, e.cuenta, e.debe, e.haber, e.mes, e.importe,
@@ -1022,6 +1100,18 @@ router.get('/ajustes/envios', requireAuth, (req, res) => {
       LEFT JOIN pl_abasto_cuentas c ON c.cuenta = e.cuenta
       ${req.query.ajuste ? 'WHERE e.ajuste_id = ?' : ''}
       ORDER BY e.fecha DESC, e.id DESC`).all(...(req.query.ajuste ? [Number(req.query.ajuste)] : []));
+    // LO QUE ENTRA POR REGLA (V1161) viaja en la misma lista, marcado con regla_id: la ventana de
+    // asientos lo marca «✓ Por regla» y no ofrece mandarlo de nuevo.
+    const nombres = new Map(db.prepare('SELECT cuenta, nombre FROM pl_abasto_cuentas').all().map((x) => [x.cuenta, x.nombre]));
+    const aj = new Map(db.prepare("SELECT id, rubro, nombre FROM pl_abasto_ajustes WHERE fuente = 'movimientos'").all()
+      .map((x) => [x.id, x]));
+    for (const f of filasDeReglas(db, { ajuste: req.query.ajuste })) {
+      const a = aj.get(f.ajuste_id) || {};
+      filas.push(Object.assign(f, { id: null, nombre: nombres.get(f.cuenta) || f.cuenta, rubro: a.rubro, ajuste: a.nombre, en_libro: 1 }));
+    }
+    // EL PROVEEDOR (V1161): las otras cuentas del asiento. Pablo: «así sé qué rubro y proveedor
+    // es el que se ajusta».
+    contrapartidas(db, filas);
     res.json({ ok: true, data: filas });
   } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
 });
@@ -1053,13 +1143,7 @@ router.post('/ajustes/envios', requireAuth, (req, res) => {
     const u = db.prepare('SELECT nombre FROM usuarios WHERE id = ?').get(usuarioId(req));
     let ajuste = null, id = null;
     db.transaction(() => {
-      ajuste = db.prepare(`SELECT id, nombre, rubro FROM pl_abasto_ajustes
-        WHERE eliminado_en IS NULL AND fuente = 'movimientos' AND rubro = ? ORDER BY id LIMIT 1`).get(rubro);
-      if (!ajuste) {
-        const nuevo = Number(db.prepare(`INSERT INTO pl_abasto_ajustes (rubro, nombre, creado_por, fuente)
-          VALUES (?, ?, ?, 'movimientos')`).run(rubro, ENVIOS_AJUSTE_NOMBRE, usuarioId(req)).lastInsertRowid);
-        ajuste = { id: nuevo, nombre: ENVIOS_AJUSTE_NOMBRE, rubro };
-      }
+      ajuste = ajusteDeMovimientos(db, rubro, usuarioId(req));
       // Un renglón mandado a un ajuste que después se eliminó vuelve a poder mandarse.
       db.prepare(`DELETE FROM pl_abasto_ajuste_envios WHERE asiento = ? AND fecha = ? AND cuenta = ? AND debe = ? AND haber = ?`)
         .run(asiento, fecha, cuenta, debe, haber);
@@ -1069,6 +1153,92 @@ router.post('/ajustes/envios', requireAuth, (req, res) => {
           (u && u.nombre) || (req.user && req.user.nombre) || null).lastInsertRowid);
     })();
     res.json({ ok: true, data: { id, ajuste, importe, mes: mov.mes } });
+  } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
+});
+
+// ── LAS REGLAS (V1161) ───────────────────────────────────────────────────────
+// Pablo, 5/12/2026: «está bueno poder generar una especie de regla: todo lo que esté registrado de
+// igual manera enviarlo a ajuste, porque en general se repite; que me permita o no generar una
+// regla cuando hago el ajuste, así no tengo que entrar mes por mes».
+function reglasConTotales(db, ajuste) {
+  const reglas = db.prepare(`SELECT r.id, r.ajuste_id, r.cuenta, r.contra, r.usuario_nombre, r.creado_en,
+      COALESCE(c.nombre, r.cuenta) AS nombre, COALESCE(k.nombre, r.contra) AS contra_nombre, a.rubro
+    FROM pl_abasto_ajuste_reglas r
+    JOIN pl_abasto_ajustes a ON a.id = r.ajuste_id AND a.eliminado_en IS NULL
+    LEFT JOIN pl_abasto_cuentas c ON c.cuenta = r.cuenta
+    LEFT JOIN pl_abasto_cuentas k ON k.cuenta = r.contra
+    WHERE r.eliminado_en IS NULL${ajuste ? ' AND r.ajuste_id = ?' : ''} ORDER BY r.id`).all(...(ajuste ? [Number(ajuste)] : []));
+  const filas = filasDeReglas(db, { ajuste });
+  for (const r of reglas) {
+    const suyas = filas.filter((f) => f.regla_id === r.id);
+    r.renglones = suyas.length;
+    r.importe = r2(suyas.reduce((s, f) => s + (Number(f.importe) || 0), 0));
+    r.meses = new Set(suyas.map((f) => f.mes)).size;
+  }
+  return reglas;
+}
+
+router.get('/ajustes/reglas', requireAuth, (req, res) => {
+  try {
+    res.json({ ok: true, data: reglasConTotales(db, req.query.ajuste) });
+  } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
+});
+
+// ANTES DE CREARLA: cuánto agarraría hoy, en todos los meses cargados.
+router.get('/ajustes/reglas/previa', requireAuth, (req, res) => {
+  try {
+    const cuenta = String(req.query.cuenta || '').trim(), contra = String(req.query.contra || '').trim() || null;
+    if (!cuenta) return res.status(400).json({ ok: false, error: 'Falta la cuenta.' });
+    const filas = filasDeReglas(db, { cuenta, contra });
+    res.json({ ok: true, data: { renglones: filas.length, meses: new Set(filas.map((f) => f.mes)).size,
+      importe: r2(filas.reduce((s, f) => s + (Number(f.importe) || 0), 0)) } });
+  } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
+});
+
+router.post('/ajustes/reglas', requireAuth, (req, res) => {
+  try {
+    const cuenta = String((req.body && req.body.cuenta) || '').trim();
+    const contra = String((req.body && req.body.contra) || '').trim() || null;
+    if (!cuenta) return res.status(400).json({ ok: false, error: 'Falta la cuenta.' });
+    if (contra === cuenta) return res.status(400).json({ ok: false, error: 'La otra cuenta del asiento no puede ser la misma.' });
+    if (!db.prepare('SELECT 1 FROM pl_abasto_movimientos WHERE cuenta = ? LIMIT 1').get(cuenta)) {
+      return res.status(404).json({ ok: false, error: 'Esa cuenta no está en el libro diario cargado.' });
+    }
+    if (contra && !db.prepare('SELECT 1 FROM pl_abasto_movimientos WHERE cuenta = ? LIMIT 1').get(contra)) {
+      return res.status(404).json({ ok: false, error: 'La otra cuenta no está en el libro diario cargado.' });
+    }
+    const { rubroDe } = rubrosDeCuentas(db);
+    const rubro = rubroDe(cuenta);
+    if (!esRubro(rubro) || rubro === SIN_ASIGNAR) {
+      return res.status(400).json({ ok: false, error: 'Esa cuenta no tiene título en el cuadro: clasificala primero en Configurar rubros.' });
+    }
+    if (db.prepare(`SELECT 1 FROM pl_abasto_ajuste_reglas r JOIN pl_abasto_ajustes a ON a.id = r.ajuste_id
+        AND a.eliminado_en IS NULL WHERE r.eliminado_en IS NULL AND r.cuenta = ? AND COALESCE(r.contra, '') = ?`)
+      .get(cuenta, contra || '')) {
+      return res.status(409).json({ ok: false, error: 'Ya hay una regla igual.' });
+    }
+    const u = db.prepare('SELECT nombre FROM usuarios WHERE id = ?').get(usuarioId(req));
+    let ajuste = null, id = null;
+    db.transaction(() => {
+      ajuste = ajusteDeMovimientos(db, rubro, usuarioId(req));
+      id = Number(db.prepare(`INSERT INTO pl_abasto_ajuste_reglas (ajuste_id, cuenta, contra, creado_por, usuario_nombre)
+        VALUES (?,?,?,?,?)`).run(ajuste.id, cuenta, contra, usuarioId(req),
+        (u && u.nombre) || (req.user && req.user.nombre) || null).lastInsertRowid);
+    })();
+    const filas = filasDeReglas(db, { regla: id });
+    res.json({ ok: true, data: { id, ajuste, renglones: filas.length, meses: new Set(filas.map((f) => f.mes)).size,
+      importe: r2(filas.reduce((s, f) => s + (Number(f.importe) || 0), 0)) } });
+  } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
+});
+
+// Quitar una regla devuelve todo lo que agarraba al resultado de esta sociedad: DELETE, el mismo
+// nivel que sacar un renglón. Se da de baja, no se borra: queda quién la creó y quién la quitó.
+router.delete('/ajustes/reglas/:id', requireAuth, (req, res) => {
+  try {
+    const r = db.prepare(`UPDATE pl_abasto_ajuste_reglas SET eliminado_en = datetime('now','localtime'), eliminado_por = ?
+      WHERE id = ? AND eliminado_en IS NULL`).run(usuarioId(req), Number(req.params.id));
+    if (!r.changes) return res.status(404).json({ ok: false, error: 'Esa regla ya no está.' });
+    res.json({ ok: true, data: { id: Number(req.params.id) } });
   } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
 });
 
