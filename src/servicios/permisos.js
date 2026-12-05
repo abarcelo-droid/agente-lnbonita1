@@ -307,6 +307,10 @@ const LECTURA_CONTROLADA = new Set([
   // CUIT, cuánto y por qué. Las gobierna Stock. El prefijo de arriba no la cubre
   // —matchea por segmento completo—, así que va aparte.
   '/api/sg/devoluciones-stock',
+  // EL COMPARADOR DE PRECIOS (V1160): a cuánto le vendemos a cada cliente, con nombre,
+  // remito por remito. Es la misma razón que /api/informes: plata y clientes. Sin
+  // declararlo, el que no tiene el módulo lo lee escribiendo la dirección.
+  '/api/sg/precios',
   // LA OFERTA DE SAN GERÓNIMO: qué partidas hay, de QUÉ PROVEEDOR es cada una y
   // qué descuento comercial tiene ese proveedor. Es la lista de compras de la
   // casa. Estaba abierta a cualquiera que tuviera usuario —el menú escondía la

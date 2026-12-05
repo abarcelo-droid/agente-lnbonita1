@@ -375,6 +375,8 @@ if ('serviceWorker' in navigator) {
   <div class="ni" data-sec="sg-vta-comprobantes"></div>
   <div class="ni" data-sec="sg-pisos"></div>
   <div class="ni" data-sec="sg-pedidos"></div>
+  <!-- Comparador de precios (V1160): mismo PUENTE sin texto. -->
+  <div class="ni" data-sec="sg-precios"></div>
   <div class="ni" data-sec="sg-remitos-pend"></div>
   <!-- P&L Abasto (V1052): mismo PUENTE sin texto que los de arriba. -->
   <div class="ni" data-sec="pl-abasto"></div>
@@ -3388,6 +3390,95 @@ if ('serviceWorker' in navigator) {
         <tbody id="sg-tb-pedidos"><tr><td colspan="6" class="emp">Cargando…</td></tr></tbody>
       </table></div>
     </div>
+
+<!-- ══ San Gerónimo · COMPARADOR DE PRECIOS (V1160) ══
+     Pablo, 5/12/2026: «comparar de manera rápida cuánto nos está pagando cada cliente, por
+     familia de productos... por semana primero y por fecha después. De menos específico a más
+     específico». Lo alimenta el «Informe de ventas» del otro sistema: lo remitido a cada
+     cliente, con la fecha en que salió la mercadería. Es una LISTA para mirar: lo que se
+     carga —el Excel— va en su ventana, #cpr-carga-modal. -->
+<div class="sec sg-mod" id="sec-sg-precios">
+  <div class="ph"><div><div class="ph-t">⚖️ San Gerónimo · Comparador de precios</div>
+      <div class="ph-s">Cuánto nos paga cada cliente por lo mismo: de la familia al producto, a la semana y al día</div></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-self:center">
+      <button class="btn bo bs" onclick="sgManualAbrir('precios')">❓ ¿Cómo se usa?</button>
+      <button class="btn bb" id="cpr-subir-btn" style="display:none" onclick="cprCargaAbrir()">📤 Subir informe de ventas</button>
+    </div>
+  </div>
+  <style>
+    #sec-sg-precios .cpr-card{background:var(--pan,#fff);border:1px solid var(--bor);border-radius:12px;padding:12px 14px;margin-bottom:12px}
+    #sec-sg-precios .cpr-lbl{font-size:11px;color:var(--mut);font-weight:600;letter-spacing:.02em;text-transform:uppercase;margin-bottom:6px}
+    #sec-sg-precios .cpr-chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+    #sec-sg-precios .cpr-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 6px 4px 10px;border-radius:999px;
+      background:#eef4ff;border:1px solid #c7d7f7;color:#0a2744;font-size:12px;font-weight:600;max-width:260px}
+    #sec-sg-precios .cpr-chip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    #sec-sg-precios .cpr-chip button{border:0;background:transparent;color:#5b6b85;cursor:pointer;font-size:14px;line-height:1;padding:0 3px}
+    #sec-sg-precios .cpr-chip button:hover{color:var(--err,#dc2626)}
+    #sec-sg-precios .cpr-f{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;margin-top:12px}
+    #sec-sg-precios .cpr-f label{font-size:11px;color:var(--mut);display:block;margin-bottom:3px}
+    #sec-sg-precios .cpr-f select,#sec-sg-precios .cpr-f input{padding:6px 8px;border:1px solid var(--bor);border-radius:6px;background:var(--bg);font-size:12.5px}
+    #sec-sg-precios .cpr-seg{display:inline-flex;border:1px solid var(--bor);border-radius:8px;overflow:hidden}
+    #sec-sg-precios .cpr-seg button{border:0;background:var(--pan,#fff);padding:6px 11px;font-size:12px;cursor:pointer;color:var(--mut);border-right:1px solid var(--bor)}
+    #sec-sg-precios .cpr-seg button:last-child{border-right:0}
+    #sec-sg-precios .cpr-seg button.on{background:#0a2744;color:#fff;font-weight:600}
+    #sec-sg-precios .cpr-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:12px}
+    #sec-sg-precios .cpr-kpi{background:var(--pan,#fff);border:1px solid var(--bor);border-radius:12px;padding:10px 14px}
+    #sec-sg-precios .cpr-kpi b{display:block;font-size:20px;font-variant-numeric:tabular-nums;color:#0f172a;margin-top:2px}
+    #sec-sg-precios .cpr-kpi small{font-size:11px;color:var(--mut)}
+    #sec-sg-precios .cpr-ley{display:flex;gap:14px;flex-wrap:wrap;align-items:center;font-size:11.5px;color:var(--mut);margin:0 0 8px}
+    #sec-sg-precios .cpr-ley i{display:inline-block;width:26px;height:12px;border-radius:3px;vertical-align:-2px;margin-right:4px}
+    #sec-sg-precios .cpr-wrap{overflow-x:hidden;border:1px solid var(--bor);border-radius:12px;background:var(--pan,#fff)}
+    #sec-sg-precios .cpr-tbl{width:100%;table-layout:fixed;border-collapse:separate;border-spacing:0;font-size:12px}
+    #sec-sg-precios .cpr-tbl thead th{background:#0a2744;color:#fff;font-weight:600;font-size:11.5px;padding:8px 6px;text-align:center;
+      overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    #sec-sg-precios .cpr-tbl thead th:first-child{text-align:left;padding-left:12px}
+    #sec-sg-precios .cpr-tbl thead th.cpr-prom{background:#123a63}
+    #sec-sg-precios .cpr-tbl td{padding:5px 6px;border-bottom:1px solid var(--bor);text-align:center;font-variant-numeric:tabular-nums;
+      overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    #sec-sg-precios .cpr-tbl td.cpr-n{text-align:left;cursor:pointer;padding-left:12px}
+    #sec-sg-precios .cpr-tbl td.cpr-n .cpr-car{display:inline-block;width:14px;color:var(--mut);font-size:10px}
+    #sec-sg-precios .cpr-tbl tr.cpr-l0 td{background:#f4f7fc;font-weight:700;border-top:2px solid #d5e0f2}
+    #sec-sg-precios .cpr-tbl tr.cpr-l0 td.cpr-n{font-size:12.5px;color:#0a2744;letter-spacing:.02em}
+    #sec-sg-precios .cpr-tbl tr.cpr-l1 td.cpr-n{padding-left:28px;font-weight:600}
+    #sec-sg-precios .cpr-tbl tr.cpr-l2 td.cpr-n{padding-left:46px;color:#334155}
+    #sec-sg-precios .cpr-tbl tr.cpr-l3 td.cpr-n{padding-left:64px;color:var(--mut);cursor:default}
+    #sec-sg-precios .cpr-tbl tr.cpr-l3 td{font-size:11.5px}
+    #sec-sg-precios .cpr-tbl td.cpr-c{cursor:pointer;line-height:1.15}
+    #sec-sg-precios .cpr-tbl td.cpr-c:hover{outline:2px solid #3b82f6;outline-offset:-2px}
+    #sec-sg-precios .cpr-tbl td.cpr-prom{background:#f8fafc;border-left:2px solid #d5e0f2}
+    #sec-sg-precios .cpr-p{font-weight:700;font-size:12.5px;color:#0f172a}
+    #sec-sg-precios .cpr-b{font-size:10.5px;color:#64748b;font-weight:500}
+    #sec-sg-precios .cpr-max .cpr-p::after{content:' ★';color:#15803d;font-size:10px}
+    #sec-sg-precios .cpr-vac{color:#cbd5e1}
+    #sec-sg-precios .cpr-sp{color:#b45309;font-style:italic;font-weight:600;font-size:11px}
+    #sec-sg-precios .cpr-vacio{padding:34px 18px;text-align:center;color:var(--mut);font-size:13px}
+    #sec-sg-precios .cpr-vacio b{display:block;font-size:15px;color:#0f172a;margin-bottom:6px}
+    @media(max-width:900px){
+      #sec-sg-precios .cpr-wrap{overflow-x:auto !important}
+      #sec-sg-precios .cpr-tbl{min-width:760px}
+      #sec-sg-precios .cpr-kpis{grid-template-columns:repeat(2,minmax(0,1fr))} }
+  </style>
+  <div id="cpr-aviso" style="font-size:12px;color:var(--mut);margin:6px 0 10px"></div>
+  <div class="cpr-card">
+    <div class="cpr-lbl">Clientes a comparar</div>
+    <div class="cpr-chips" id="cpr-chips"></div>
+    <div class="cpr-f">
+      <div><label>Familia</label><select id="cpr-familia" onchange="cprPintar()"><option value="">Todas</option></select></div>
+      <div><label>Desde</label><input type="date" id="cpr-desde" onchange="cprCargarDatos()"></div>
+      <div><label>Hasta</label><input type="date" id="cpr-hasta" onchange="cprCargarDatos()"></div>
+      <div><label>Abrir hasta</label><div class="cpr-seg" id="cpr-nivel">
+        <button data-n="0" onclick="cprNivel(0)">Familia</button><button data-n="1" onclick="cprNivel(1)">Producto</button><button data-n="2" onclick="cprNivel(2)">Semana</button><button data-n="3" onclick="cprNivel(3)">Día</button></div></div>
+    </div>
+  </div>
+  <div class="cpr-kpis" id="cpr-kpis"></div>
+  <div class="cpr-ley" id="cpr-ley">
+    <span><i style="background:rgba(22,163,74,.38)"></i>paga más que el promedio</span>
+    <span><i style="background:rgba(220,38,38,.34)"></i>paga menos</span>
+    <span>★ el que mejor paga en ese renglón</span>
+    <span>Un clic en un precio muestra sus remitos</span>
+  </div>
+  <div class="cpr-wrap" id="cpr-mapa"><div class="cpr-vacio">Cargando…</div></div>
+</div>
 
 <!-- ══ San Gerónimo · COMPROBANTES EMITIDOS ══
      Era una solapa adentro de Salidas, que es la pantalla donde se DESPACHA.
@@ -10748,6 +10839,47 @@ if ('serviceWorker' in navigator) {
       <button class="btn bo" onclick="closeMB('pla-ajuste-modal')">Cancelar</button>
       <button class="btn bb" id="pla-ajuste-guardar" onclick="plaAjusteGuardar()">Guardar</button>
     </div>
+  </div>
+</div>
+
+<!-- ══ COMPARADOR DE PRECIOS: SUBIR EL INFORME DE VENTAS (V1160) ═══════════════════
+     Una ventana, porque se sube un archivo. Guardar NO la cierra: adentro queda lo que hay que
+     leer, qué período se pisó y cuántos remitos entraron. -->
+<div class="ab-modal-overlay" id="cpr-carga-modal">
+  <div class="ab-modal" style="width:min(760px,98vw);max-width:98vw;max-height:92vh;overflow-y:auto;overflow-x:hidden">
+    <div class="mhd"><div class="mht">📤 Subir el informe de ventas</div>
+      <button class="mcl" onclick="closeMB('cpr-carga-modal')">×</button></div>
+    <div style="font-size:12.5px;color:var(--mut);margin-bottom:10px">El Excel <b>«Informe de ventas»</b> del otro sistema
+      (informeventas.xls), tal cual sale: cliente, sus remitos con la fecha en que salió la mercadería, y lo que llevó cada
+      uno. <b>Pisa el período del archivo</b>, de su primera a su última fecha, para todos los clientes: lo de otras
+      fechas no se toca.</div>
+    <input type="file" id="cpr-carga-file" accept=".xls,.xlsx" onchange="cprCargaArchivo(this)">
+    <div id="cpr-carga-resumen"></div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px">
+      <button class="btn bo" id="cpr-carga-cancelar" onclick="closeMB('cpr-carga-modal')">Cancelar</button>
+      <button class="btn bb" id="cpr-carga-guardar" style="display:none" onclick="cprCargaGuardar()">Guardar</button>
+    </div>
+  </div>
+</div>
+
+<!-- ══ COMPARADOR DE PRECIOS: LOS REMITOS DE UN PRECIO (V1160) ══════════════════════
+     Visor de sólo lectura: el número del mapa abierto hasta el remito. No hay nada que perder,
+     pero se cierra igual que las otras, con la ×. -->
+<div class="ab-modal-overlay" id="cpr-det-modal">
+  <style>
+    #cpr-det-modal .cpr-dt{width:100%;table-layout:fixed;border-collapse:collapse;font-size:12px}
+    #cpr-det-modal .cpr-dt th{font-size:10.5px;color:var(--mut);font-weight:600;text-align:right;padding:5px 6px;border-bottom:1px solid var(--bor2,#cbd5e1)}
+    #cpr-det-modal .cpr-dt td{padding:5px 6px;border-bottom:1px solid var(--bor);text-align:right;font-variant-numeric:tabular-nums;
+      overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    #cpr-det-modal .cpr-dt .t{text-align:left}
+    #cpr-det-modal .cpr-dt td.t.w{white-space:normal}
+    #cpr-det-modal .cpr-dt tr.tot td{font-weight:700;border-top:2px solid var(--bor2,#cbd5e1);background:var(--bg)}
+    #cpr-det-modal .cpr-sp{color:#b45309;font-style:italic}
+  </style>
+  <div class="ab-modal" style="width:min(1140px,98vw);max-width:98vw;max-height:92vh;overflow-y:auto;overflow-x:hidden">
+    <div class="mhd"><div class="mht" id="cpr-det-tit">Remitos</div>
+      <button class="mcl" onclick="closeMB('cpr-det-modal')">×</button></div>
+    <div id="cpr-det-cuerpo"></div>
   </div>
 </div>
 
@@ -27696,6 +27828,64 @@ SG_MANUAL.plabasto = { titulo: 'P&L Abasto', html:
   + '</ul>'
 };
 
+// ══ COMPARADOR DE PRECIOS (V1160) ══
+SG_MANUAL.precios = { titulo: 'Comparador de precios', html:
+  '<h3>Qué es <span class="ver">V1160</span></h3>'
+  + '<p>Muestra <b>cuánto nos paga cada cliente por lo mismo</b>. Va de lo general a lo particular: la '
+  + 'familia (damasco, melón, uva…), dentro de ella cada producto, y dentro de cada producto la semana y el día. '
+  + 'Se arma con el <b>«Informe de ventas»</b> del otro sistema: lo remitido a cada cliente, con la fecha '
+  + 'en que <b>salió la mercadería</b>.</p>'
+  + '<div class="ojo">El precio de cada remito es el de la <b>liquidación del cliente</b>. Se verificó al '
+  + 'peso contra la cuenta corriente de Romero. La fecha es la del <b>remito</b>, no la de la '
+  + 'liquidación: el damasco que salió el 4/11 cae en la semana del 4/11, aunque Romero lo haya liquidado el 24/11.</div>'
+
+  + '<h3>Subir el informe</h3>'
+  + '<ul>'
+  + '<li>Con <b>📤 Subir informe de ventas</b> se elige el <b>informeventas.xls</b> tal cual lo exporta el otro '
+  + 'sistema, sin tocarlo.</li>'
+  + '<li>Antes de guardar muestra lo leído: período, clientes, remitos, renglones y cuántos vienen <b>todavía '
+  + 'sin precio</b>. También compara lo leído con el <b>subtotal de cada cliente</b> del informe: si alguno no cierra, '
+  + 'lo avisa, porque significa que algo se leyó mal.</li>'
+  + '<li>El informe no trae «Desde / Hasta», así que <b>el período es la primera y la última fecha de remito del '
+  + 'archivo</b>.</li>'
+  + '<li>Guardar <b>reemplaza todo ese período, para todos los clientes</b>. Lo de otras fechas no se toca. '
+  + 'Antes de guardar dice cuántos renglones ya cargados se van a reemplazar.</li>'
+  + '<li>Se puede subir las veces que haga falta: <b>siempre manda la última carga</b>. Un remito que se '
+  + 'liquidó después aparece con su precio la próxima vez que se sube el informe. Uno que se anuló en '
+  + 'el otro sistema desaparece.</li>'
+  + '</ul>'
+
+  + '<h3>Elegir los clientes</h3>'
+  + '<ul>'
+  + '<li>Arriba, en <b>Clientes a comparar</b>, cada cliente es una etiqueta: la <b>×</b> lo saca y '
+  + '<b>＋ Agregar cliente</b> suma otro. Se busca escribiendo. Entran hasta 12 a la vez, y cada uno es una columna del mapa, '
+  + 'en el orden en que se eligieron.</li>'
+  + '<li>La lista <b>queda guardada para cada usuario</b>: cada uno ve a sus clientes sin pisar la lista '
+  + 'del otro. Mientras nadie eligió nada, se muestran los seis de más volumen.</li>'
+  + '<li>El nombre del cliente es el del informe. Si viene escrito de dos maneras («COMEX FRUTICOLA S.A» '
+  + 'y «COMEX FRUTICOLA S.A.»), <b>se toma como el mismo</b>: no importan los puntos, las comas ni los acentos.</li>'
+  + '</ul>'
+
+  + '<h3>Leer el mapa</h3>'
+  + '<ul>'
+  + '<li>Cada casillero es el <b>precio promedio por bulto</b>: lo cobrado dividido por los bultos que ya '
+  + 'tienen precio. Debajo dice cuántos bultos son.</li>'
+  + '<li>El <b>color</b> compara al cliente con el promedio de ese renglón. <b>Verde</b>: paga más. <b>Rojo</b>: paga menos. '
+  + 'Cuanto más fuerte el color, más grande la diferencia, hasta el 20%. El <b>▲ / ▼</b> dice el porcentaje y la '
+  + '<b>★</b> marca al que mejor paga en ese renglón.</li>'
+  + '<li>La columna <b>Promedio</b> es el de los clientes elegidos, no el de todos.</li>'
+  + '<li>Un clic en el nombre de un renglón lo abre o lo cierra. <b>Abrir hasta</b> abre todo de una vez hasta '
+  + 'familia, producto, semana o día.</li>'
+  + '<li>Un clic en un precio muestra <b>sus remitos</b>: fecha, número, partida, envase, bultos, precio y total.</li>'
+  + '<li>Las semanas van de <b>lunes a domingo</b>.</li>'
+  + '</ul>'
+  + '<div class="ojo"><b>«Sin precio» no es un precio de cero.</b> Es mercadería remitida que el cliente '
+  + 'todavía no liquidó, y en el informe viene en $0. Cuenta en los bultos, en naranja, pero <b>queda afuera del '
+  + 'promedio</b>. Si entrara, el cliente que todavía no liquidó parecería el que peor paga.</div>'
+  + '<div class="ojo">En el renglón de la <b>familia</b> se mezclan todos sus productos y envases: una caja de '
+  + '10 kg y una de 5 kg pesan igual en el promedio. Para comparar fino, abrí el <b>producto</b>.</div>'
+};
+
 SG_MANUAL.ccclientes = { titulo: 'Cuenta corriente de clientes', html:
   '<p>Cuánto nos debe cada cliente, y por qué. Es la pantalla desde la que se <b>registra un '
   + 'cobro</b> y desde la que se ve, comprobante por comprobante, qué quedó pendiente.</p>'
@@ -42727,6 +42917,7 @@ function loadSec(s) {
     'galpon-stock': function(){ galStInit(); },
     'galpon-camion': function(){ galCamInit(); },
     'pl-abasto': function(){ plaInit(); },
+    'sg-precios': function(){ cprInit(); },
     'sg-catalogo':   function(){ sgLoadCaches(function(){ sgCatSub('productos'); }); },
     'sg-reportes':   function(){ sgRepInit(); },
     'personal-padron':     function(){ ppOpenModulo('padron'); },
@@ -83070,6 +83261,532 @@ function eqBorrarUbicacion(id) {
 // ─── FASE 3.A: CONFIGURACIÓN DE MÓDULOS ────────────────────────────────
 var CM_SOCIEDADES = [];  // se llena con la lista de sociedades activas
 var CM_MODULOS = [];     // cache de la respuesta del backend
+
+// ══ COMPARADOR DE PRECIOS ENTRE CLIENTES (V1160) ═══════════════════════════════════
+//
+// Pablo, 5/12/2026: «comparar de manera rápida cuánto nos está pagando cada cliente, por
+// familia de productos: damascos (y luego su descripción), melón (luego su descripción)...
+// por semana primero y por fecha después. De menos específico a más específico». Y: «mi
+// análisis va a estar centrado en determinados clientes, no en todos: arriba ponele un
+// filtro».
+//
+// EL MAPA: un renglón por familia, que se abre en productos, semanas y días; una columna por
+// cliente elegido y una de promedio. Cada casillero es el precio PROMEDIO PONDERADO por bulto
+// (lo cobrado ÷ los bultos con precio) y su color dice cuánto se aparta del promedio de ese
+// renglón: verde paga más, rojo paga menos.
+//
+// UN RENGLÓN EN $0 ES MERCADERÍA TODAVÍA SIN PRECIO (no se liquidó): cuenta como bultos
+// «sin precio» y queda AFUERA del promedio. Con un cero adentro, el cliente que todavía no
+// liquidó parecería el que peor paga.
+var CPR = { info: null, datos: [], seguidos: [], porDefecto: false, nivel: 1, abiertos: {}, nodos: [], cols: [], lectura: null };
+var CPR_MAX = 12;
+
+function cprPlata(v, dec){
+  var k = dec ? 'f2' : 'f0';
+  var f = cprPlata[k] || (cprPlata[k] = new Intl.NumberFormat('es-AR', { minimumFractionDigits: dec ? 2 : 0, maximumFractionDigits: dec ? 2 : 0 }));
+  return (v < 0 ? '-' : '') + '$ ' + f.format(Math.abs(Number(v) || 0));
+}
+function cprCant(v){
+  var f = cprCant.f || (cprCant.f = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 2 }));
+  return f.format(Number(v) || 0);
+}
+function cprDiaTxt(f){ return f ? Number(f.slice(8, 10)) + '/' + Number(f.slice(5, 7)) : '—'; }
+
+// La semana es de LUNES a domingo y se nombra por su lunes (la misma regla que lunesDe del
+// servidor). En UTC, para que el horario de verano no corra un día.
+function cprLunes(fecha){
+  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(fecha || ''));
+  if (!m) return null;
+  var d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  d.setUTCDate(d.getUTCDate() - (d.getUTCDay() + 6) % 7);
+  return d.toISOString().slice(0, 10);
+}
+function cprSemanaTxt(lunes){
+  var d = new Date(lunes + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + 6);
+  return 'Semana del ' + cprDiaTxt(lunes) + ' al ' + cprDiaTxt(d.toISOString().slice(0, 10));
+}
+
+// ── EL LECTOR DEL INFORME ──────────────────────────────────────────────────────
+// informeventas.xls viene así (una sola hoja):
+//   Partida | Id_Grupo | Cantidad | Precio Sug | Total Sug      ← encabezado
+//   AGRO JP S.A.S.                                               ← el cliente, solo
+//   0005-00004720 | 14/11/2026                                   ← un remito y su fecha
+//   1260014615 | 0 | 20 | DAMASCO ... CAJA 5 KG. | 45000 | 900000 ← lo que llevó
+//   120 | 5100000                                                ← subtotal del cliente
+//   Pagina | 1 | de | 1                                          ← pie
+// El SUBTOTAL se compara con lo leído: si no cierra, algo se leyó mal y se avisa antes de
+// guardar. Uno o dos centavos de diferencia son redondeo del otro sistema y no se avisan.
+function cprLeerExcel(hojas){
+  hojas = hojas || [];
+  var renglones = [], avisos = [], vioEncabezado = false, cliente = '', remito = null;
+  var acu = { cant: 0, total: 0 }, subtotales = 0;
+  var lleno = function(x){ return x != null && String(x).trim() !== ''; };
+  var vacias = function(f, desde){ for (var c = desde; c < f.length; c++) if (lleno(f[c])) return false; return true; };
+  for (var h = 0; h < hojas.length; h++) {
+    var fs = hojas[h] || [];
+    for (var i = 0; i < fs.length; i++) {
+      var f = fs[i] || [], sa = String(f[0] == null ? '' : f[0]).trim();
+      if (!f.some(lleno)) continue;
+      if (/^partida$/i.test(sa)) { vioEncabezado = true; continue; }
+      if (/^p[aá]gina$/i.test(sa)) continue;
+      // Un remito: «0005-00004720» y su fecha.
+      if (/^\d{1,5}-\d{4,8}$/.test(sa)) {
+        var fe = plaFecha(f[1]);
+        if (!fe) return { error: 'La fila ' + (i + 1) + ' trae el remito ' + sa + ' sin una fecha que se entienda.' };
+        if (!cliente) return { error: 'La fila ' + (i + 1) + ' trae el remito ' + sa + ' antes de cualquier cliente: no reconozco el formato.' };
+        remito = { nro: sa, fecha: fe };
+        continue;
+      }
+      // Lo que llevó: partida, cantidad, descripción, precio y total.
+      if (lleno(f[0]) && typeof f[3] === 'string' && lleno(f[3])) {
+        if (!remito) return { error: 'La fila ' + (i + 1) + ' trae un producto antes de cualquier remito: no reconozco el formato.' };
+        var cant = plaNumero(f[2]), pre = plaNumero(f[4]), tot = plaNumero(f[5]);
+        if ([cant, pre, tot].some(isNaN)) return { error: 'La fila ' + (i + 1) + ' (' + cliente + ', remito ' + remito.nro + ') tiene una cantidad o un precio que no es un número.' };
+        renglones.push({ cliente: cliente, remito: remito.nro, fecha: remito.fecha, partida: sa,
+          cantidad: cant, descripcion: String(f[3]).trim(), precio: pre, total: tot });
+        acu.cant += cant; acu.total += tot;
+        continue;
+      }
+      // El subtotal del cliente: dos números sueltos.
+      if (typeof f[0] === 'number' && typeof f[1] === 'number' && vacias(f, 2)) {
+        subtotales++;
+        if (Math.abs(f[0] - acu.cant) > 0.001) {
+          avisos.push(cliente + ': el informe dice ' + cprCant(f[0]) + ' bultos y se leyeron ' + cprCant(acu.cant) + '.');
+        }
+        if (Math.abs(f[1] - acu.total) > 1) {
+          avisos.push(cliente + ': el informe dice ' + cprPlata(f[1], 1) + ' y se leyeron ' + cprPlata(acu.total, 1) + '.');
+        }
+        continue;
+      }
+      // El cliente: un texto solo en la primera columna.
+      if (typeof f[0] === 'string' && vacias(f, 1)) {
+        cliente = sa; remito = null; acu = { cant: 0, total: 0 };
+        continue;
+      }
+    }
+  }
+  if (!vioEncabezado) return { error: 'No parece el «Informe de ventas»: no encontré el encabezado Partida / Cantidad / Precio.' };
+  if (!renglones.length) return { error: 'El archivo no trae ningún remito.' };
+  var desde = null, hasta = null, clis = {}, rems = {}, sinPrecio = 0;
+  renglones.forEach(function(r){
+    if (!desde || r.fecha < desde) desde = r.fecha;
+    if (!hasta || r.fecha > hasta) hasta = r.fecha;
+    clis[r.cliente] = 1; rems[r.cliente + '|' + r.remito] = 1;
+    if (!(r.precio > 0)) sinPrecio++;
+  });
+  return { renglones: renglones, avisos: avisos, desde: desde, hasta: hasta, subtotales: subtotales,
+    clientes: Object.keys(clis).length, remitos: Object.keys(rems).length, sin_precio: sinPrecio };
+}
+
+// ── EL ÁRBOL DEL MAPA ──────────────────────────────────────────────────────────
+// familia → producto → semana → día. Cada nodo junta, por cliente y en total, los bultos,
+// los bultos CON precio y lo cobrado por ellos.
+function cprCelda(){ return { cant: 0, cantP: 0, imp: 0, sinP: 0, rows: [] }; }
+function cprSumar(c, r){
+  var q = Number(r.cantidad) || 0;
+  c.cant += q; c.rows.push(r);
+  if (Number(r.precio) > 0) {
+    c.cantP += q;
+    c.imp += Number(r.total) > 0 ? Number(r.total) : Number(r.precio) * q;
+  } else c.sinP += q;
+}
+function cprPrecio(c){ return c && c.cantP > 0 ? c.imp / c.cantP : null; }
+
+function cprArbol(rows, claves, familia){
+  var esta = {}; (claves || []).forEach(function(k){ esta[k] = 1; });
+  var raiz = { hijos: [], idx: {} };
+  var hijo = function(padre, key, nivel, label, orden){
+    var n = padre.idx[key];
+    if (!n) {
+      n = padre.idx[key] = { key: key, nivel: nivel, label: label, orden: orden, hijos: [], idx: {}, celdas: {}, tot: cprCelda() };
+      padre.hijos.push(n);
+    }
+    return n;
+  };
+  (rows || []).forEach(function(r){
+    if (!esta[r.clave]) return;
+    if (familia && r.familia !== familia) return;
+    var lun = cprLunes(r.fecha);
+    var f = hijo(raiz, 'f|' + r.familia, 0, r.familia, r.familia);
+    var p = hijo(f, f.key + '|' + r.producto, 1, r.producto, r.producto);
+    var s = hijo(p, p.key + '|' + lun, 2, cprSemanaTxt(lun), lun);
+    var d = hijo(s, s.key + '|' + r.fecha, 3, cprDiaTxt(r.fecha), r.fecha);
+    [f, p, s, d].forEach(function(n){
+      cprSumar(n.celdas[r.clave] || (n.celdas[r.clave] = cprCelda()), r);
+      cprSumar(n.tot, r);
+    });
+  });
+  var ordenar = function(n){
+    n.hijos.sort(function(a, b){
+      // Las familias y los productos, por volumen (lo que más se mueve arriba); las semanas
+      // y los días, por fecha.
+      if (a.nivel <= 1) return (b.tot.cant - a.tot.cant) || String(a.orden).localeCompare(String(b.orden));
+      return String(a.orden).localeCompare(String(b.orden));
+    });
+    n.hijos.forEach(ordenar);
+  };
+  ordenar(raiz);
+  return raiz.hijos;
+}
+
+// ── EL COLOR ───────────────────────────────────────────────────────────────────
+// Cuánto se aparta el precio de un cliente del promedio del renglón. Con un solo cliente con
+// precio no hay contra qué comparar y no se pinta. Satura en ±20%: más allá, ya se ve.
+function cprDesvio(c, nodo){
+  var p = cprPrecio(c), prom = cprPrecio(nodo.tot);
+  if (p == null || prom == null || !(prom > 0)) return null;
+  var conPrecio = 0;
+  for (var k in nodo.celdas) if (nodo.celdas[k].cantP > 0) conPrecio++;
+  if (conPrecio < 2) return null;
+  return p / prom - 1;
+}
+function cprColor(desvio){
+  if (desvio == null || Math.abs(desvio) < 0.005) return '';
+  var s = Math.min(Math.abs(desvio) / 0.2, 1);
+  return desvio > 0 ? 'rgba(22,163,74,' + (0.08 + 0.3 * s).toFixed(3) + ')'
+                    : 'rgba(220,38,38,' + (0.07 + 0.27 * s).toFixed(3) + ')';
+}
+
+// ── ABRIR LA PANTALLA ──────────────────────────────────────────────────────────
+function cprInit(){
+  eid('cpr-subir-btn').style.display = lnbPuedeOperar('sg-precios') ? '' : 'none';
+  eid('cpr-mapa').innerHTML = '<div class="cpr-vacio">Cargando…</div>';
+  api('/api/sg/precios').then(function(r){
+    if (!r || !r.ok) { eid('cpr-mapa').innerHTML = '<div class="cpr-vacio" style="color:var(--err)">' + escH((r && r.error) || 'No se pudo cargar') + '</div>'; return; }
+    CPR.info = r.data;
+    var hay = {}; (r.data.clientes || []).forEach(function(c){ hay[c.clave] = 1; });
+    CPR.seguidos = (r.data.seguidos || []).filter(function(k){ return hay[k]; });
+    // SIN ELEGIDOS TODAVÍA, LOS DE MÁS VOLUMEN: una pantalla en blanco no enseña nada. Se
+    // dice arriba que son ésos, y no se guarda hasta que el usuario toque la lista.
+    CPR.porDefecto = !CPR.seguidos.length;
+    if (CPR.porDefecto) CPR.seguidos = (r.data.clientes || []).slice(0, 6).map(function(c){ return c.clave; });
+    var per = r.data.periodo || {};
+    eid('cpr-desde').value = per.desde || '';
+    eid('cpr-hasta').value = per.hasta || '';
+    cprAviso();
+    cprChips();
+    cprCargarDatos();
+  });
+}
+
+function cprAviso(){
+  var I = CPR.info || {}, c = (I.cargas || [])[0], per = I.periodo || {};
+  var t = '';
+  if (per.desde) t += 'Hay remitos cargados del <b>' + plaFechaTxt(per.desde) + '</b> al <b>' + plaFechaTxt(per.hasta) + '</b>. ';
+  if (c) t += 'Última carga: ' + escH(c.archivo || 'sin nombre') + ' (' + plaFechaTxt(c.desde) + ' al ' + plaFechaTxt(c.hasta)
+    + ', ' + c.renglones + ' renglones)' + (c.usuario_nombre ? ', por ' + escH(c.usuario_nombre) : '')
+    + (c.creado_en ? ', el ' + plaFechaTxt(String(c.creado_en).slice(0, 10)) : '') + '.';
+  eid('cpr-aviso').innerHTML = t;
+}
+
+function cprNombre(clave){
+  var c = ((CPR.info && CPR.info.clientes) || []).filter(function(x){ return x.clave === clave; })[0];
+  return c ? c.nombre : clave;
+}
+
+function cprChips(){
+  var I = CPR.info || {}, todos = I.clientes || [];
+  var html = CPR.seguidos.map(function(k){
+    return '<span class="cpr-chip" title="' + escH(cprNombre(k)) + '"><span>' + escH(cprNombre(k)) + '</span>'
+      + '<button onclick="cprQuitar(\'' + k + '\')" title="Sacar de la comparación">×</button></span>';
+  }).join('');
+  var libres = todos.filter(function(c){ return CPR.seguidos.indexOf(c.clave) < 0; });
+  if (todos.length && CPR.seguidos.length < CPR_MAX) {
+    html += '<select id="cpr-agregar" onchange="cprAgregar(this.value)" style="padding:5px 8px;border:1px dashed var(--bor);border-radius:999px;background:var(--bg);font-size:12px;max-width:260px">'
+      + '<option value="">＋ Agregar cliente…</option>'
+      + libres.map(function(c){ return '<option value="' + escH(c.clave) + '">' + escH(c.nombre) + ' — ' + cprCant(c.bultos) + ' bultos</option>'; }).join('')
+      + '</select>';
+  }
+  if (todos.length) {
+    html += ' <button class="btn bo bs" onclick="cprMasVolumen()" title="Los seis clientes con más bultos remitidos">Los de más volumen</button>';
+    if (CPR.seguidos.length) html += ' <button class="btn bo bs" onclick="cprElegir([])">Limpiar</button>';
+  }
+  if (CPR.porDefecto && CPR.seguidos.length) {
+    html += '<div style="flex-basis:100%;font-size:11.5px;color:var(--mut);margin-top:4px">Se muestran los '
+      + CPR.seguidos.length + ' clientes con más bultos. Sacá los que no te interesan y agregá los tuyos: la lista queda guardada para tu usuario.</div>';
+  }
+  if (!todos.length) html = '<span style="font-size:12px;color:var(--mut)">Todavía no hay clientes: subí el informe de ventas.</span>';
+  eid('cpr-chips').innerHTML = html;
+}
+
+function cprAgregar(k){
+  if (!k) return;
+  if (CPR.seguidos.length >= CPR_MAX) { toast('Se pueden comparar hasta ' + CPR_MAX + ' clientes a la vez', 'er'); return; }
+  cprElegir(CPR.seguidos.concat([k]));
+}
+function cprQuitar(k){ cprElegir(CPR.seguidos.filter(function(x){ return x !== k; })); }
+function cprMasVolumen(){ cprElegir(((CPR.info && CPR.info.clientes) || []).slice(0, 6).map(function(c){ return c.clave; })); }
+
+// LA LISTA QUEDA GUARDADA PARA EL USUARIO. Si no se puede guardar (un usuario que sólo
+// puede ver), la pantalla igual muestra lo que eligió: lo pierde recién al salir.
+function cprElegir(claves){
+  CPR.seguidos = claves.slice(0, CPR_MAX);
+  CPR.porDefecto = false;
+  cprChips();
+  cprCargarDatos();
+  api('/api/sg/precios/seguidos', 'PUT', { claves: CPR.seguidos }).then(function(r){
+    if (!r || !r.ok) toast('La lista se usa ahora pero no quedó guardada: ' + ((r && r.error) || 'sin respuesta'), 'er');
+  });
+}
+
+function cprCargarDatos(){
+  if (!CPR.seguidos.length) { CPR.datos = []; cprPintar(); return; }
+  var q = '?clientes=' + encodeURIComponent(CPR.seguidos.join(','));
+  var d = eid('cpr-desde').value, h = eid('cpr-hasta').value;
+  if (d) q += '&desde=' + d;
+  if (h) q += '&hasta=' + h;
+  var pedido = CPR.pedido = q;
+  api('/api/sg/precios/datos' + q).then(function(r){
+    if (CPR.pedido !== pedido) return;   // llegó tarde: ya se pidió otra cosa
+    if (!r || !r.ok) { eid('cpr-mapa').innerHTML = '<div class="cpr-vacio" style="color:var(--err)">' + escH((r && r.error) || 'No se pudo cargar') + '</div>'; return; }
+    CPR.datos = r.data || [];
+    cprFamilias();
+    cprPintar();
+  });
+}
+
+function cprFamilias(){
+  var sel = eid('cpr-familia'), antes = sel.value, fam = {};
+  CPR.datos.forEach(function(r){ fam[r.familia] = (fam[r.familia] || 0) + (Number(r.cantidad) || 0); });
+  var lista = Object.keys(fam).sort();
+  sel.innerHTML = '<option value="">Todas (' + lista.length + ')</option>'
+    + lista.map(function(f){ return '<option value="' + escH(f) + '">' + escH(f) + '</option>'; }).join('');
+  sel.value = fam[antes] != null ? antes : '';
+}
+
+function cprNivel(n){ CPR.nivel = n; CPR.abiertos = {}; cprPintar(); }
+function cprToggle(i){
+  var n = CPR.nodos[i]; if (!n || !n.hijos.length) return;
+  CPR.abiertos[n.key] = !cprAbierto(n);
+  cprPintar();
+}
+// Abierto: lo que el usuario tocó a mano manda; si no lo tocó, lo decide «Abrir hasta».
+function cprAbierto(n){
+  return CPR.abiertos[n.key] != null ? CPR.abiertos[n.key] : n.nivel < CPR.nivel;
+}
+
+// ── PINTAR ─────────────────────────────────────────────────────────────────────
+function cprPintar(){
+  var caja = eid('cpr-mapa');
+  [].forEach.call(document.querySelectorAll('#cpr-nivel button'), function(b){
+    b.classList.toggle('on', Number(b.getAttribute('data-n')) === CPR.nivel);
+  });
+  var I = CPR.info || {};
+  if (!(I.clientes || []).length) {
+    eid('cpr-kpis').innerHTML = '';
+    caja.innerHTML = '<div class="cpr-vacio"><b>Todavía no se subió ningún informe de ventas</b>'
+      + (lnbPuedeOperar('sg-precios') ? 'Apretá «📤 Subir informe de ventas» y elegí el informeventas.xls tal cual sale del otro sistema.'
+                                       : 'Pedile a quien lo administra que lo suba.') + '</div>';
+    return;
+  }
+  if (!CPR.seguidos.length) {
+    eid('cpr-kpis').innerHTML = '';
+    caja.innerHTML = '<div class="cpr-vacio"><b>Elegí los clientes a comparar</b>Agregalos arriba, en «Clientes a comparar».</div>';
+    return;
+  }
+  var familia = eid('cpr-familia').value;
+  var arbol = cprArbol(CPR.datos, CPR.seguidos, familia);
+  CPR.cols = CPR.seguidos.slice();
+  CPR.nodos = [];
+  cprKpis(arbol);
+  if (!arbol.length) {
+    caja.innerHTML = '<div class="cpr-vacio"><b>No hay remitos de estos clientes en el período</b>Probá con otras fechas u otra familia.</div>';
+    return;
+  }
+  var ncol = CPR.cols.length;
+  var html = '<table class="cpr-tbl"><colgroup><col style="width:' + (ncol > 7 ? 230 : 280) + 'px">'
+    + CPR.cols.map(function(){ return '<col>'; }).join('') + '<col style="width:118px"></colgroup><thead><tr><th>Producto</th>'
+    + CPR.cols.map(function(k){ return '<th title="' + escH(cprNombre(k)) + '">' + escH(cprNombre(k)) + '</th>'; }).join('')
+    + '<th class="cpr-prom" title="Promedio ponderado de los clientes elegidos">Promedio</th></tr></thead><tbody>';
+  var filas = [];
+  var bajar = function(n){
+    filas.push(cprFila(n));
+    if (cprAbierto(n)) n.hijos.forEach(bajar);
+  };
+  arbol.forEach(bajar);
+  caja.innerHTML = html + filas.join('') + '</tbody></table>';
+}
+
+function cprFila(n){
+  var i = CPR.nodos.push(n) - 1;
+  var car = n.hijos.length ? (cprAbierto(n) ? '▾' : '▸') : '';
+  // El máximo del renglón lleva ★, sólo si hay con quién compararlo.
+  var max = null, conPrecio = 0;
+  CPR.cols.forEach(function(k){
+    var p = cprPrecio(n.celdas[k]);
+    if (p != null) { conPrecio++; if (max == null || p > max) max = p; }
+  });
+  var tds = CPR.cols.map(function(k, j){
+    var c = n.celdas[k];
+    if (!c) return '<td class="cpr-vac">·</td>';
+    var p = cprPrecio(c), dv = cprDesvio(c, n);
+    var nombre = cprNombre(k);
+    if (p == null) {
+      return '<td class="cpr-c" onclick="cprDet(' + i + ',' + j + ')" title="' + escH(nombre + ': ' + cprCant(c.sinP) + ' bultos todavía sin precio') + '">'
+        + '<div class="cpr-sp">sin precio</div><div class="cpr-b">' + cprCant(c.sinP) + ' b.</div></td>';
+    }
+    var tip = nombre + ' · ' + n.label + '\n' + cprPlata(p, 1) + ' por bulto, ' + cprCant(c.cantP) + ' bultos con precio'
+      + (c.sinP ? ' y ' + cprCant(c.sinP) + ' todavía sin precio' : '')
+      + (dv != null ? '\n' + (dv >= 0 ? '+' : '') + (dv * 100).toFixed(1) + '% contra el promedio' : '');
+    var linea2 = (dv != null && Math.abs(dv) >= 0.005 ? (dv > 0 ? '▲' : '▼') + Math.abs(dv * 100).toFixed(0) + '% · ' : '')
+      + cprCant(c.cant) + ' b.' + (c.sinP ? ' <span class="cpr-sp">+' + cprCant(c.sinP) + ' s/p</span>' : '');
+    return '<td class="cpr-c' + (conPrecio > 1 && p === max ? ' cpr-max' : '') + '" style="background:' + cprColor(dv) + '"'
+      + ' onclick="cprDet(' + i + ',' + j + ')" title="' + escH(tip) + '">'
+      + '<div class="cpr-p">' + cprPlata(p) + '</div><div class="cpr-b">' + linea2 + '</div></td>';
+  }).join('');
+  var pt = cprPrecio(n.tot);
+  var prom = '<td class="cpr-c cpr-prom" onclick="cprDet(' + i + ',-1)" title="Promedio ponderado de los clientes elegidos">'
+    + (pt == null ? '<div class="cpr-sp">sin precio</div>' : '<div class="cpr-p">' + cprPlata(pt) + '</div>')
+    + '<div class="cpr-b">' + cprCant(n.tot.cant) + ' b.</div></td>';
+  return '<tr class="cpr-l' + n.nivel + '"><td class="cpr-n" onclick="cprToggle(' + i + ')" title="' + escH(n.label) + '">'
+    + '<span class="cpr-car">' + car + '</span>' + escH(n.label) + '</td>' + tds + prom + '</tr>';
+}
+
+function cprKpis(arbol){
+  var t = cprCelda(), rem = {};
+  arbol.forEach(function(f){
+    t.cant += f.tot.cant; t.cantP += f.tot.cantP; t.imp += f.tot.imp; t.sinP += f.tot.sinP;
+    f.tot.rows.forEach(function(r){ rem[r.clave + '|' + r.remito] = 1; });
+  });
+  var k = function(t1, v, s){ return '<div class="cpr-kpi"><small>' + t1 + '</small><b>' + v + '</b><small>' + s + '</small></div>'; };
+  eid('cpr-kpis').innerHTML =
+      k('Remitos', cprCant(Object.keys(rem).length), CPR.seguidos.length + ' cliente(s) elegidos')
+    + k('Bultos remitidos', cprCant(t.cant), arbol.length + ' familia(s)')
+    + k('Cobrado (con precio)', cprPlata(t.imp), cprCant(t.cantP) + ' bultos ya liquidados')
+    + k('Todavía sin precio', cprCant(t.sinP) + ' b.', t.cant ? (t.sinP / t.cant * 100).toFixed(0) + '% de lo remitido' : '—');
+}
+
+// ── LOS REMITOS DE UN PRECIO ───────────────────────────────────────────────────
+function cprDet(i, j){
+  var n = CPR.nodos[i]; if (!n) return;
+  var clave = j >= 0 ? CPR.cols[j] : null;
+  var c = clave ? n.celdas[clave] : n.tot;
+  if (!c) return;
+  var rows = c.rows.slice().sort(function(a, b){
+    return String(a.fecha).localeCompare(String(b.fecha)) || String(a.cliente).localeCompare(String(b.cliente)) || String(a.remito).localeCompare(String(b.remito));
+  });
+  var camino = [];
+  for (var k = n.key.split('|').slice(1), x = 0; x < k.length; x++) {
+    camino.push(x === 2 ? cprSemanaTxt(k[x]) : x === 3 ? cprDiaTxt(k[x]) : k[x]);
+  }
+  eid('cpr-det-tit').textContent = (clave ? cprNombre(clave) : 'Todos los elegidos') + ' · ' + camino.join(' · ');
+  var p = cprPrecio(c);
+  var html = '<div style="font-size:12.5px;color:var(--mut);margin-bottom:8px">' + rows.length + ' renglón(es) de remito. '
+    + (p != null ? 'Precio promedio: <b style="color:#0f172a">' + cprPlata(p, 1) + '</b> por bulto, sobre ' + cprCant(c.cantP) + ' bultos con precio. ' : '')
+    + (c.sinP ? '<span class="cpr-sp">' + cprCant(c.sinP) + ' bultos todavía sin precio, fuera del promedio.</span>' : '') + '</div>'
+    + '<table class="cpr-dt"><colgroup><col style="width:78px">' + (clave ? '' : '<col style="width:170px">')
+    + '<col style="width:118px"><col style="width:96px"><col><col style="width:64px"><col style="width:100px"><col style="width:118px"></colgroup>'
+    + '<thead><tr><th class="t">Fecha</th>' + (clave ? '' : '<th class="t">Cliente</th>')
+    + '<th class="t">Remito</th><th class="t">Partida</th><th class="t">Producto · envase</th><th>Bultos</th><th>Precio</th><th>Total</th></tr></thead><tbody>'
+    + rows.map(function(r){
+      var sp = !(Number(r.precio) > 0);
+      return '<tr><td class="t">' + plaFechaTxt(r.fecha) + '</td>' + (clave ? '' : '<td class="t" title="' + escH(r.cliente) + '">' + escH(r.cliente) + '</td>')
+        + '<td class="t">' + escH(r.remito) + '</td><td class="t">' + escH(r.partida || '') + '</td>'
+        + '<td class="t w">' + escH(r.familia + ' ' + r.producto) + (r.envase ? ' <span style="color:var(--mut)">· ' + escH(r.envase) + '</span>' : '') + '</td>'
+        + '<td>' + cprCant(r.cantidad) + '</td>'
+        + (sp ? '<td class="cpr-sp">sin precio</td><td class="cpr-sp">—</td>'
+              : '<td>' + cprPlata(r.precio, 1) + '</td><td>' + cprPlata(r.total, 1) + '</td>') + '</tr>';
+    }).join('')
+    + '<tr class="tot"><td class="t" colspan="' + (clave ? 4 : 5) + '">Total</td><td>' + cprCant(c.cant) + '</td>'
+    + '<td>' + (p != null ? cprPlata(p, 1) : '—') + '</td><td>' + cprPlata(c.imp, 1) + '</td></tr></tbody></table>';
+  eid('cpr-det-cuerpo').innerHTML = html;
+  eid('cpr-det-modal').classList.add('on');
+}
+
+// ── SUBIR EL INFORME ───────────────────────────────────────────────────────────
+// La ventana se abre EN BLANCO: lo que se leyó la vez pasada no tiene por qué seguir ahí.
+function cprCargaAbrir(){
+  CPR.lectura = null;
+  eid('cpr-carga-file').value = '';
+  eid('cpr-carga-file').style.display = '';
+  eid('cpr-carga-resumen').innerHTML = '';
+  eid('cpr-carga-guardar').style.display = 'none';
+  eid('cpr-carga-guardar').disabled = false;
+  eid('cpr-carga-cancelar').textContent = 'Cancelar';
+  eid('cpr-carga-modal').classList.add('on');
+}
+
+function cprCargaArchivo(input){
+  var file = input.files && input.files[0];
+  var caja = eid('cpr-carga-resumen');
+  CPR.lectura = null;
+  eid('cpr-carga-guardar').style.display = 'none';
+  if (!file) { caja.innerHTML = ''; return; }
+  if (typeof XLSX === 'undefined') {
+    caja.innerHTML = cprCaja('<span style="color:var(--err)">No se pudo cargar el lector de Excel. Recargá la página y probá de nuevo.</span>');
+    return;
+  }
+  caja.innerHTML = '<div style="margin-top:10px;font-size:12.5px">Leyendo ' + escH(file.name) + '…</div>';
+  var reader = new FileReader();
+  reader.onload = function(e){
+    var lec;
+    try {
+      var wb = XLSX.read(new Uint8Array(e.target.result), { type: 'array', cellDates: true });
+      lec = cprLeerExcel(wb.SheetNames.map(function(n){
+        return XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: null, blankrows: false });
+      }));
+    } catch (err) { lec = { error: 'No se pudo leer el archivo: ' + err.message }; }
+    if (lec.error) { caja.innerHTML = cprCaja('<span style="color:var(--err)">' + escH(lec.error) + '</span>'); return; }
+    lec.archivo = file.name;
+    CPR.lectura = lec;
+    caja.innerHTML = cprCargaResumen(lec, null);
+    // ANTES DE OFRECER GUARDAR: cuánto de ese período ya estaba y se va a pisar.
+    api('/api/sg/precios/existentes?desde=' + lec.desde + '&hasta=' + lec.hasta).then(function(r){
+      if (CPR.lectura !== lec) return;
+      if (!r || !r.ok) { caja.innerHTML += cprCaja('<span style="color:var(--err)">' + escH((r && r.error) || 'No se pudo revisar qué se pisa') + '</span>'); return; }
+      caja.innerHTML = cprCargaResumen(lec, r.data);
+      eid('cpr-carga-guardar').textContent = r.data.renglones ? 'Guardar y pisar el período' : 'Guardar';
+      eid('cpr-carga-guardar').style.display = '';
+    });
+  };
+  reader.onerror = function(){ caja.innerHTML = cprCaja('<span style="color:var(--err)">No se pudo abrir el archivo.</span>'); };
+  reader.readAsArrayBuffer(file);
+}
+
+function cprCaja(html){
+  return '<div style="border:1px solid var(--bor);border-radius:8px;padding:10px 12px;background:var(--bg);font-size:12.5px;margin-top:10px">' + html + '</div>';
+}
+
+function cprCargaResumen(lec, E){
+  var h = '<b>' + escH(lec.archivo || '') + '</b><br>'
+    + 'Período: del <b>' + plaFechaTxt(lec.desde) + '</b> al <b>' + plaFechaTxt(lec.hasta) + '</b> (la primera y la última fecha de remito del archivo).<br>'
+    + lec.clientes + ' clientes · ' + lec.remitos + ' remitos · ' + lec.renglones.length + ' renglones'
+    + (lec.sin_precio ? ' · <span style="color:#b45309">' + lec.sin_precio + ' todavía sin precio</span>' : '') + '.';
+  if (lec.avisos.length) {
+    h += '<div style="margin-top:8px;color:#b45309"><b>⚠ Lo leído no cierra con el subtotal del informe:</b><ul style="margin:4px 0 0 18px;padding:0">'
+      + lec.avisos.slice(0, 8).map(function(a){ return '<li>' + escH(a) + '</li>'; }).join('')
+      + (lec.avisos.length > 8 ? '<li>… y ' + (lec.avisos.length - 8) + ' más</li>' : '') + '</ul></div>';
+  } else if (lec.subtotales) {
+    h += '<div style="margin-top:6px;color:#15803d">✓ Los ' + lec.subtotales + ' subtotales del informe cierran con lo leído.</div>';
+  }
+  if (E) {
+    h += '<div style="margin-top:8px">' + (E.renglones
+      ? '<b>Se van a reemplazar ' + E.renglones + ' renglones</b> (' + E.remitos + ' remitos) que ya estaban cargados en ese período. Lo de otras fechas no se toca.'
+      : 'No había nada cargado en ese período.') + '</div>';
+  }
+  return cprCaja(h);
+}
+
+function cprCargaGuardar(){
+  var lec = CPR.lectura; if (!lec) return;
+  var b = eid('cpr-carga-guardar');
+  b.disabled = true; b.textContent = 'Guardando…';
+  api('/api/sg/precios/carga', 'POST', { archivo: lec.archivo, renglones: lec.renglones }).then(function(r){
+    b.disabled = false;
+    if (!r || !r.ok) { b.textContent = 'Guardar'; toast((r && r.error) || 'No se pudo guardar', 'er'); return; }
+    var d = r.data;
+    CPR.lectura = null;
+    b.style.display = 'none';
+    eid('cpr-carga-file').style.display = 'none';
+    eid('cpr-carga-cancelar').textContent = 'Cerrar';
+    eid('cpr-carga-resumen').innerHTML = cprCaja('<b style="color:#15803d">✓ Guardado.</b> Del ' + plaFechaTxt(d.desde) + ' al ' + plaFechaTxt(d.hasta)
+      + ': ' + d.renglones + ' renglones de ' + d.remitos + ' remitos, ' + d.clientes + ' clientes'
+      + (d.reemplazados ? '. Reemplazó ' + d.reemplazados + ' renglones que ya estaban' : '') + '.'
+      + (d.sin_precio ? '<br><span style="color:#b45309">' + d.sin_precio + ' renglones todavía sin precio: se completan cuando subas un informe con esos remitos ya liquidados.</span>' : ''));
+    toast('Informe de ventas cargado', 'ok');
+    cprInit();
+  });
+}
 
 function cmAbrirModulo(modulo) {
   // Replica la lógica del listener de .ni pero fuerza la sección destino aunque el item esté display:none.

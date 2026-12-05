@@ -49,6 +49,7 @@ import { syncSheets } from "./servicios/sheets.js";
 import informesRouter      from "./rutas/informes.js";
 import shareRouter         from "./rutas/share.js";
 import plAbastoRouter      from "./rutas/pl_abasto.js";
+import sgPreciosRouter     from "./rutas/sg_precios.js";
 
 // Scheduler: snapshot CRM + sync sheets a medianoche
 function programarSnapshotCRM() {
@@ -263,6 +264,8 @@ app.use("/api/sg/contable",  sgContableRouter);
 app.use("/api/sg/ventas",    sgVentasRouter);
 app.use("/api/sg/tesoreria", sgTesoreriaRouter);
 app.use("/api/sg/contactos", sgContactosRouter);
+// Comparador de precios entre clientes (V1160): el informe de ventas del otro sistema.
+app.use("/api/sg/precios",   sgPreciosRouter);
 app.use("/api/ia-uso",      iaUsoRouter);
 app.use("/api/galpon",      galponRouter);
 app.use("/api/sg",     sgRouter);
