@@ -597,6 +597,49 @@ router.get('/resultado', requireAuth, (req, res) => {
   } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
 });
 
+// ── LA LUPA BUSCA TAMBIÉN ADENTRO DE LOS ASIENTOS (V1158) ────────────────────
+// Pablo, 5/12/2026: «la lupa me debe permitir buscar algo súper amplio, tipo "contiene": fijate
+// que en "generico" no encuentro nada, pero sí hay». GENERICO no es una cuenta del cuadro: es la
+// CONTRAPARTIDA —el renglón del proveedor o del cliente— de asientos que sí tocan cuentas de
+// resultado, y la lupa sólo miraba los nombres de las cuentas del cuadro.
+// Esto devuelve, con la misma forma que /resultado, las cuentas del cuadro MOVIDAS POR ASIENTOS
+// QUE DICEN ESO en cualquiera de sus renglones, con el importe de esos asientos y nada más. Cada
+// palabra puede estar en un renglón distinto del mismo asiento («generico honorarios»).
+router.get('/busca-cuadro', requireAuth, (req, res) => {
+  try {
+    const desde = String(req.query.desde || ''), hasta = String(req.query.hasta || '');
+    if (!MES.test(desde) || !MES.test(hasta)) return res.status(400).json({ ok: false, error: 'Falta el período.' });
+    const todas = palabrasDeBusqueda(String(req.query.q || '').trim());
+    if (!todas.length) return res.json({ ok: true, data: { cuentas: [], asientos: 0 } });
+    const palabras = todas.slice(0, BUSCA_PALABRAS_MAX);
+    const like = (p) => '%' + p.replace(/[\\%_]/g, (c) => '\\' + c) + '%';
+    const tiene = palabras.map(() => `MAX(${BUSCA_SQL} LIKE ? ESCAPE '\\') = 1`).join(' AND ');
+    const sql = `WITH ${CUENTAS_BUSCA},
+      hit AS MATERIALIZED (SELECT m.asiento, m.fecha FROM pl_abasto_movimientos m LEFT JOIN cbus c ON c.cuenta = m.cuenta
+        WHERE m.mes BETWEEN ? AND ? AND COALESCE(m.asiento, '') <> ''
+        GROUP BY m.asiento, m.fecha HAVING ${tiene})
+      SELECT m.cuenta, m.mes, ROUND(SUM(m.haber) - SUM(m.debe), 2) AS importe
+      FROM pl_abasto_movimientos m JOIN hit h ON h.asiento = m.asiento AND h.fecha = m.fecha
+      WHERE m.mes BETWEEN ? AND ? GROUP BY m.cuenta, m.mes`;
+    const filas = db.prepare(sql).all(desde, hasta, ...palabras.map(like), desde, hasta);
+    const { nombres, rubroDe, tambienVentas } = rubrosDeCuentas(db);
+    const porCuenta = new Map();
+    for (const f of filas) {
+      if (!esCuentaDeResultado(f.cuenta) && rubroDe(f.cuenta) === SIN_ASIGNAR) continue;
+      if (!f.importe) continue;
+      let c = porCuenta.get(f.cuenta);
+      if (!c) {
+        c = { cuenta: f.cuenta, nombre: nombres.get(f.cuenta) || f.cuenta, rubro: rubroDe(f.cuenta),
+              tambien_ventas: tambienVentas(f.cuenta), meses: {}, contra: 1 };
+        porCuenta.set(f.cuenta, c);
+      }
+      c.meses[f.mes] = f.importe;
+    }
+    res.json({ ok: true, data: { cuentas: [...porCuenta.values()], palabras: palabras.length,
+      palabras_pedidas: todas.length } });
+  } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
+});
+
 // ── LAS CUENTAS PARA CLASIFICAR ──────────────────────────────────────────────
 // Todas las de resultado que trajo alguna vez el libro diario, no sólo las del período
 // que se está mirando: la clasificación es una sola.
