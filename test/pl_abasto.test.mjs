@@ -1018,7 +1018,7 @@ test('los asientos de un rubro traen sus ajustes, y el saldo da lo mismo que la 
     fuente(PANEL, 'function plaDetGrupos(filas){'), fuente(PANEL, 'function plaDetTexto(f){'),
     fuente(PANEL, 'function plaDetSeleccion(filas, partes, soloNb){'),
     fuente(PANEL, 'function plaCoincide(txt, partes){'), fuente(PANEL, 'function plaDetReabrir(){'),
-    fuente(PANEL, 'function plaDetallePintar(){'), 'plaDetallePintar();'].join('\n'))(
+    fuente(PANEL, 'function plaEnvioClave(f){'), fuente(PANEL, 'function plaEnvioDe(f){'), fuente(PANEL, 'function plaEnvioBoton(f, env){'), fuente(PANEL, 'function plaDetallePintar(){'), 'plaDetallePintar();'].join('\n'))(
     { detalle: D }, (id) => els[id], (s) => String(s).toLowerCase(), String, String);
   const D = { tipo: 'rubro', recortado: 0, orden: 'fecha', desc: 1, total: { renglones: 1, debe: 0, haber: 5000 },
     filas: [{ fecha: '2025-08-10', asiento: '1', cuenta: '4.1.01', nombre: 'VENTAS', contrapartida: '', debe: 0, haber: 5000 }],
@@ -2317,7 +2317,7 @@ const DETALLE = (filas, o = {}) => {
     fuente(PANEL, 'function plaDetGrupos(filas){'), fuente(PANEL, 'function plaDetTexto(f){'),
     fuente(PANEL, 'function plaDetSeleccion(filas, partes, soloNb){'),
     fuente(PANEL, 'function plaCoincide(txt, partes){'), fuente(PANEL, 'function plaDetReabrir(){'),
-    fuente(PANEL, 'function plaDetallePintar(){'),
+    fuente(PANEL, 'function plaEnvioClave(f){'), fuente(PANEL, 'function plaEnvioDe(f){'), fuente(PANEL, 'function plaEnvioBoton(f, env){'), fuente(PANEL, 'function plaDetallePintar(){'),
     'plaDetallePintar();'].join('\n'))({ detalle: D }, (id) => els[id], String, String,
     (x) => String(x).toLowerCase());
   return els;
@@ -2893,7 +2893,7 @@ const DET_PINTAR = (D, els) => {
     fuente(PANEL, 'function plaMesTxt(m){'), fuente(PANEL, 'function plaImporte(v, usd){'),
     fuente(PANEL, 'function plaDetGrupos(filas){'), fuente(PANEL, 'function plaDetTexto(f){'),
     fuente(PANEL, 'function plaCoincide(txt, partes){'), fuente(PANEL, 'function plaDetSeleccion(filas, partes, soloNb){'),
-    fuente(PANEL, 'function plaDetReabrir(){'), fuente(PANEL, 'function plaDetallePintar(){'),
+    fuente(PANEL, 'function plaDetReabrir(){'), fuente(PANEL, 'function plaEnvioClave(f){'), fuente(PANEL, 'function plaEnvioDe(f){'), fuente(PANEL, 'function plaEnvioBoton(f, env){'), fuente(PANEL, 'function plaDetallePintar(){'),
     'plaDetallePintar();'].join('\n'))({ detalle: D }, (id) => els[id],
     new Function([fuente(PANEL, 'function sgNorm(s){'), 'return sgNorm;'].join('\n'))(), String, String,
     (f) => String(f));

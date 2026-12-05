@@ -10639,6 +10639,15 @@ if ('serviceWorker' in navigator) {
        asiento siguiente— y el orden se lee como que se rompió. */
     #pla-detalle-modal tr.pla-det-g0 td{border-top:2px solid var(--bor2)}
     #pla-detalle-modal tr.pla-det-hit td{background:#fef9c3}
+    /* «↩ A AJUSTE» (V1159): el botón de cada renglón, y el renglón ya mandado. */
+    #pla-detalle-modal .pla-env{border:1px solid var(--bor);background:var(--pan,#fff);border-radius:6px;padding:2px 7px;
+      font-size:11px;cursor:pointer;color:#1d4ed8;white-space:nowrap}
+    #pla-detalle-modal .pla-env:hover{background:#eff6ff;border-color:#93c5fd}
+    #pla-detalle-modal .pla-env.ok{color:#15803d;border-color:#86efac;background:#f0fdf4}
+    #pla-detalle-modal .pla-env.ok:hover{color:#b91c1c;border-color:#fca5a5;background:#fef2f2}
+    #pla-detalle-modal .pla-env.ok[disabled]{cursor:default}
+    #pla-detalle-modal tr.pla-det-env td{color:#94a3b8 !important;text-decoration:line-through}
+    #pla-detalle-modal tr.pla-det-env td:last-child{text-decoration:none}
   </style>
   <div class="ab-modal" style="width:min(1000px,96vw);max-width:96vw;max-height:90vh;overflow-y:auto;overflow-x:hidden">
     <div class="mhd"><div class="mht" id="pla-detalle-tit">🔍 Asientos</div>
@@ -10793,6 +10802,29 @@ if ('serviceWorker' in navigator) {
       <table class="pla-gu-tbl" id="pla-guias-tabla"></table></div>
     <div style="display:flex;justify-content:flex-end;margin-top:14px">
       <button class="btn bo" onclick="closeMB('pla-guias-modal')">Cerrar</button>
+    </div>
+  </div>
+</div>
+
+<!-- ══ P&L ABASTO: LO MANDADO A UN AJUSTE (V1159) ══════════════════════════════════
+     La lista de los renglones que tiene un ajuste de «↩ A ajuste», con la puerta para sacar uno.
+     Es lectura y una acción por renglón: no hay formulario que perder. -->
+<div class="ab-modal-overlay sg-mod" id="pla-envios-modal">
+  <style>
+    #pla-envios-modal table{width:100%;table-layout:fixed;border-collapse:collapse;font-size:12px}
+    #pla-envios-modal th{text-align:left;font-size:10.5px;color:var(--mut);font-weight:600;padding:5px 6px;border-bottom:1px solid var(--bor2)}
+    #pla-envios-modal td{padding:5px 6px;border-bottom:1px solid var(--bor);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  </style>
+  <div class="ab-modal" style="width:min(900px,96vw);max-width:96vw;max-height:90vh;overflow-y:auto;overflow-x:hidden">
+    <div class="mhd"><div class="mht" id="pla-envios-tit">↩ Ajuste</div>
+      <button class="mcl" onclick="closeMB('pla-envios-modal')">×</button></div>
+    <div style="font-size:12.5px;color:var(--mut);margin-bottom:8px">Los renglones del libro que se mandaron a este ajuste
+      con <b>↩ A ajuste</b>, desde la ventana de asientos. Cada uno entra con el <b>signo contrario</b> en su mes, así la
+      cuenta queda sin ese gasto. Para sumar otro, buscalo con doble clic en un importe y apretá <b>↩ A ajuste</b>.</div>
+    <div id="pla-envios-nota" style="font-size:12px;margin-bottom:6px"></div>
+    <div class="ab-table-wrap" style="overflow-x:hidden !important"><table id="pla-envios-tabla"></table></div>
+    <div style="display:flex;justify-content:flex-end;margin-top:14px">
+      <button class="btn bo" onclick="closeMB('pla-envios-modal')">Cerrar</button>
     </div>
   </div>
 </div>
@@ -27434,6 +27466,24 @@ SG_MANUAL.plabasto = { titulo: 'P&L Abasto', html:
   + 'resultado de todos los meses.</li>'
   + '</ul>'
 
+  + '<h3>Gastos que no son de esta sociedad: «↩ A ajuste»</h3>'
+  + '<ul>'
+  + '<li><span class="ver">V1159</span> En la ventana de asientos —doble clic en un importe, o <b>Buscar un asiento</b>— '
+  + 'cada renglón tiene un botón <b>↩ A ajuste</b>. Sirve para el gasto que no es de esta sociedad, o que es compartido '
+  + 'con otra: se aprieta y ese renglón <b>sale del resultado</b>.</li>'
+  + '<li>Entra a un ajuste que se llama <b>COMPARTIDO CON OTRAS SOCIEDADES</b>, <b>en el mismo rubro</b> donde está la '
+  + 'cuenta del gasto, <b>en su mes</b> y con el <b>signo contrario</b>: un gasto de -1.500.000 entra como +1.500.000, '
+  + 'así el rubro queda neto. El ajuste se crea solo la primera vez que mandás algo de ese rubro, y después se van '
+  + 'sumando ahí. El importe, el mes y el rubro salen del libro: no se escriben.</li>'
+  + '<li>El renglón mandado queda tachado con <b>✓ En ajuste</b>, y <b>no se puede mandar dos veces</b>. Sobrevive a volver '
+  + 'a subir el diario, porque va atado al asiento, la fecha, la cuenta y el importe.</li>'
+  + '<li>En el cuadro, el ajuste se ve como <b>↩ Ajuste: COMPARTIDO CON OTRAS SOCIEDADES</b>. Un clic abre la lista de lo que '
+  + 'tiene: fecha, asiento, cuenta, mes, importe y quién lo mandó. Si el otro sistema cambió o borró un renglón, se avisa '
+  + 'en ámbar. Sus importes no se cargan a mano.</li>'
+  + '<li>Sólo se pueden mandar renglones <b>con número de asiento</b> y de una cuenta que <b>está en el cuadro</b>. Mandar pide '
+  + '<b>Operar</b>; <b>sacar</b> un renglón del ajuste —el gasto vuelve a pesar entero— pide <b>Anular</b>, como eliminar un ajuste.</li>'
+  + '</ul>'
+
   + '<h3>Mercadería sin precio fijado</h3>'
   + '<ul>'
   + '<li><span class="ver">V1157</span> <b>🧾 Guías sin comprobante</b> abre la mercadería que <b>ya entró pero '
@@ -27578,6 +27628,8 @@ SG_MANUAL.plabasto = { titulo: 'P&L Abasto', html:
 
   + '<h3>Qué cambió, y desde cuándo</h3>'
   + '<ul>'
+  + '<li><span class="ver">V1159</span> <b>↩ A ajuste</b> en cada renglón de la ventana de asientos: el gasto que no es de '
+  + 'esta sociedad se manda a un ajuste de su rubro, con el signo contrario.</li>'
   + '<li><span class="ver">V1158</span> <b>Un diseño nuevo del cuadro.</b> Arriba, cuatro tarjetas con lo que se '
   + 'mira primero —<b>Ventas, Margen bruto, EBITDA y Resultado neto</b> del período elegido—, cada una con su % '
   + 'sobre ventas y una barra por mes, del más viejo al más nuevo: <b>verde si ese mes ganó, roja si perdió</b>. '
@@ -49669,10 +49721,13 @@ function plaPintar(){
         });
         ajustes.forEach(function(x){
           // EL DE LAS GUÍAS (V1157) no se corrige a mano: abre el detalle por proveedor y por mes.
-          var vs = { TOTAL: x.total }, abrir = x.a.guias ? 'plaGuiasAbrir()' : 'plaAjusteAbrir(' + Number(x.a.id) + ')';
+          // Y el de «↩ A ajuste» (V1159) abre la lista de los renglones que tiene.
+          var vs = { TOTAL: x.total }, abrir = x.a.guias ? 'plaGuiasAbrir()'
+            : (x.a.movs ? 'plaEnviosAbrir(' + Number(x.a.id) + ')' : 'plaAjusteAbrir(' + Number(x.a.id) + ')');
           d.meses.forEach(function(m){ vs[m] = Number(x.a.meses[m]) || 0; });
-          h += fila('pla-aju', (x.a.guias ? '🧾 Ajuste: ' : '✎ Ajuste: ') + x.a.nombre, vs, false, function(){ return abrir; }, abrir,
-            x.a.guias ? 'Sale de las guías sin comprobante: clic para ver el detalle por proveedor y por mes' : undefined);
+          h += fila('pla-aju', (x.a.guias ? '🧾 Ajuste: ' : (x.a.movs ? '↩ Ajuste: ' : '✎ Ajuste: ')) + x.a.nombre, vs, false, function(){ return abrir; }, abrir,
+            x.a.guias ? 'Sale de las guías sin comprobante: clic para ver el detalle por proveedor y por mes'
+              : (x.a.movs ? 'Renglones mandados desde los asientos con «↩ A ajuste»: clic para verlos' : undefined));
         });
         // Los pendientes, al final: son los que hay que ir a buscar, y el renglón es su única
         // puerta de vuelta —no hay ninguna lista de ajustes en el panel—.
@@ -49816,9 +49871,111 @@ function plaDetUrl(extra){
     + '&desc=' + (D.desc ? 1 : 0) + (extra || '');
 }
 
+// ── «↩ A AJUSTE» (V1159) ─────────────────────────────────────────────────────
+// Pablo, 5/12/2026: «una vez que yo encuentre el gasto como en esta pantalla debo tener un
+// botoncito al lado del movimiento para enviarlo a Ajuste, siempre con el signo contrario...
+// respetando dónde está imputado ese gasto dentro del rubro».
+// El renglón entra al ajuste COMPARTIDO CON OTRAS SOCIEDADES del rubro de su cuenta, en su mes y
+// con el signo contrario. Lo decide el servidor —rubro, importe y mes salen del libro, no de la
+// pantalla—; acá sólo se ofrece el botón donde va a funcionar y se marca lo ya mandado.
+function plaEnvioClave(f){
+  return [f.asiento, f.fecha, f.cuenta, Number(f.debe) || 0, Number(f.haber) || 0].join('|');
+}
+function plaEnvioDe(f){ return (PLA.envios && f.asiento) ? PLA.envios[plaEnvioClave(f)] || null : null; }
+// Sólo un renglón con número de asiento y de una cuenta que está en el cuadro: uno del patrimonio
+// sin título no tiene rubro al que ir.
+function plaEnvioBoton(f, env){
+  if (env) {
+    var puede = lnbPuedeAnular('pl-abasto');
+    return '<button class="pla-env ok"' + (puede ? ' onclick="event.stopPropagation();plaEnvioQuitar(' + Number(env.id) + ')"' : ' disabled')
+      + ' title="Está en «' + escH(env.ajuste || '') + '»' + (puede ? ': clic para sacarlo' : '') + '">✓ En ajuste</button>';
+  }
+  if (!PLA.op || !f.asiento) return '';
+  var enCuadro = ((PLA.datos || {}).cuentas || []).some(function(c){ return c.cuenta === f.cuenta && c.rubro && c.rubro !== 'sin_asignar'; });
+  if (!enCuadro) return '';
+  return '<button class="pla-env" onclick="event.stopPropagation();plaEnviar(this)" data-a="' + escH(f.asiento)
+    + '" data-f="' + escH(f.fecha) + '" data-c="' + escH(f.cuenta) + '" data-d="' + (Number(f.debe) || 0)
+    + '" data-h="' + (Number(f.haber) || 0) + '" title="Mandarlo a un ajuste con el signo contrario: deja de pesar en esta '
+    + 'sociedad">↩ A ajuste</button>';
+}
+function plaEnviosCargar(){
+  return api('/api/pl-abasto/ajustes/envios').then(function(r){
+    var m = {};
+    ((r && r.ok && r.data) || []).forEach(function(e){ m[plaEnvioClave(e)] = e; });
+    PLA.envios = m;
+    return m;
+  });
+}
+function plaEnviar(btn){
+  var b = { asiento: btn.getAttribute('data-a'), fecha: btn.getAttribute('data-f'), cuenta: btn.getAttribute('data-c'),
+    debe: Number(btn.getAttribute('data-d')) || 0, haber: Number(btn.getAttribute('data-h')) || 0 };
+  btn.disabled = true;
+  api('/api/pl-abasto/ajustes/envios', 'POST', b).then(function(r){
+    if (!r || !r.ok) { btn.disabled = false; toast((r && r.error) || 'No se pudo mandar al ajuste', 'er'); return; }
+    var rub = (((PLA.datos || {}).rubros || []).filter(function(x){ return x.k === r.data.ajuste.rubro; })[0] || {}).label || '';
+    toast('Mandado a «' + r.data.ajuste.nombre + '» en ' + rub + ': ' + plaImporte(r.data.importe) + ' en ' + plaMesTxt(r.data.mes), 'ok');
+    PLA.abiertos[r.data.ajuste.rubro] = true;
+    plaEnviosRefrescar();
+  });
+}
+function plaEnvioQuitar(id){
+  if (!confirm('¿Sacarlo del ajuste? El gasto vuelve a pesar entero en esta sociedad.')) return;
+  api('/api/pl-abasto/ajustes/envios/' + Number(id), 'DELETE').then(function(r){
+    if (!r || !r.ok) { toast((r && r.error) || 'No se pudo sacar del ajuste', 'er'); return; }
+    toast('Sacado del ajuste', 'ok');
+    plaEnviosRefrescar();
+  });
+}
+// Después de mandar o sacar: las marcas de la ventana, la lista del ajuste si está abierta, y el
+// cuadro de atrás, que es donde se ve el efecto.
+function plaEnviosRefrescar(){
+  plaEnviosCargar().then(function(){
+    if (PLA.detalle && PLA.detalle.total) plaDetallePintar();
+    if (PLA.enviosVer) plaEnviosPintar();
+  });
+  if (typeof plaCargar === 'function') plaCargar();
+}
+
+// LA LISTA DE UN AJUSTE: qué renglones tiene, de quién, y la puerta para sacar uno. Se abre con un
+// clic en el renglón del ajuste en el cuadro, como el de las guías.
+function plaEnviosAbrir(id){
+  PLA.enviosVer = { id: id };
+  var a = ((PLA.datos || {}).ajustes || []).filter(function(x){ return x.id === id; })[0];
+  var rub = a ? (((PLA.datos || {}).rubros || []).filter(function(x){ return x.k === a.rubro; })[0] || {}).label : '';
+  eid('pla-envios-tit').textContent = '↩ ' + (a ? a.nombre : 'Ajuste') + (rub ? ' — ' + rub : '');
+  eid('pla-envios-tabla').innerHTML = '<tr><td>Cargando…</td></tr>';
+  sgModalArriba('pla-envios-modal');
+  plaEnviosCargar().then(plaEnviosPintar);
+}
+function plaEnviosPintar(){
+  var V = PLA.enviosVer; if (!V) return;
+  var filas = Object.keys(PLA.envios || {}).map(function(k){ return PLA.envios[k]; })
+    .filter(function(e){ return e.ajuste_id === V.id; })
+    .sort(function(a, b){ return a.fecha < b.fecha ? 1 : (a.fecha > b.fecha ? -1 : b.id - a.id); });
+  var puede = lnbPuedeAnular('pl-abasto'), tot = 0, fuera = 0;
+  filas.forEach(function(e){ tot += Number(e.importe) || 0; if (!e.en_libro) fuera++; });
+  eid('pla-envios-nota').innerHTML = filas.length ? nr(filas.length) + (filas.length === 1 ? ' renglón mandado' : ' renglones mandados')
+    + ' · en total ' + plaImporte(Math.round(tot * 100) / 100) + (fuera ? ' · <span style="color:#b45309">⚠️ ' + nr(fuera)
+    + (fuera === 1 ? ' ya no está' : ' ya no están') + ' en el libro diario: el otro sistema lo cambió o lo borró</span>' : '')
+    : 'Este ajuste ya no tiene renglones.';
+  eid('pla-envios-tabla').innerHTML = '<colgroup><col style="width:11%"><col style="width:10%"><col><col style="width:9%">'
+    + '<col style="width:16%"><col style="width:14%"><col style="width:11%"></colgroup><thead><tr><th>Fecha</th><th>Asiento</th>'
+    + '<th>Cuenta</th><th>Mes</th><th style="text-align:right">En el ajuste</th><th>Mandado por</th><th></th></tr></thead><tbody>'
+    + filas.map(function(e){
+      return '<tr' + (e.en_libro ? '' : ' style="background:#fffbeb" title="Ya no está en el libro diario cargado"') + '><td>'
+        + plaFechaTxt(e.fecha) + '</td><td>' + escH(e.asiento) + '</td><td title="' + escH(e.cuenta + ' · ' + e.nombre) + '">'
+        + escH(e.nombre) + '</td><td>' + plaMesCorto(e.mes) + '</td><td style="text-align:right;color:'
+        + (e.importe < 0 ? '#dc2626' : '#0f172a') + '">' + plaImporte(e.importe) + '</td><td title="'
+        + escH(String(e.creado_en || '')) + '">' + escH(e.usuario_nombre || '—') + '</td><td>'
+        + (puede ? '<button class="btn bo bs" onclick="plaEnvioQuitar(' + Number(e.id) + ')">Sacar</button>' : '') + '</td></tr>';
+    }).join('') + '</tbody>';
+}
+
 function plaDetPedir(){
   var D = PLA.detalle;
   eid('pla-detalle-nota').textContent = 'Cargando…';
+  // Lo ya mandado a un ajuste, para marcarlo en la lista (V1159).
+  plaEnviosCargar().then(function(){ if (PLA.detalle === D && D.total) plaDetallePintar(); });
   api(plaDetUrl()).then(function(r){
     if (!r || !r.ok) { eid('pla-detalle-nota').textContent = (r && r.error) || 'No se pudo leer el detalle'; return; }
     if (PLA.detalle !== D) return;             // se cerró o se abrió otro mientras tanto
@@ -49938,7 +50095,7 @@ function plaDetallePintar(){
   var tD = filtra ? sD : D.total.debe + aD, tH = filtra ? sH : D.total.haber + aH;
   var n = filtra ? filas.length + ajustes.length : D.total.renglones + todos.length;
   eid('pla-detalle-tabla').innerHTML = '<colgroup><col style="width:11%"><col style="width:9%">'
-    + (conCuenta ? '<col style="width:22%">' : '') + '<col><col style="width:14%"><col style="width:14%"></colgroup>'
+    + (conCuenta ? '<col style="width:20%">' : '') + '<col><col style="width:13%"><col style="width:13%"><col style="width:10%"></colgroup>'
     + '<thead><tr>' + [['fecha', 'Fecha', ''], ['asiento', 'Asiento', '']]
         .concat(conCuenta ? [['cuenta', 'Cuenta', '']] : [])
         .concat([['contrapartida', 'Contrapartida', ''], ['debe', 'Debe', 'text-align:right'],
@@ -49947,16 +50104,18 @@ function plaDetallePintar(){
           return '<th' + (c[2] ? ' style="' + c[2] + '"' : '') + ' title="Clic: ordenar por acá"'
             + ' onclick="plaDetOrden(\'' + c[0] + '\')">' + c[1]
             + (D.orden === c[0] ? (D.desc ? ' ▼' : ' ▲') : '') + '</th>';
-        }).join('') + '</tr></thead><tbody>'
+        }).join('') + '<th title="Mandar el renglón a un ajuste, con el signo contrario">Ajuste</th></tr></thead><tbody>'
     + ajustes.map(function(f){
         return '<tr style="color:#b45309;font-style:italic"><td>' + plaMesTxt(f.mes) + '</td><td>—</td>'
           + (conCuenta ? '<td title="' + escH(f.nombre) + '">✎ ' + escH(f.nombre) + '</td>' : '')
           + '<td>Ajuste manual</td><td style="text-align:right">' + (f.debe ? plaImporte(f.debe) : '') + '</td>'
-          + '<td style="text-align:right">' + (f.haber ? plaImporte(f.haber) : '') + '</td></tr>';
+          + '<td style="text-align:right">' + (f.haber ? plaImporte(f.haber) : '') + '</td><td></td></tr>';
       }).join('')
     + filas.map(function(f){
         // V1061: un clic en el renglón abre el asiento entero debajo.
-        var cls = (f.asiento ? 'pla-det-fila' : '') + (f._g0 ? ' pla-det-g0' : '') + (f._hit ? ' pla-det-hit' : '');
+        var env = plaEnvioDe(f);
+        var cls = (f.asiento ? 'pla-det-fila' : '') + (f._g0 ? ' pla-det-g0' : '') + (f._hit ? ' pla-det-hit' : '')
+          + (env ? ' pla-det-env' : '');
         return '<tr' + (cls ? ' class="' + cls.trim() + '"' : '')
             + (f.asiento ? ' title="Clic: ver el asiento completo" onclick="plaAsientoVer(this,\''
             + escH(f.asiento) + '\',\'' + escH(f.fecha) + '\')"' : '') + '><td>' + plaFechaTxt(f.fecha) + '</td><td>'
@@ -49965,16 +50124,17 @@ function plaDetallePintar(){
           + (conCuenta ? '<td title="' + escH(f.cuenta + ' · ' + (f.nombre || '')) + '">' + escH(f.nombre || f.cuenta) + '</td>' : '')
           + '<td title="' + escH(f.contrapartida || '') + '">' + escH(f.contrapartida || '—') + '</td>'
           + '<td style="text-align:right;color:#dc2626">' + (Number(f.debe) ? plaImporte(f.debe) : '') + '</td>'
-          + '<td style="text-align:right;color:#15803d">' + (Number(f.haber) ? plaImporte(f.haber) : '') + '</td></tr>';
+          + '<td style="text-align:right;color:#15803d">' + (Number(f.haber) ? plaImporte(f.haber) : '') + '</td>'
+          + '<td>' + plaEnvioBoton(f, env) + '</td></tr>';
       }).join('')
     + '</tbody><tfoot>'
     + '<tr><td colspan="' + span + '"><b>TOTAL (' + nr(n) + ' movimientos)</b></td>'
-    + '<td style="text-align:right"><b>' + plaImporte(tD) + '</b></td><td style="text-align:right"><b>' + plaImporte(tH) + '</b></td></tr>'
+    + '<td style="text-align:right"><b>' + plaImporte(tD) + '</b></td><td style="text-align:right"><b>' + plaImporte(tH) + '</b></td><td></td></tr>'
     // HABER − DEBE, como la celda del cuadro: con el signo al revés, una venta de +621
     // millones abría un detalle con el saldo en negativo.
     + '<tr><td colspan="' + span + '"><b>' + (D.tipo === 'buscar' ? 'SALDO de lo encontrado (Haber − Debe)'
         : 'SALDO (Haber − Debe, como en el cuadro)') + '</b></td>'
-    + '<td colspan="2" style="text-align:right"><b>' + plaImporte(Math.round((tH - tD) * 100) / 100) + '</b></td></tr></tfoot>';
+    + '<td colspan="2" style="text-align:right"><b>' + plaImporte(Math.round((tH - tD) * 100) / 100) + '</b></td><td></td></tr></tfoot>';
   plaDetReabrir();
 }
 

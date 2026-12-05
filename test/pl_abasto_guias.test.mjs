@@ -273,7 +273,7 @@ test('una base que ya tenía ajustes recibe la columna fuente al arrancar', () =
 
 // ── la pantalla ─────────────────────────────────────────────────────────────────
 test('en el cuadro, el renglón del ajuste de las guías abre el detalle, no la carga a mano', () => {
-  assert.match(PANEL, /abrir = x\.a\.guias \? 'plaGuiasAbrir\(\)' : 'plaAjusteAbrir\(' \+ Number\(x\.a\.id\) \+ '\)'/);
+  assert.match(PANEL, /abrir = x\.a\.guias \? 'plaGuiasAbrir\(\)'\r?\n\s+: \(x\.a\.movs \? 'plaEnviosAbrir\(' \+ Number\(x\.a\.id\) \+ '\)' : 'plaAjusteAbrir\(' \+ Number\(x\.a\.id\) \+ '\)'\);/);
   assert.match(PANEL, /onclick="plaGuiasAbrir\(\)"[^>]*>🧾 Guías sin comprobante<\/button>/);
 });
 

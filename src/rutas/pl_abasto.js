@@ -158,6 +158,26 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_pla_guias_fecha ON pl_abasto_guias(fecha);
   CREATE INDEX IF NOT EXISTS idx_pla_guias_mes   ON pl_abasto_guias(mes);
+  -- V1159. LOS MOVIMIENTOS MANDADOS A UN AJUSTE desde la ventana de asientos («↩ A ajuste»): un
+  -- gasto que no es de esta sociedad, o es compartido con otra. El ajuste con fuente =
+  -- 'movimientos' de su rubro toma de acá sus importes: cada renglón con el signo CONTRARIO al
+  -- que tiene en el cuadro. El renglón se identifica por asiento + fecha + cuenta + debe + haber,
+  -- no por el id del movimiento: cada carga del diario reemplaza los renglones y les cambia el id.
+  CREATE TABLE IF NOT EXISTS pl_abasto_ajuste_envios (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    ajuste_id      INTEGER NOT NULL,
+    asiento        TEXT NOT NULL,
+    fecha          TEXT NOT NULL,
+    cuenta         TEXT NOT NULL,
+    debe           REAL NOT NULL DEFAULT 0,
+    haber          REAL NOT NULL DEFAULT 0,
+    mes            TEXT NOT NULL,
+    importe        REAL NOT NULL,
+    usuario_id     INTEGER,
+    usuario_nombre TEXT,
+    creado_en      TEXT DEFAULT (datetime('now','localtime')),
+    UNIQUE (asiento, fecha, cuenta, debe, haber)
+  );
 `);
 
 // LOS TÍTULOS CAMBIARON (V1056). Una clasificación guardada con un título que ya no existe
@@ -472,7 +492,7 @@ function ajustesDelPeriodo(db, desde, hasta) {
     LEFT JOIN pl_abasto_ajuste_meses m ON m.ajuste_id = a.id AND m.mes BETWEEN ? AND ?
     LEFT JOIN usuarios uc ON uc.id = a.creado_por
     LEFT JOIN usuarios um ON um.id = a.modificado_por
-    WHERE a.eliminado_en IS NULL AND COALESCE(a.fuente, '') <> 'guias'
+    WHERE a.eliminado_en IS NULL AND COALESCE(a.fuente, '') NOT IN ('guias', 'movimientos')
       AND (m.mes IS NOT NULL OR NOT EXISTS (SELECT 1 FROM pl_abasto_ajuste_meses t WHERE t.ajuste_id = a.id))
     ORDER BY a.id, m.mes`).all(desde, hasta);
   for (const x of filas) {
@@ -503,6 +523,23 @@ function ajustesDelPeriodo(db, desde, hasta) {
     }
     const subido = !!db.prepare('SELECT 1 FROM pl_abasto_guias_cargas LIMIT 1').get();
     porId.set(g.id, Object.assign({}, g, { meses, pendiente: subido ? 0 : 1, guias: 1 }));
+  }
+  // LOS DE «↩ A AJUSTE» (V1159), uno por rubro: cada mes es la suma de lo mandado de ese mes.
+  // Si se le sacó todo, sigue vivo pero vacío, y no se dibuja: no hay nada que mostrar.
+  const envios = db.prepare(`SELECT a.id, a.rubro, a.nombre, a.creado_en, a.modificado_en,
+      uc.nombre AS creado_por, um.nombre AS modificado_por, e.mes, ROUND(SUM(e.importe), 2) AS importe
+    FROM pl_abasto_ajustes a
+    JOIN pl_abasto_ajuste_envios e ON e.ajuste_id = a.id AND e.mes BETWEEN ? AND ?
+    LEFT JOIN usuarios uc ON uc.id = a.creado_por
+    LEFT JOIN usuarios um ON um.id = a.modificado_por
+    WHERE a.eliminado_en IS NULL AND a.fuente = 'movimientos'
+    GROUP BY a.id, e.mes ORDER BY a.id, e.mes`).all(desde, hasta);
+  for (const x of envios) {
+    if (!porId.has(x.id)) {
+      porId.set(x.id, { id: x.id, rubro: x.rubro, nombre: x.nombre, creado_por: x.creado_por, creado_en: x.creado_en,
+        modificado_por: x.modificado_por, modificado_en: x.modificado_en, meses: {}, pendiente: 0, movs: 1 });
+    }
+    if (x.importe) porId.get(x.id).meses[x.mes] = x.importe;
   }
   return [...porId.values()];
 }
@@ -830,7 +867,7 @@ router.put('/ajustes/:id', requireAuth, (req, res) => {
     // EL DE LAS GUÍAS (V1157) se puede renombrar o mover de rubro, pero sus importes no se
     // escriben a mano: salen del listado. Escribirlos acá quedaría guardado sin usarse nunca.
     const fuente = (db.prepare('SELECT fuente FROM pl_abasto_ajustes WHERE id = ?').get(id) || {}).fuente;
-    if (fuente === 'guias') {
+    if (fuente === 'guias' || fuente === 'movimientos') {
       db.prepare(`UPDATE pl_abasto_ajustes SET rubro = ?, nombre = ?, modificado_por = ?,
           modificado_en = datetime('now','localtime') WHERE id = ?`).run(v.rubro, v.nombre, usuarioId(req), id);
       return res.json({ ok: true, data: { id, guias: 1 } });
@@ -959,6 +996,89 @@ router.put('/reclamos', requireAuth, (req, res) => {
     const r = db.prepare('SELECT usuario_nombre, creado_en FROM pl_abasto_reclamos WHERE asiento = ? AND fecha = ?')
       .get(asiento, fecha);
     res.json({ ok: true, reclamado: r ? { por: r.usuario_nombre || '', en: r.creado_en } : null });
+  } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
+});
+
+// ── «↩ A AJUSTE»: UN MOVIMIENTO QUE NO ES DE ESTA SOCIEDAD (V1159) ────────────
+// Pablo, 5/12/2026: «hay ciertos gastos que no necesariamente corresponden a esta sociedad sino
+// que son compartidos con otras sociedades; en general los hago a mano... una vez que encuentre
+// el gasto debo tener un botoncito al lado del movimiento para enviarlo a Ajuste, siempre con el
+// signo contrario, y respetando dónde está imputado ese gasto dentro del rubro».
+//
+// Se manda UN RENGLÓN del libro. Entra en el ajuste automático de SU RUBRO —el que tiene la
+// cuenta en el cuadro—, en SU MES, con el signo contrario: un gasto de -1.500.000 suma
+// +1.500.000 y la cuenta queda neta de él. El ajuste se crea solo la primera vez que se manda
+// algo de ese rubro. Mandar dos veces el mismo renglón no se puede: lo sacaría dos veces.
+const ENVIOS_AJUSTE_NOMBRE = 'COMPARTIDO CON OTRAS SOCIEDADES';
+
+router.get('/ajustes/envios', requireAuth, (req, res) => {
+  try {
+    const filas = db.prepare(`SELECT e.id, e.ajuste_id, e.asiento, e.fecha, e.cuenta, e.debe, e.haber, e.mes, e.importe,
+        e.usuario_nombre, e.creado_en, COALESCE(c.nombre, e.cuenta) AS nombre, a.rubro, a.nombre AS ajuste,
+        EXISTS (SELECT 1 FROM pl_abasto_movimientos m WHERE m.asiento = e.asiento AND m.fecha = e.fecha
+          AND m.cuenta = e.cuenta AND m.debe = e.debe AND m.haber = e.haber) AS en_libro
+      FROM pl_abasto_ajuste_envios e
+      JOIN pl_abasto_ajustes a ON a.id = e.ajuste_id AND a.eliminado_en IS NULL
+      LEFT JOIN pl_abasto_cuentas c ON c.cuenta = e.cuenta
+      ${req.query.ajuste ? 'WHERE e.ajuste_id = ?' : ''}
+      ORDER BY e.fecha DESC, e.id DESC`).all(...(req.query.ajuste ? [Number(req.query.ajuste)] : []));
+    res.json({ ok: true, data: filas });
+  } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
+});
+
+router.post('/ajustes/envios', requireAuth, (req, res) => {
+  try {
+    const b = req.body || {};
+    const asiento = String(b.asiento || '').trim(), fecha = String(b.fecha || ''), cuenta = String(b.cuenta || '').trim();
+    const debe = Number(b.debe) || 0, haber = Number(b.haber) || 0;
+    if (!asiento) return res.status(400).json({ ok: false, error: 'Un renglón sin número de asiento no se puede mandar.' });
+    if (!FECHA.test(fecha) || !cuenta) return res.status(400).json({ ok: false, error: 'Falta la fecha o la cuenta del renglón.' });
+    // TIENE QUE ESTAR EN EL LIBRO, tal cual: el importe que entra al ajuste es el del libro, no
+    // uno que mande la pantalla.
+    const mov = db.prepare(`SELECT mes, debe, haber FROM pl_abasto_movimientos
+      WHERE asiento = ? AND fecha = ? AND cuenta = ? AND debe = ? AND haber = ? LIMIT 1`).get(asiento, fecha, cuenta, debe, haber);
+    if (!mov) return res.status(404).json({ ok: false, error: 'Ese renglón no está en el libro diario cargado.' });
+    const { rubroDe } = rubrosDeCuentas(db);
+    const rubro = rubroDe(cuenta);
+    if (!esRubro(rubro) || rubro === SIN_ASIGNAR) {
+      return res.status(400).json({ ok: false, error: 'Esa cuenta no tiene título en el cuadro: clasificala primero en Configurar rubros.' });
+    }
+    if (db.prepare(`SELECT 1 FROM pl_abasto_ajuste_envios e JOIN pl_abasto_ajustes a ON a.id = e.ajuste_id
+        AND a.eliminado_en IS NULL WHERE e.asiento = ? AND e.fecha = ? AND e.cuenta = ? AND e.debe = ? AND e.haber = ?`)
+      .get(asiento, fecha, cuenta, debe, haber)) {
+      return res.status(409).json({ ok: false, error: 'Ese renglón ya está en el ajuste.' });
+    }
+    // EL SIGNO CONTRARIO: en el cuadro el renglón vale haber − debe; en el ajuste, debe − haber.
+    const importe = r2(mov.debe - mov.haber);
+    const u = db.prepare('SELECT nombre FROM usuarios WHERE id = ?').get(usuarioId(req));
+    let ajuste = null, id = null;
+    db.transaction(() => {
+      ajuste = db.prepare(`SELECT id, nombre, rubro FROM pl_abasto_ajustes
+        WHERE eliminado_en IS NULL AND fuente = 'movimientos' AND rubro = ? ORDER BY id LIMIT 1`).get(rubro);
+      if (!ajuste) {
+        const nuevo = Number(db.prepare(`INSERT INTO pl_abasto_ajustes (rubro, nombre, creado_por, fuente)
+          VALUES (?, ?, ?, 'movimientos')`).run(rubro, ENVIOS_AJUSTE_NOMBRE, usuarioId(req)).lastInsertRowid);
+        ajuste = { id: nuevo, nombre: ENVIOS_AJUSTE_NOMBRE, rubro };
+      }
+      // Un renglón mandado a un ajuste que después se eliminó vuelve a poder mandarse.
+      db.prepare(`DELETE FROM pl_abasto_ajuste_envios WHERE asiento = ? AND fecha = ? AND cuenta = ? AND debe = ? AND haber = ?`)
+        .run(asiento, fecha, cuenta, debe, haber);
+      id = Number(db.prepare(`INSERT INTO pl_abasto_ajuste_envios (ajuste_id, asiento, fecha, cuenta, debe, haber, mes,
+          importe, usuario_id, usuario_nombre) VALUES (?,?,?,?,?,?,?,?,?,?)`)
+        .run(ajuste.id, asiento, fecha, cuenta, debe, haber, mov.mes, importe, usuarioId(req),
+          (u && u.nombre) || (req.user && req.user.nombre) || null).lastInsertRowid);
+    })();
+    res.json({ ok: true, data: { id, ajuste, importe, mes: mov.mes } });
+  } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
+});
+
+// Sacarlo del ajuste devuelve el gasto al resultado de esta sociedad: va por DELETE, que pide
+// el mismo nivel que eliminar un ajuste.
+router.delete('/ajustes/envios/:id', requireAuth, (req, res) => {
+  try {
+    const r = db.prepare('DELETE FROM pl_abasto_ajuste_envios WHERE id = ?').run(Number(req.params.id));
+    if (!r.changes) return res.status(404).json({ ok: false, error: 'Ese renglón ya no está en el ajuste.' });
+    res.json({ ok: true, data: { id: Number(req.params.id) } });
   } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
 });
 
