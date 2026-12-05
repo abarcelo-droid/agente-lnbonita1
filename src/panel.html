@@ -5762,6 +5762,7 @@ if ('serviceWorker' in navigator) {
       </select></div>
       <button class="btn bo" onclick="plaCotizAbrir()">💱 Cotizaciones</button>
       <button class="btn bo" id="pla-ajuste-btn" style="display:none" onclick="plaAjusteAbrir(null)">✎ Ajuste manual</button>
+      <button class="btn bo" onclick="plaGuiasAbrir()" title="La mercadería que todavía no tiene precio fijado por un comprobante">🧾 Guías sin comprobante</button>
       <button class="btn bo" onclick="plaExportar()">⬇️ Exportar CSV</button>
       <!-- BUSCAR UN ASIENTO EN TODO EL LIBRO (V1077). Es otra cosa que la lupa de abajo: aquélla
            filtra lo que se está mirando, y ésta va a buscar al libro entero —y es la única que
@@ -10700,6 +10701,61 @@ if ('serviceWorker' in navigator) {
       <span style="flex:1"></span>
       <button class="btn bo" onclick="closeMB('pla-ajuste-modal')">Cancelar</button>
       <button class="btn bb" id="pla-ajuste-guardar" onclick="plaAjusteGuardar()">Guardar</button>
+    </div>
+  </div>
+</div>
+
+<!-- ══ P&L ABASTO: LA MERCADERÍA SIN PRECIO FIJADO (V1157) ════════════════════════
+     Una ventana, porque se sube un archivo. Guardar NO la cierra: adentro queda lo que hay que
+     leer, el detalle por proveedor y por mes que se acaba de pisar. -->
+<div class="ab-modal-overlay sg-mod" id="pla-guias-modal">
+  <style>
+    #pla-guias-modal .pla-gu-tbl{width:100%;table-layout:fixed;border-collapse:collapse;font-size:11.5px}
+    #pla-guias-modal .pla-gu-tbl th{text-align:right;font-size:10.5px;color:var(--mut);font-weight:600;
+      padding:5px 6px;border-bottom:1px solid var(--bor2);position:sticky;top:0;z-index:2;background:var(--pan,#fff)}
+    #pla-guias-modal .pla-gu-tbl th:first-child,#pla-guias-modal .pla-gu-tbl td:first-child{text-align:left}
+    #pla-guias-modal .pla-gu-tbl td{padding:4px 6px;border-bottom:1px solid var(--bor);text-align:right;
+      font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    #pla-guias-modal tr.pla-gu-prov td{cursor:pointer}
+    #pla-guias-modal tr.pla-gu-prov:hover td{background:var(--bg)}
+    #pla-guias-modal tr.pla-gu-tot td{font-weight:700;border-top:2px solid var(--bor2);background:var(--bg)}
+    #pla-guias-modal td.pla-gu-det{padding:4px 6px 10px 22px;background:#fafaf9;white-space:normal}
+    #pla-guias-modal .pla-gu-det table{width:100%;table-layout:fixed;border-collapse:collapse;font-size:11px}
+    #pla-guias-modal .pla-gu-det th{font-size:10px;color:var(--mut);font-weight:600;text-align:right;padding:3px 5px;
+      border-bottom:1px solid var(--bor)}
+    #pla-guias-modal .pla-gu-det td{padding:3px 5px;border-bottom:1px dashed var(--bor);text-align:right}
+    #pla-guias-modal .pla-gu-det th.t,#pla-guias-modal .pla-gu-det td.t{text-align:left}
+    #pla-guias-modal .pla-gu-sinp{color:#b45309}
+    #pla-guias-modal .pla-gu-caja{border:1px solid var(--bor);border-radius:8px;padding:10px 12px;background:var(--bg);
+      font-size:12.5px;margin-top:10px}
+    #pla-guias-modal select{padding:5px 8px;border:1px solid var(--bor);border-radius:6px;background:var(--bg);font-size:12.5px}
+    @media(max-width:900px){ #pla-guias-modal .ab-table-wrap{overflow-x:auto !important} }
+  </style>
+  <div class="ab-modal" style="width:min(1200px,98vw);max-width:98vw;max-height:92vh;overflow-y:auto;overflow-x:hidden">
+    <div class="mhd"><div class="mht">🧾 Mercadería sin precio fijado</div>
+      <button class="mcl" onclick="closeMB('pla-guias-modal')">×</button></div>
+    <div style="font-size:12.5px;color:var(--mut);margin-bottom:8px">Las guías que todavía no tienen precio fijado por
+      un comprobante (liquidación o factura), del listado <b>«Guías pendientes de comprobantes»</b> del otro sistema.
+      Lo pendiente de cada mes entra al cuadro <b>en negativo</b>, en el ajuste <b id="pla-guias-ajnom">—</b>.
+      Cada Excel que subís <b>pisa el período de su encabezado</b> (Desde / Hasta): lo de otros meses no se toca.</div>
+    <div id="pla-guias-subir" style="display:none;align-items:center;gap:8px;flex-wrap:wrap">
+      <input type="file" id="pla-guias-archivo" accept=".xls,.xlsx" onchange="plaGuiasArchivo(this)">
+    </div>
+    <div id="pla-guias-resumen"></div>
+    <div id="pla-guias-acciones" style="display:none;justify-content:flex-end;gap:8px;margin-top:10px">
+      <button class="btn bb" id="pla-guias-guardar" onclick="plaGuiasGuardar()">Guardar y pisar ese período</button>
+    </div>
+    <div id="pla-guias-cargas" style="font-size:11.5px;color:var(--mut);margin-top:12px"></div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:12px 0 6px">
+      <b style="font-size:13px">Pendiente de fijar precio, por proveedor y por mes</b>
+      <span id="pla-guias-nota" style="font-size:11.5px;color:var(--mut)"></span>
+      <span style="flex:1"></span>
+      <button class="btn bo" id="pla-guias-excel" onclick="plaGuiasExcel()">⬇️ Excel</button>
+    </div>
+    <div class="ab-table-wrap" style="overflow-x:hidden !important">
+      <table class="pla-gu-tbl" id="pla-guias-tabla"></table></div>
+    <div style="display:flex;justify-content:flex-end;margin-top:14px">
+      <button class="btn bo" onclick="closeMB('pla-guias-modal')">Cerrar</button>
     </div>
   </div>
 </div>
@@ -27333,6 +27389,34 @@ SG_MANUAL.plabasto = { titulo: 'P&L Abasto', html:
   + 'resultado de todos los meses.</li>'
   + '</ul>'
 
+  + '<h3>Mercadería sin precio fijado</h3>'
+  + '<ul>'
+  + '<li><span class="ver">V1157</span> <b>🧾 Guías sin comprobante</b> abre la mercadería que <b>ya entró pero '
+  + 'todavía no tiene precio fijado</b> por un comprobante (liquidación o factura). Se sube el Excel '
+  + '<b>«Guías pendientes de comprobantes»</b> del otro sistema, tal como sale (.xls o .xlsx).</li>'
+  + '<li><b>Cada Excel pisa el período de su encabezado</b> —Desde / Hasta—, no sólo los días que traen guías: '
+  + 'un mes que ya tiene todo con precio viene sin guías y <b>queda en cero</b>. Lo de otros meses no se toca. '
+  + 'Se puede ir mandando de a un mes, o todo junto: siempre manda lo último que se subió.</li>'
+  + '<li>Antes de guardar se ve cuántos renglones trae, de cuántos proveedores, lo pendiente de cada mes y cuántos '
+  + 'renglones de ese período ya estaban y se van a pisar. <b>Si lo leído no da el TOTAL del archivo, no se '
+  + 'guarda</b>: un ajuste del resultado no puede salir de una lectura que perdió guías. Si no da el subtotal de un '
+  + 'proveedor, se avisa.</li>'
+  + '<li>Lo pendiente de una guía es lo que <b>resta</b> (la columna «Cant Resto»): si una parte ya tiene '
+  + 'comprobante, pesa sólo lo que falta, en proporción de su importe.</li>'
+  + '<li><b>En el cuadro</b>, lo pendiente de cada mes entra <b>en negativo</b> en el ajuste <b>🧾 COSTO DE MERCADERIA '
+  + 'SIN LIQ NI FACTURA</b>, en su mes según la fecha de la guía. La primera vez que se sube se elige a qué ajuste '
+  + 'va —se propone el que ya se llama así, o se crea en UTILIDAD—, y desde ahí ese ajuste <b>no se carga a '
+  + 'mano</b>: clic en su renglón abre este detalle. Como cualquier ajuste, en dólares va con la cotización de su '
+  + 'mes.</li>'
+  + '<li><b>El detalle</b> va por <b>proveedor y por mes</b>, con el total de cada uno y el del mes al pie —ese pie es '
+  + 'lo que entra al cuadro—. Clic en un proveedor despliega sus guías por fecha: guía, producto, cantidad, lo que '
+  + 'resta, precio y lo pendiente. <b>⬇️ Excel</b> baja las dos cosas en dos hojas para verificar.</li>'
+  + '<li><b>⚠️ Sin precio de referencia</b>: hay guías a las que el otro sistema todavía no les puso precio. La '
+  + 'mercadería está, pero <b>no suman nada</b> al ajuste porque no tienen valor. Se cuentan aparte, por '
+  + 'proveedor, para que «cero» no se lea como «no hay nada pendiente».</li>'
+  + '<li>Subir el Excel pide <b>Operar</b>; mirar el detalle, <b>Ver</b>.</li>'
+  + '</ul>'
+
   + '<h3>Exportar</h3>'
   + '<ul>'
   + '<li><span class="ver">V1054</span> <b>⬇️ Exportar CSV</b> baja el cuadro del período elegido para abrirlo en '
@@ -27458,6 +27542,8 @@ SG_MANUAL.plabasto = { titulo: 'P&L Abasto', html:
   + '<li><span class="ver">V1072</span> El cuadro dejó de temblar al llegar al final de los meses. Las dos '
   + 'barras no corrían lo mismo —la de arriba se quedaba 15 px antes, los que el cuadro pierde con su barra '
   + 'de bajar— y se devolvían la tabla la una a la otra.</li>'
+  + '<li><span class="ver">V1157</span> <b>🧾 Guías sin comprobante</b>: se sube el Excel de la mercadería que '
+  + 'todavía no tiene precio fijado, se ve por proveedor y por mes, y lo de cada mes entra al cuadro en negativo.</li>'
   + '<li><span class="ver">V1155</span> En No balancea, un tilde <b>Reclamado</b> por asiento para saber qué ya '
   + 'se le pasó al otro sistema, y la opción de ocultar lo ya reclamado.</li>'
   + '<li><span class="ver">V1078</span> En la ventana de buscar se ve la cuenta de cada renglón, y se avisa '
@@ -49494,16 +49580,19 @@ function plaPintar(){
             x.c.cuenta + ' · ' + x.c.nombre);
         });
         ajustes.forEach(function(x){
-          var vs = { TOTAL: x.total }, abrir = 'plaAjusteAbrir(' + Number(x.a.id) + ')';
+          // EL DE LAS GUÍAS (V1157) no se corrige a mano: abre el detalle por proveedor y por mes.
+          var vs = { TOTAL: x.total }, abrir = x.a.guias ? 'plaGuiasAbrir()' : 'plaAjusteAbrir(' + Number(x.a.id) + ')';
           d.meses.forEach(function(m){ vs[m] = Number(x.a.meses[m]) || 0; });
-          h += fila('pla-aju', '✎ Ajuste: ' + x.a.nombre, vs, false, function(){ return abrir; }, abrir);
+          h += fila('pla-aju', (x.a.guias ? '🧾 Ajuste: ' : '✎ Ajuste: ') + x.a.nombre, vs, false, function(){ return abrir; }, abrir,
+            x.a.guias ? 'Sale de las guías sin comprobante: clic para ver el detalle por proveedor y por mes' : undefined);
         });
         // Los pendientes, al final: son los que hay que ir a buscar, y el renglón es su única
         // puerta de vuelta —no hay ninguna lista de ajustes en el panel—.
         pendientes.forEach(function(x){
-          h += '<tr class="pla-aju-pend" onclick="plaAjusteAbrir(' + Number(x.a.id) + ')"><td colspan="'
-            + (orden.length + 1) + '" title="Clic: cargarle el importe">⏳ ' + escH(x.a.nombre)
-            + ' — falta cargar el importe: todavía no suma al resultado</td></tr>';
+          h += '<tr class="pla-aju-pend" onclick="' + (x.a.guias ? 'plaGuiasAbrir()' : 'plaAjusteAbrir(' + Number(x.a.id) + ')')
+            + '"><td colspan="' + (orden.length + 1) + '" title="Clic: cargarle el importe">⏳ ' + escH(x.a.nombre)
+            + (x.a.guias ? ' — falta subir el Excel de guías sin comprobante: todavía no suma al resultado'
+              : ' — falta cargar el importe: todavía no suma al resultado') + '</td></tr>';
         });
         if (PLA.op && !q) h += '<tr class="pla-aju-add"><td colspan="' + (orden.length + 1) + '" onclick="plaAjusteAbrir(null,\''
           + r.k + '\')">+ Agregar un ajuste manual a ' + escH(r.label) + '</td></tr>';
@@ -50357,6 +50446,340 @@ function plaAjusteEliminar(){
     closeMB('pla-ajuste-modal');
     plaCargar();
   });
+}
+
+// ── LA MERCADERÍA SIN PRECIO FIJADO (V1157) ───────────────────────────────────
+//
+// Pablo, 5/12/2026: «toda la mercadería que aún no tiene precio FIJADO por algún tipo de
+// comprobante, ordenado por proveedor y por fecha... un detalle de cuánto tenemos pendiente por
+// proveedor y por mes, y mandar a cada mes del P&L el ajuste correspondiente en negativo».
+//
+// El Excel es el listado «Guías pendientes de comprobantes» del otro sistema:
+//   · encabezado: empresa, el título, «Desde» fecha, «Hasta» fecha;
+//   · un renglón con el PROVEEDOR solo en la primera columna;
+//   · un renglón con el NÚMERO DE GUÍA solo, como texto («10459»);
+//   · los renglones de la guía: código, fecha, producto, cantidad, cant. resto, precio, importe;
+//   · el SUBTOTAL del proveedor, un número suelto;
+//   · al final, «TOTAL:» y la suma.
+// El subtotal y el total se usan para CONTROLAR la lectura: si lo leído no da lo que el archivo
+// dice que suma, no se guarda —un ajuste del resultado no puede salir de una lectura que perdió
+// guías—.
+var PLA_GUIAS = { datos: null, lectura: null, abiertos: {} };
+
+function plaLeerGuias(hojas){
+  hojas = hojas || [];
+  var empresa = '', desde = null, hasta = null, total = null, guias = [], prov = '', guia = '';
+  var descartadas = 0, avisos = [], sumaProv = 0, suma = 0, vistoEncabezado = false;
+  var lleno = function(x){ return x != null && String(x).trim() !== ''; };
+  for (var h = 0; h < hojas.length; h++) {
+    var fs = hojas[h] || [];
+    for (var i = 0; i < fs.length; i++) {
+      var f = fs[i] || [], a = f[0];
+      var sa = String(a == null ? '' : a).trim();
+      var txt = f.map(function(x){ return x == null ? '' : String(x); }).join(' ');
+      if (/GUIAS\s+PENDIENTES/i.test(txt)) {
+        vistoEncabezado = true;
+        empresa = sa;
+        for (var j = 0; j < f.length; j++) {
+          var k = String(f[j] == null ? '' : f[j]).trim().toLowerCase();
+          if (k === 'desde') desde = plaFecha(f[j + 1]);
+          if (k === 'hasta') hasta = plaFecha(f[j + 1]);
+        }
+        continue;
+      }
+      if (/^total:?$/i.test(sa)) {
+        for (var t = 1; t < f.length; t++) if (lleno(f[t])) { total = plaNumero(f[t]); break; }
+        continue;
+      }
+      var fecha = plaFecha(f[1]);
+      if (fecha && lleno(f[3])) {
+        if (!prov) return { error: 'La fila ' + (i + 1) + ' trae una guía antes de cualquier proveedor: no reconozco el formato.' };
+        var nums = [3, 4, 5, 6].map(function(c){ return plaNumero(f[c]); });
+        if (nums.some(isNaN)) return { error: 'La fila ' + (i + 1) + ' tiene una cantidad o un importe que no es un número.' };
+        guias.push({ proveedor: prov, guia: guia, linea: lleno(a) ? sa : '', fecha: fecha,
+          producto: String(f[2] == null ? '' : f[2]).replace(/\s+/g, ' ').trim(),
+          cantidad: nums[0], resto: nums[1], precio: nums[2], importe: Math.round(nums[3] * 10000) / 10000 });
+        sumaProv += nums[3];
+        suma += nums[3];
+        continue;
+      }
+      var resto = f.slice(1).some(lleno);
+      if (!resto && lleno(a)) {
+        // EL SUBTOTAL DEL PROVEEDOR: un número suelto. Se compara contra lo leído de ese proveedor.
+        if (typeof a === 'number') {
+          if (prov && Math.abs(a - sumaProv) > 1) {
+            avisos.push(prov + ': el archivo dice ' + plaImporte(a) + ' y se leyeron ' + plaImporte(sumaProv));
+          }
+          sumaProv = 0;
+          continue;
+        }
+        if (/^\d+$/.test(sa)) { guia = sa; continue; }
+        prov = sa.replace(/\s+/g, ' ');
+        guia = '';
+        sumaProv = 0;
+        continue;
+      }
+      descartadas++;
+    }
+  }
+  if (!vistoEncabezado && !guias.length) {
+    return { error: 'No reconozco este archivo como el listado de guías pendientes de comprobantes.' };
+  }
+  if (total != null && Math.abs(total - suma) > 1) {
+    return { error: 'Lo leído no da el TOTAL del archivo: el archivo dice ' + plaImporte(total) + ' y se leyeron '
+      + plaImporte(suma) + '. No se guarda nada: avisá para revisar el formato.' };
+  }
+  if (total == null) avisos.push('el archivo no trae la fila TOTAL, así que no se pudo controlar la suma');
+  if (!desde || !hasta) {
+    var fechas = guias.map(function(g){ return g.fecha; }).sort();
+    if (!fechas.length) return { error: 'El archivo no trae el período (Desde / Hasta) ni guías de donde sacarlo.' };
+    desde = desde || fechas[0];
+    hasta = hasta || fechas[fechas.length - 1];
+    avisos.push('no encontré Desde / Hasta en el encabezado: se pisa de la primera a la última guía');
+  }
+  return { empresa: empresa, desde: desde, hasta: hasta, guias: guias, total: Math.round(suma * 100) / 100,
+    total_archivo: total, descartadas: descartadas, avisos: avisos };
+}
+
+// Lo mismo que hace el servidor (pendienteDeGuia): lo que RESTA de la guía, en proporción.
+function plaGuiaPendiente(g){
+  var c = Number(g.cantidad) || 0, r = Number(g.resto) || 0, im = Number(g.importe) || 0;
+  if (c <= 0 || r >= c) return Math.round(im * 100) / 100;
+  if (r <= 0) return 0;
+  return Math.round(im * r / c * 100) / 100;
+}
+
+function plaGuiasAbrir(){
+  // SE ABRE EN BLANCO: un archivo leído la vez pasada no puede quedar listo para guardarse.
+  PLA_GUIAS.lectura = null;
+  PLA_GUIAS.abiertos = {};
+  var a = eid('pla-guias-archivo'); if (a) a.value = '';
+  eid('pla-guias-resumen').innerHTML = '';
+  eid('pla-guias-acciones').style.display = 'none';
+  eid('pla-guias-subir').style.display = lnbPuedeOperar('pl-abasto') ? 'flex' : 'none';
+  eid('pla-guias-tabla').innerHTML = '<tr><td style="text-align:left;color:var(--mut)">Cargando…</td></tr>';
+  sgModalArriba('pla-guias-modal');
+  plaGuiasCargar();
+}
+
+function plaGuiasCargar(){
+  return api('/api/pl-abasto/guias').then(function(r){
+    if (!r || !r.ok) {
+      eid('pla-guias-tabla').innerHTML = '<tr><td style="text-align:left;color:var(--err)">'
+        + escH((r && r.error) || 'No se pudo traer el listado') + '</td></tr>';
+      return;
+    }
+    PLA_GUIAS.datos = r.data;
+    plaGuiasPintar();
+  });
+}
+
+// Por proveedor y por mes. Los meses, del más nuevo al más viejo, como el cuadro.
+function plaGuiasPivot(guias){
+  var porProv = {}, orden = [], meses = {}, totMes = {}, total = 0, sinPrecio = 0;
+  (guias || []).forEach(function(g){
+    var p = porProv[g.proveedor];
+    if (!p) { p = porProv[g.proveedor] = { proveedor: g.proveedor, meses: {}, total: 0, guias: [], sinPrecio: 0 }; orden.push(p); }
+    var v = Number(g.pendiente != null ? g.pendiente : plaGuiaPendiente(g)) || 0, mes = g.mes || String(g.fecha || '').slice(0, 7);
+    p.meses[mes] = Math.round(((p.meses[mes] || 0) + v) * 100) / 100;
+    p.total = Math.round((p.total + v) * 100) / 100;
+    p.guias.push(g);
+    meses[mes] = 1;
+    totMes[mes] = Math.round(((totMes[mes] || 0) + v) * 100) / 100;
+    total = Math.round((total + v) * 100) / 100;
+    // SIN PRECIO DE REFERENCIA: la mercadería está, pero el otro sistema no le puso valor, así que
+    // no puede sumar al ajuste. Se cuenta aparte para que no pase por «no hay nada pendiente».
+    if (!(Number(g.precio) > 0) && Number(g.resto) > 0) { p.sinPrecio++; sinPrecio++; }
+  });
+  orden.sort(function(a, b){ return a.proveedor.localeCompare(b.proveedor, 'es'); });
+  return { provs: orden, meses: Object.keys(meses).sort().reverse(), totMes: totMes, total: total, sinPrecio: sinPrecio };
+}
+
+function plaGuiasN(v){
+  var f = plaGuiasN.fmt || (plaGuiasN.fmt = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 }));
+  return v ? f.format(Math.round(v)) : '—';
+}
+
+function plaGuiasPintar(){
+  var D = PLA_GUIAS.datos || {}, P = plaGuiasPivot(D.guias);
+  eid('pla-guias-ajnom').textContent = D.ajuste ? '«' + D.ajuste.nombre + '»' : '(se elige al subir el primer Excel)';
+  // LAS ÚLTIMAS CARGAS: qué período pisó cada una. Es lo que dice qué meses están al día.
+  var C = D.cargas || [];
+  eid('pla-guias-cargas').innerHTML = C.length ? 'Últimas cargas: ' + C.slice(0, 4).map(function(c){
+      return '<b>' + plaFechaTxt(c.desde) + '–' + plaFechaTxt(c.hasta) + '</b> (' + nr(c.guias) + ' renglones, subida el '
+        + plaFechaTxt(String(c.creado_en || '').slice(0, 10)) + (c.usuario_nombre ? ' por ' + escH(c.usuario_nombre) : '') + ')';
+    }).join(' · ') : 'Todavía no se subió ningún listado de guías.';
+  var nota = P.provs.length ? nr(P.provs.length) + ' proveedores · clic en uno para ver sus guías' : '';
+  if (P.sinPrecio) nota += ' · <span class="pla-gu-sinp">⚠️ ' + nr(P.sinPrecio) + ' renglones sin precio de referencia: '
+    + 'no suman, porque el otro sistema no les puso valor</span>';
+  eid('pla-guias-nota').innerHTML = nota;
+  eid('pla-guias-excel').disabled = !P.provs.length;
+  var tb = eid('pla-guias-tabla');
+  if (!P.provs.length) {
+    tb.innerHTML = '<tr><td style="text-align:left;color:var(--mut)">No hay guías pendientes cargadas.</td></tr>';
+    return;
+  }
+  var nc = P.meses.length + 2;
+  var col = '<colgroup><col style="width:' + (P.meses.length > 8 ? 20 : 26) + '%"><col style="width:10%">'
+    + P.meses.map(function(){ return '<col>'; }).join('') + '</colgroup>';
+  var h = col + '<thead><tr><th>Proveedor</th><th>TOTAL</th>' + P.meses.map(function(m){
+    return '<th>' + plaMesCorto(m) + '</th>'; }).join('') + '</tr></thead><tbody>';
+  P.provs.forEach(function(p, i){
+    var ab = !!PLA_GUIAS.abiertos[p.proveedor];
+    h += '<tr class="pla-gu-prov" onclick="plaGuiasToggle(' + i + ')"><td title="' + escH(p.proveedor) + '">'
+      + (ab ? '▼ ' : '▶ ') + escH(p.proveedor) + (p.sinPrecio ? ' <span class="pla-gu-sinp" title="Renglones sin precio de referencia">⚠️'
+      + p.sinPrecio + '</span>' : '') + '</td><td><b>' + plaGuiasN(p.total) + '</b></td>'
+      + P.meses.map(function(m){ return '<td>' + plaGuiasN(p.meses[m]) + '</td>'; }).join('') + '</tr>';
+    if (ab) h += '<tr><td class="pla-gu-det" colspan="' + nc + '">' + plaGuiasDetalle(p.guias) + '</td></tr>';
+  });
+  h += '<tr class="pla-gu-tot"><td>TOTAL — va al cuadro en negativo</td><td>' + plaGuiasN(P.total) + '</td>'
+    + P.meses.map(function(m){ return '<td>' + plaGuiasN(P.totMes[m]) + '</td>'; }).join('') + '</tr></tbody>';
+  tb.innerHTML = h;
+}
+
+// Las guías de un proveedor, por fecha: lo que hay que ir a verificar.
+function plaGuiasDetalle(guias){
+  var f2 = plaGuiasDetalle.fmt || (plaGuiasDetalle.fmt = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 2 }));
+  return '<table><colgroup><col style="width:11%"><col style="width:9%"><col><col style="width:9%"><col style="width:9%">'
+    + '<col style="width:11%"><col style="width:13%"></colgroup><thead><tr><th class="t">Fecha</th><th class="t">Guía</th>'
+    + '<th class="t">Producto</th><th>Cantidad</th><th>Resto</th><th>Precio</th><th>Pendiente</th></tr></thead><tbody>'
+    + guias.map(function(g){
+      var sinp = !(Number(g.precio) > 0);
+      return '<tr><td class="t">' + plaFechaTxt(g.fecha) + '</td><td class="t">' + escH(g.guia || '') + '</td>'
+        + '<td class="t" title="' + escH(g.producto || '') + '" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'
+        + escH(g.producto || '') + '</td><td>' + f2.format(Number(g.cantidad) || 0) + '</td><td>' + f2.format(Number(g.resto) || 0)
+        + '</td><td' + (sinp ? ' class="pla-gu-sinp">sin precio' : '>' + f2.format(Number(g.precio) || 0)) + '</td><td>'
+        + (sinp ? '—' : plaImporte(Number(g.pendiente != null ? g.pendiente : plaGuiaPendiente(g)))) + '</td></tr>';
+    }).join('') + '</tbody></table>';
+}
+
+function plaGuiasToggle(i){
+  var P = plaGuiasPivot((PLA_GUIAS.datos || {}).guias), p = P.provs[i];
+  if (!p) return;
+  PLA_GUIAS.abiertos[p.proveedor] = !PLA_GUIAS.abiertos[p.proveedor];
+  plaGuiasPintar();
+}
+
+function plaGuiasArchivo(input){
+  var file = input.files && input.files[0];
+  var caja = eid('pla-guias-resumen');
+  PLA_GUIAS.lectura = null;
+  eid('pla-guias-acciones').style.display = 'none';
+  if (!file) { caja.innerHTML = ''; return; }
+  if (typeof XLSX === 'undefined') {
+    caja.innerHTML = '<div class="pla-gu-caja" style="color:var(--err)">No se pudo cargar el lector de Excel. Recargá la página y probá de nuevo.</div>';
+    return;
+  }
+  caja.innerHTML = '<div class="pla-gu-caja">Leyendo ' + escH(file.name) + '…</div>';
+  var reader = new FileReader();
+  reader.onload = function(e){
+    var lec;
+    try {
+      var wb = XLSX.read(new Uint8Array(e.target.result), { type: 'array', cellDates: true });
+      lec = plaLeerGuias(wb.SheetNames.map(function(n){
+        return XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: null, blankrows: false });
+      }));
+    } catch (err) { lec = { error: 'No se pudo leer el archivo: ' + err.message }; }
+    if (lec.error) { caja.innerHTML = '<div class="pla-gu-caja" style="color:var(--err)">' + escH(lec.error) + '</div>'; return; }
+    lec.archivo = file.name;
+    PLA_GUIAS.lectura = lec;
+    caja.innerHTML = plaGuiasResumen(lec, null);
+    // ANTES DE OFRECER GUARDAR: cuántas guías de ese período ya estaban y se van a pisar.
+    api('/api/pl-abasto/guias?desde=' + lec.desde + '&hasta=' + lec.hasta).then(function(r){
+      if (PLA_GUIAS.lectura !== lec) return;
+      if (!r || !r.ok) { caja.innerHTML += '<div style="color:var(--err)">' + escH((r && r.error) || 'No se pudo revisar qué se pisa') + '</div>'; return; }
+      PLA_GUIAS.datos = r.data;
+      plaGuiasPintar();
+      caja.innerHTML = plaGuiasResumen(lec, r.data);
+      eid('pla-guias-acciones').style.display = 'flex';
+    });
+  };
+  reader.onerror = function(){ caja.innerHTML = '<div class="pla-gu-caja" style="color:var(--err)">No se pudo abrir el archivo.</div>'; };
+  reader.readAsArrayBuffer(file);
+}
+
+function plaGuiasResumen(lec, D){
+  var pend = 0, provs = {}, meses = {};
+  lec.guias.forEach(function(g){
+    var v = plaGuiaPendiente(g);
+    pend += v; provs[g.proveedor] = 1; meses[g.fecha.slice(0, 7)] = (meses[g.fecha.slice(0, 7)] || 0) + v;
+  });
+  var h = '<div class="pla-gu-caja">'
+    + (lec.empresa ? '<div style="color:var(--mut);font-size:11.5px">' + escH(lec.empresa) + '</div>' : '')
+    + '<div><b>' + nr(lec.guias.length) + '</b> renglones de guías de <b>' + nr(Object.keys(provs).length) + '</b> proveedores, del <b>'
+    + plaFechaTxt(lec.desde) + '</b> al <b>' + plaFechaTxt(lec.hasta) + '</b>.</div>'
+    + '<div>Pendiente de fijar precio: <b>' + plaImporte(pend) + '</b>'
+    + (lec.total_archivo != null ? ' · el TOTAL del archivo da igual ✓' : '') + '</div>'
+    + (Object.keys(meses).length ? '<div style="margin-top:2px">' + Object.keys(meses).sort().map(function(m){
+        return plaMesTxt(m) + ': <b style="color:#dc2626">' + plaImporte(-meses[m]) + '</b>'; }).join(' · ') + '</div>' : '')
+    + (lec.avisos.length ? '<div style="color:#92400e;margin-top:4px">⚠️ ' + escH(lec.avisos.join('; ')) + '.</div>' : '')
+    + '<div style="margin-top:6px">Al guardar <b>se pisa todo lo cargado del ' + plaFechaTxt(lec.desde) + ' al '
+    + plaFechaTxt(lec.hasta) + '</b>' + (D && D.existentes != null ? (D.existentes ? ': son ' + nr(D.existentes)
+        + ' renglones que ya estaban.' : ': no había nada cargado de ese período.') : '.') + ' Un mes del período sin guías queda en cero.</div>';
+  // LA PRIMERA VEZ: a qué ajuste del cuadro van los importes. Se propone el que ya se llama así.
+  if (D && !D.ajuste) {
+    var cands = D.candidatos || [], prop = null;
+    cands.forEach(function(c){ if (!prop && /sin\s+liq/i.test(c.nombre)) prop = c.id; });
+    h += '<div style="margin-top:8px"><label style="display:block;font-size:11.5px;color:var(--mut);text-transform:none;letter-spacing:0">'
+      + 'Los importes van al ajuste del cuadro:</label><select id="pla-guias-ajuste" data-sin-buscador="1">'
+      + cands.map(function(c){ return '<option value="' + c.id + '"' + (c.id === prop ? ' selected' : '') + '>'
+          + escH(c.nombre) + '</option>'; }).join('')
+      + '<option value="nuevo"' + (prop ? '' : ' selected') + '>➕ Crear «COSTO DE MERCADERIA SIN LIQ NI FACTURA» en UTILIDAD</option>'
+      + '</select><div style="font-size:11px;color:var(--mut);margin-top:3px">Desde ahí ese ajuste deja de cargarse a mano: '
+      + 'sus importes salen de las guías.</div></div>';
+  }
+  return h + '</div>';
+}
+
+function plaGuiasGuardar(){
+  var lec = PLA_GUIAS.lectura; if (!lec) return;
+  var btn = eid('pla-guias-guardar'), sel = eid('pla-guias-ajuste');
+  btn.disabled = true; btn.textContent = 'Guardando…';
+  api('/api/pl-abasto/guias', 'POST', { archivo: lec.archivo, empresa: lec.empresa, desde: lec.desde, hasta: lec.hasta,
+      guias: lec.guias, ajuste: sel ? sel.value : undefined }).then(function(r){
+    btn.disabled = false; btn.textContent = 'Guardar y pisar ese período';
+    if (!r || !r.ok) { toast((r && r.error) || 'No se pudo guardar el listado', 'er'); return; }
+    toast('Listado guardado: ' + nr(r.data.guias) + ' renglones del ' + plaFechaTxt(r.data.desde) + ' al ' + plaFechaTxt(r.data.hasta), 'ok');
+    // NO SE CIERRA: queda a la vista el detalle que se acaba de pisar. El archivo ya no se puede
+    // volver a guardar sin elegirlo de nuevo.
+    PLA_GUIAS.lectura = null;
+    eid('pla-guias-archivo').value = '';
+    eid('pla-guias-acciones').style.display = 'none';
+    eid('pla-guias-resumen').innerHTML = '<div class="pla-gu-caja" style="border-color:#86efac;background:rgba(134,239,172,.15)">✓ Se pisó del <b>'
+      + plaFechaTxt(r.data.desde) + '</b> al <b>' + plaFechaTxt(r.data.hasta) + '</b>: ' + nr(r.data.guias) + ' renglones, '
+      + plaImporte(r.data.pendiente) + ' pendientes de fijar precio. Ya están en el cuadro, en «'
+      + escH((r.data.ajuste || {}).nombre || '') + '».</div>';
+    if (r.data.ajuste) PLA.abiertos[r.data.ajuste.rubro] = true;
+    plaGuiasCargar();
+    if (typeof plaCargar === 'function') plaCargar();
+  });
+}
+
+// Dos hojas: el cuadro por proveedor y mes, y las guías una por una para verificar.
+function plaGuiasExcel(){
+  var D = PLA_GUIAS.datos || {}, P = plaGuiasPivot(D.guias);
+  if (!P.provs.length) return;
+  if (typeof XLSX === 'undefined') { toast('No se pudo cargar el armador de Excel', 'er'); return; }
+  var a1 = [['Proveedor', 'TOTAL'].concat(P.meses.map(plaMesTxt))];
+  P.provs.forEach(function(p){ a1.push([p.proveedor, p.total].concat(P.meses.map(function(m){ return p.meses[m] || 0; }))); });
+  a1.push(['TOTAL', P.total].concat(P.meses.map(function(m){ return P.totMes[m] || 0; })));
+  var a2 = [['Proveedor', 'Fecha', 'Mes', 'Guía', 'Código', 'Producto', 'Cantidad', 'Resto', 'Precio', 'Importe', 'Pendiente']];
+  P.provs.forEach(function(p){
+    p.guias.forEach(function(g){
+      a2.push([g.proveedor, plaFechaTxt(g.fecha), plaMesTxt(g.mes), g.guia || '', g.linea || '', g.producto || '',
+        Number(g.cantidad) || 0, Number(g.resto) || 0, Number(g.precio) || 0, Number(g.importe) || 0,
+        Number(g.pendiente != null ? g.pendiente : plaGuiaPendiente(g)) || 0]);
+    });
+  });
+  var libro = XLSX.utils.book_new();
+  var h1 = XLSX.utils.aoa_to_sheet(a1), h2 = XLSX.utils.aoa_to_sheet(a2);
+  h1['!cols'] = [{ wch: 36 }, { wch: 16 }].concat(P.meses.map(function(){ return { wch: 14 }; }));
+  h2['!cols'] = [{ wch: 32 }, { wch: 11 }, { wch: 10 }, { wch: 9 }, { wch: 12 }, { wch: 44 }, { wch: 10 }, { wch: 10 },
+    { wch: 12 }, { wch: 14 }, { wch: 14 }];
+  XLSX.utils.book_append_sheet(libro, h1, 'Por proveedor y mes');
+  XLSX.utils.book_append_sheet(libro, h2, 'Guías');
+  XLSX.writeFile(libro, 'PL_Abasto_mercaderia_sin_precio_fijado.xlsx');
+  toast('Excel bajado', 'ok');
 }
 
 // ── EXPORTAR ──────────────────────────────────────────────────────────────────

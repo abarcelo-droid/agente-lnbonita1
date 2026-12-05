@@ -22,7 +22,7 @@ import express from 'express';
 import db from '../servicios/db.js';
 import { RUBROS, SIN_ASIGNAR, esRubro, esCuentaDeResultado, rubroPorDefecto, validarCarga,
   avisosDeReemplazo, asientosSinPareja, validarAjuste, TIPOS_DOLAR, esTipoDolar, promedioMensual,
-  validarCotizaciones } from '../servicios/pl_abasto.js';
+  validarCotizaciones, validarGuias } from '../servicios/pl_abasto.js';
 
 const router = express.Router();
 
@@ -81,7 +81,9 @@ db.exec(`
     modificado_por INTEGER,
     modificado_en  TEXT,
     eliminado_por  INTEGER,
-    eliminado_en   TEXT
+    eliminado_en   TEXT,
+    -- V1157. 'guias': sus importes NO se cargan a mano, salen de las guías sin comprobante.
+    fuente         TEXT
   );
   CREATE TABLE IF NOT EXISTS pl_abasto_ajuste_meses (
     ajuste_id INTEGER NOT NULL,
@@ -122,6 +124,40 @@ db.exec(`
     creado_en      TEXT DEFAULT (datetime('now','localtime')),
     PRIMARY KEY (asiento, fecha)
   );
+  -- V1157. LA MERCADERÍA SIN PRECIO FIJADO: el listado «Guías pendientes de comprobantes» del
+  -- otro sistema. Cada carga REEMPLAZA las guías del período de su encabezado (Desde / Hasta), y
+  -- el ajuste marcado con fuente = 'guias' toma de acá sus importes, mes por mes, en negativo.
+  CREATE TABLE IF NOT EXISTS pl_abasto_guias_cargas (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    archivo        TEXT,
+    empresa        TEXT,
+    desde          TEXT NOT NULL,
+    hasta          TEXT NOT NULL,
+    guias          INTEGER NOT NULL DEFAULT 0,
+    reemplazadas   INTEGER NOT NULL DEFAULT 0,
+    total          REAL NOT NULL DEFAULT 0,
+    pendiente      REAL NOT NULL DEFAULT 0,
+    usuario_id     INTEGER,
+    usuario_nombre TEXT,
+    creado_en      TEXT DEFAULT (datetime('now','localtime'))
+  );
+  CREATE TABLE IF NOT EXISTS pl_abasto_guias (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    carga_id  INTEGER,
+    proveedor TEXT NOT NULL,
+    guia      TEXT,
+    linea     TEXT,
+    fecha     TEXT NOT NULL,
+    mes       TEXT NOT NULL,
+    producto  TEXT,
+    cantidad  REAL NOT NULL DEFAULT 0,
+    resto     REAL NOT NULL DEFAULT 0,
+    precio    REAL NOT NULL DEFAULT 0,
+    importe   REAL NOT NULL DEFAULT 0,
+    pendiente REAL NOT NULL DEFAULT 0
+  );
+  CREATE INDEX IF NOT EXISTS idx_pla_guias_fecha ON pl_abasto_guias(fecha);
+  CREATE INDEX IF NOT EXISTS idx_pla_guias_mes   ON pl_abasto_guias(mes);
 `);
 
 // LOS TÍTULOS CAMBIARON (V1056). Una clasificación guardada con un título que ya no existe
@@ -157,6 +193,17 @@ function migrarCotizaciones(db) {
   }
 }
 migrarCotizaciones(db);
+
+// LA COLUMNA fuente, EN UNA BASE QUE YA TIENE AJUSTES (V1157). Mismo molde que la de arriba.
+function migrarFuenteAjustes(db) {
+  try {
+    const cols = db.prepare('PRAGMA table_info(pl_abasto_ajustes)').all().map((c) => c.name);
+    if (!cols.includes('fuente')) db.exec('ALTER TABLE pl_abasto_ajustes ADD COLUMN fuente TEXT');
+  } catch (e) {
+    console.error('[PL Abasto] No se pudo agregar la fuente de los ajustes:', e.message);
+  }
+}
+migrarFuenteAjustes(db);
 
 const MES = /^\d{4}-(0[1-9]|1[0-2])$/;
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
@@ -425,7 +472,7 @@ function ajustesDelPeriodo(db, desde, hasta) {
     LEFT JOIN pl_abasto_ajuste_meses m ON m.ajuste_id = a.id AND m.mes BETWEEN ? AND ?
     LEFT JOIN usuarios uc ON uc.id = a.creado_por
     LEFT JOIN usuarios um ON um.id = a.modificado_por
-    WHERE a.eliminado_en IS NULL
+    WHERE a.eliminado_en IS NULL AND COALESCE(a.fuente, '') <> 'guias'
       AND (m.mes IS NOT NULL OR NOT EXISTS (SELECT 1 FROM pl_abasto_ajuste_meses t WHERE t.ajuste_id = a.id))
     ORDER BY a.id, m.mes`).all(desde, hasta);
   for (const x of filas) {
@@ -436,6 +483,27 @@ function ajustesDelPeriodo(db, desde, hasta) {
     if (x.mes != null) porId.get(x.id).meses[x.mes] = x.importe;
   }
   for (const a of porId.values()) if (!Object.keys(a.meses).length) a.pendiente = 1;
+  // EL AJUSTE DE LAS GUÍAS (V1157) no tiene importes propios: cada mes es lo que quedó sin precio
+  // fijado según la última carga, EN NEGATIVO —es costo que todavía no entró al libro—. Lo que
+  // se haya cargado a mano en pl_abasto_ajuste_meses antes de vincularlo queda guardado y no se
+  // usa. Se ve SIEMPRE que exista, aunque el período no tenga guías: el renglón es la puerta al
+  // detalle. Pendiente (⏳) sólo mientras no se subió ningún listado.
+  const g = db.prepare(`SELECT a.id, a.rubro, a.nombre, a.creado_en, a.modificado_en,
+      uc.nombre AS creado_por, um.nombre AS modificado_por
+    FROM pl_abasto_ajustes a
+    LEFT JOIN usuarios uc ON uc.id = a.creado_por
+    LEFT JOIN usuarios um ON um.id = a.modificado_por
+    WHERE a.eliminado_en IS NULL AND a.fuente = 'guias' ORDER BY a.id LIMIT 1`).get();
+  if (g) {
+    const meses = {};
+    for (const x of db.prepare(`SELECT mes, SUM(pendiente) AS p FROM pl_abasto_guias
+        WHERE mes BETWEEN ? AND ? GROUP BY mes`).all(desde, hasta)) {
+      const v = -r2(x.p);
+      if (v) meses[x.mes] = v;
+    }
+    const subido = !!db.prepare('SELECT 1 FROM pl_abasto_guias_cargas LIMIT 1').get();
+    porId.set(g.id, Object.assign({}, g, { meses, pendiente: subido ? 0 : 1, guias: 1 }));
+  }
   return [...porId.values()];
 }
 
@@ -716,6 +784,14 @@ router.put('/ajustes/:id', requireAuth, (req, res) => {
     if (!ajusteVivo(db, id)) return res.status(404).json({ ok: false, error: 'Ese ajuste no existe o ya fue eliminado.' });
     const v = validarAjuste(req.body);
     if (v.error) return res.status(400).json({ ok: false, error: v.error });
+    // EL DE LAS GUÍAS (V1157) se puede renombrar o mover de rubro, pero sus importes no se
+    // escriben a mano: salen del listado. Escribirlos acá quedaría guardado sin usarse nunca.
+    const fuente = (db.prepare('SELECT fuente FROM pl_abasto_ajustes WHERE id = ?').get(id) || {}).fuente;
+    if (fuente === 'guias') {
+      db.prepare(`UPDATE pl_abasto_ajustes SET rubro = ?, nombre = ?, modificado_por = ?,
+          modificado_en = datetime('now','localtime') WHERE id = ?`).run(v.rubro, v.nombre, usuarioId(req), id);
+      return res.json({ ok: true, data: { id, guias: 1 } });
+    }
     // VACIAR UN AJUSTE QUE YA TENÍA IMPORTES SIGUE SIN SER LA MANERA DE SACARLO: eso sería
     // eliminarlo sin el nivel que elimina. Pero a uno que YA ESTABA PENDIENTE (V1070) se le
     // puede corregir el nombre o el rubro sin obligarlo a tener un importe que todavía no se
@@ -840,6 +916,94 @@ router.put('/reclamos', requireAuth, (req, res) => {
     const r = db.prepare('SELECT usuario_nombre, creado_en FROM pl_abasto_reclamos WHERE asiento = ? AND fecha = ?')
       .get(asiento, fecha);
     res.json({ ok: true, reclamado: r ? { por: r.usuario_nombre || '', en: r.creado_en } : null });
+  } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
+});
+
+// ── LA MERCADERÍA SIN PRECIO FIJADO (V1157) ─────────────────────────────────
+// Pablo, 5/12/2026: «sobre este rubro vamos a trabajar para que yo te suba un Excel y vos armes
+// el ajuste... un detalle de cuánto tenemos pendiente de fijar precio por proveedor y por mes, y
+// mandar a cada mes del P&L el ajuste correspondiente en negativo». Ver validarGuias.
+const GUIAS_AJUSTE_NOMBRE = 'COSTO DE MERCADERIA SIN LIQ NI FACTURA';
+
+function ajusteDeGuias(db) {
+  return db.prepare(`SELECT id, nombre, rubro FROM pl_abasto_ajustes
+    WHERE eliminado_en IS NULL AND fuente = 'guias' ORDER BY id LIMIT 1`).get() || null;
+}
+
+// Todo lo cargado, ordenado como el listado del otro sistema: por proveedor y por fecha. Con
+// `desde`/`hasta` dice además cuántas guías se van a pisar, antes de guardar.
+router.get('/guias', requireAuth, (req, res) => {
+  try {
+    const ajuste = ajusteDeGuias(db);
+    const out = {
+      ajuste,
+      // A qué ajuste vincularlo la primera vez: los vivos. La pantalla propone el que se llama así.
+      candidatos: ajuste ? [] : db.prepare(`SELECT id, nombre, rubro FROM pl_abasto_ajustes
+        WHERE eliminado_en IS NULL ORDER BY nombre`).all(),
+      cargas: db.prepare(`SELECT id, archivo, empresa, desde, hasta, guias, reemplazadas, total, pendiente,
+          usuario_nombre, creado_en FROM pl_abasto_guias_cargas ORDER BY id DESC LIMIT 60`).all(),
+      guias: db.prepare(`SELECT proveedor, guia, linea, fecha, mes, producto, cantidad, resto, precio, importe, pendiente
+        FROM pl_abasto_guias ORDER BY proveedor, fecha, guia, id`).all(),
+    };
+    const d = String(req.query.desde || ''), h = String(req.query.hasta || '');
+    if (FECHA.test(d) && FECHA.test(h)) {
+      out.existentes = db.prepare('SELECT COUNT(*) AS n FROM pl_abasto_guias WHERE fecha BETWEEN ? AND ?').get(d, h).n;
+    }
+    res.json({ ok: true, data: out });
+  } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
+});
+
+// SUBIR EL LISTADO: pisa el período del encabezado entero. La primera vez además dice a qué
+// ajuste van los importes (`ajuste`: el id de uno que ya existe, o 'nuevo'), y desde ahí ése
+// deja de cargarse a mano. Es operar: no borra nada que alguien haya escrito, reemplaza un
+// listado por uno más nuevo del mismo período.
+router.post('/guias', requireAuth, (req, res) => {
+  try {
+    const v = validarGuias(req.body);
+    if (v.error) return res.status(400).json({ ok: false, error: v.error });
+    const pedido = req.body && req.body.ajuste;
+    let ajuste = ajusteDeGuias(db);
+    if (!ajuste) {
+      if (pedido === 'nuevo') {
+        // se crea abajo, adentro de la transacción
+      } else if (pedido != null && pedido !== '' && ajusteVivo(db, pedido)) {
+        // ok
+      } else {
+        return res.status(400).json({ ok: false, error: 'Elegí a qué ajuste del cuadro van estos importes.' });
+      }
+    }
+    const u = db.prepare('SELECT nombre FROM usuarios WHERE id = ?').get(usuarioId(req));
+    const quien = (u && u.nombre) || (req.user && req.user.nombre) || null;
+    let cargaId = null, reemplazadas = 0;
+    db.transaction(() => {
+      if (!ajuste) {
+        if (pedido === 'nuevo') {
+          const id = Number(db.prepare(`INSERT INTO pl_abasto_ajustes (rubro, nombre, creado_por, fuente)
+            VALUES ('utilidad', ?, ?, 'guias')`).run(GUIAS_AJUSTE_NOMBRE, usuarioId(req)).lastInsertRowid);
+          ajuste = { id, nombre: GUIAS_AJUSTE_NOMBRE, rubro: 'utilidad' };
+        } else {
+          db.prepare(`UPDATE pl_abasto_ajustes SET fuente = 'guias', modificado_por = ?,
+            modificado_en = datetime('now','localtime') WHERE id = ?`).run(usuarioId(req), Number(pedido));
+          ajuste = ajusteDeGuias(db);
+        }
+      }
+      reemplazadas = Number(db.prepare('DELETE FROM pl_abasto_guias WHERE fecha BETWEEN ? AND ?')
+        .run(v.desde, v.hasta).changes) || 0;
+      cargaId = Number(db.prepare(`INSERT INTO pl_abasto_guias_cargas (archivo, empresa, desde, hasta, guias,
+          reemplazadas, total, pendiente, usuario_id, usuario_nombre) VALUES (?,?,?,?,?,?,?,?,?,?)`)
+        .run(v.archivo || null, v.empresa || null, v.desde, v.hasta, v.guias.length, reemplazadas, v.total,
+          v.pendiente, usuarioId(req), quien).lastInsertRowid);
+      const ins = db.prepare(`INSERT INTO pl_abasto_guias (carga_id, proveedor, guia, linea, fecha, mes, producto,
+        cantidad, resto, precio, importe, pendiente) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`);
+      for (const x of v.guias) {
+        ins.run(cargaId, x.proveedor, x.guia, x.linea, x.fecha, x.mes, x.producto, x.cantidad, x.resto, x.precio,
+          x.importe, x.pendiente);
+      }
+    })();
+    const meses = {};
+    for (const x of v.guias) meses[x.mes] = r2((meses[x.mes] || 0) + x.pendiente);
+    res.json({ ok: true, data: { carga_id: cargaId, guias: v.guias.length, reemplazadas, total: v.total,
+      pendiente: v.pendiente, desde: v.desde, hasta: v.hasta, ajuste, meses } });
   } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
 });
 
