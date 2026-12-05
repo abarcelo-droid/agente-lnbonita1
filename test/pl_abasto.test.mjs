@@ -672,7 +672,8 @@ const PANTALLA = (datos, abiertos = {}, unidad, op, moneda, caja = 1180, busca =
     fuente(PANEL, 'function plaCoincide(txt, partes){'),
     fuente(PANEL, 'function plaTextoCuenta(c, rubro){'),
     fuente(PANEL, 'function plaTextoAjuste(a, rubro){'),
-    fuente(PANEL, 'function plaFiltrar(d, q){'),
+    fuente(PANEL, 'function plaFiltrar(d, q, extra){'),
+    fuente(PANEL, 'function plaBuscaServidor(q, d){'),
     fuente(PANEL, 'function plaBuscaCartel(d, q){'),
     fuente(PANEL, 'function plaUnidadGuardada(){'),
     fuente(PANEL, 'function plaUnidadAuto(T){'),
@@ -680,6 +681,9 @@ const PANTALLA = (datos, abiertos = {}, unidad, op, moneda, caja = 1180, busca =
     fuente(PANEL, 'function plaAltoDisponible(alto, top, abajo){'),
     fuente(PANEL, 'function plaAltoCaja(){'),
     fuente(PANEL, 'function plaBarraArriba(){'),
+    fuente(PANEL, 'function plaKpiCifra(v, usd){'),
+    fuente(PANEL, 'function plaKpiBarras(vals){'),
+    fuente(PANEL, 'function plaKpis(T, meses, usd){'),
     fuente(PANEL, 'function plaPintar(){'),
     'plaPintar();',
   ].join('\n'))({ datos, abiertos, unidad, op, moneda, busca }, () => tb, (x) => String(x));
@@ -1944,10 +1948,10 @@ test('en el cuadro cada cuenta se ve con su nombre entero; el número queda al p
   assert.match(PANEL, /#sec-pl-abasto \.pla-cta td:first-child,#sec-pl-abasto \.pla-aju td:first-child\{white-space:normal;overflow:visible;\r?\n\s+text-overflow:clip;overflow-wrap:anywhere\}/);
   // V1063: el concepto va angosto y en píxeles, y con dos meses las columnas se estiran para
   // llenar la pantalla. El concepto ya no se lleva dos tercios del cuadro.
-  assert.match(h, /^<colgroup><col style="width:248px"><col style="width:365px"><col style="width:281px"><col style="width:281px"><\/colgroup>/);
+  assert.match(h, /^<colgroup><col style="width:260px"><col style="width:360px"><col style="width:277px"><col style="width:277px"><\/colgroup>/);
   // Con doce meses las columnas llegan a su mínimo, y ahí es donde aparece la barra de abajo.
   const doce = Object.assign({}, DATOS, { meses: ['2025-01', '2025-02', '2025-03', '2025-04', '2025-05', '2025-06', '2025-07', '2025-08', '2025-09', '2025-10', '2025-11', '2025-12'] });
-  assert.match(PANTALLA(doce), /^<colgroup><col style="width:248px"><col style="width:120px">(<col style="width:92px">){12}<\/colgroup>/);
+  assert.match(PANTALLA(doce), /^<colgroup><col style="width:260px"><col style="width:135px">(<col style="width:104px">){12}<\/colgroup>/);
   // Con doce meses los meses ya están en su mínimo, así que el colchón de la barra vertical no
   // los toca: lo que cambia es cuándo aparece la barra, no el ancho mínimo de una columna.
 });
@@ -2253,7 +2257,7 @@ test('el cuadro sale con esos anchos, y Concepto y TOTAL quedan pegados mientras
   assert.match(PANEL, new RegExp('#pla-pane-resultado \\.pla-tbl th:nth-child\\(2\\),#pla-pane-resultado \\.pla-tbl td:nth-child\\(2\\)\\{\r?\n\\s+position:sticky;left:'
     + ANCHOS.PLA_ANCHO.concepto + 'px'));
   // Y con fondo propio: una celda pegada transparente deja leer los meses por debajo.
-  for (const [clase, fondo] of [['pla-rub', '#f8fafc'], ['pla-sub', '#dbeafe'], ['pla-res', '#0a2744']]) {
+  for (const [clase, fondo] of [['pla-rub', '#ffffff'], ['pla-sub', '#eef4ff'], ['pla-res', '#0a2744']]) {
     assert.ok(PANEL.includes('#pla-pane-resultado .' + clase + ' td:first-child,#pla-pane-resultado .'
       + clase + ' td:nth-child(2){background:' + fondo + '}'), clase + ' pegada sin fondo');
   }
@@ -2615,6 +2619,9 @@ const BARRA = (anchoTabla, anchoVisible, barraVertical = 15) => {
   const els = { 'pla-barra-arriba': caja, 'pla-barra-fantasma': fantasma };
   new Function('eid', 'document', [
     fuente(PANEL, 'function plaBarraArriba(){'),
+    fuente(PANEL, 'function plaKpiCifra(v, usd){'),
+    fuente(PANEL, 'function plaKpiBarras(vals){'),
+    fuente(PANEL, 'function plaKpis(T, meses, usd){'),
     'plaBarraArriba();',
   ].join('\n'))((id) => els[id], { querySelector: () => wrap });
   const tope = (e) => Math.max(0, e.scrollWidth - e.clientWidth);
@@ -2809,19 +2816,20 @@ test('el alto de la caja se mide contra la ventana, y nunca queda una ranura', (
 
 test('el encabezado de meses queda fijo, y las esquinas por encima de todo', () => {
   assert.match(PANEL, /#pla-pane-resultado \.pla-tbl thead th\{position:sticky;top:0;z-index:6;/);
-  assert.match(PANEL, /#pla-pane-resultado \.pla-tbl thead th:nth-child\(2\)\{left:248px;z-index:7\}/);
+  assert.match(PANEL, /#pla-pane-resultado \.pla-tbl thead th:nth-child\(2\)\{left:260px;z-index:7\}/);
   assert.match(PANEL, /#pla-pane-resultado \.pla-tbl thead th:first-child\{left:0;z-index:8\}/);
   // La esquina esta pegada en los dos ejes: tiene que ir arriba del resto del encabezado.
   const z = (re) => Number(re.exec(PANEL)[1]);
   const thead = z(/thead th\{position:sticky;top:0;z-index:(\d+);/);
-  const esq2 = z(/thead th:nth-child\(2\)\{left:248px;z-index:(\d+)\}/);
+  const esq2 = z(/thead th:nth-child\(2\)\{left:260px;z-index:(\d+)\}/);
   const esq1 = z(/thead th:first-child\{left:0;z-index:(\d+)\}/);
   const barra = z(/\.pla-barra\{position:sticky;top:0;z-index:(\d+);/);
   assert.ok(esq1 > esq2 && esq2 > thead, 'la escalera de z-index quedo mal: se montan entre si');
   assert.ok(barra > esq1, 'la barra de arriba queda debajo del encabezado');
   // Con los bordes de la tabla, una celda pegada se lleva el fondo pero no la linea.
   assert.match(PANEL, /#pla-pane-resultado \.pla-tbl\{border-collapse:separate;border-spacing:0\}/);
-  assert.match(PANEL, /box-shadow:inset 0 -2px 0 var\(--bor\)/);
+  // V1158: el encabezado va en azul oscuro y opaco, así que la línea de abajo ya no hace falta.
+  assert.match(PANEL, /#pla-pane-resultado \.pla-tbl thead th\{position:sticky;top:0;z-index:6;\r?\n\s+background:#0a2744;/);
 });
 
 test('en el telefono se suelta todo, y al imprimir no sale cortado', () => {
@@ -3075,7 +3083,7 @@ const BUSCA = new Function('PLA', [
   fuente(PANEL, 'function plaCoincide(txt, partes){'),
   fuente(PANEL, 'function plaTextoCuenta(c, rubro){'),
   fuente(PANEL, 'function plaTextoAjuste(a, rubro){'),
-  fuente(PANEL, 'function plaFiltrar(d, q){'),
+  fuente(PANEL, 'function plaFiltrar(d, q, extra){'),
   fuente(PANEL, 'function plaBuscaCartel(d, q){'),
   ['return { norm: plaBuscaNorm, coincide: plaCoincide, filtrar: plaFiltrar,',
     '  cartel: plaBuscaCartel, cuenta: plaTextoCuenta };'].join('\n'),
