@@ -18,7 +18,9 @@
 //
 // El nivel lo decide exigirNivel por la dirección (/api/sg/precios, declarada en
 // ensure_api_prefijos.js y con la lectura controlada en permisos.js): 'ver' mira el mapa;
-// subir el Excel pide 'operar'.
+// subir el Excel pide 'operar'. Lo que cada uno elige ver —sus clientes, lo que esconde— se
+// guarda con PUT y también pide 'operar': el que sólo puede ver lo usa igual en la pantalla,
+// pero no queda guardado.
 import express from 'express';
 import db from '../servicios/db.js';
 import { validarCargaPrecios, RENGLONES_MAX } from '../servicios/sg_precios.js';
@@ -74,10 +76,18 @@ db.exec(`
     orden INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (usuario_id, clave)
   );
+  -- Lo que cada usuario escondió del mapa (V1161): una familia ('f|DAMASCO') o un producto
+  -- ('f|DAMASCO|10 KG CAJA'). Es la misma clave con que el panel arma el renglón.
+  CREATE TABLE IF NOT EXISTS sg_precios_ocultos (
+    usuario_id INTEGER NOT NULL,
+    clave TEXT NOT NULL,
+    PRIMARY KEY (usuario_id, clave)
+  );
 `);
 
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 const SEGUIDOS_MAX = 12;
+const OCULTOS_MAX = 500;
 
 function usuarioId(req) {
   const n = Number(req.user && req.user.id);
@@ -108,7 +118,10 @@ router.get('/', requireAuth, (req, res) => {
        ORDER BY bultos DESC`).all();
     const seg = uid ? db.prepare(
       'SELECT clave FROM sg_precios_seguidos WHERE usuario_id = ? ORDER BY orden, clave').all(uid) : [];
-    res.json({ ok: true, data: { cargas, periodo, clientes, seguidos: seg.map((s) => s.clave) } });
+    const ocu = uid ? db.prepare(
+      'SELECT clave FROM sg_precios_ocultos WHERE usuario_id = ? ORDER BY clave').all(uid) : [];
+    res.json({ ok: true, data: { cargas, periodo, clientes, seguidos: seg.map((s) => s.clave),
+      ocultos: ocu.map((o) => o.clave) } });
   } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
 });
 
@@ -206,6 +219,32 @@ router.put('/seguidos', requireAuth, (req, res) => {
       claves.forEach((c, i) => ins.run(uid, c, i));
     })();
     res.json({ ok: true, data: { seguidos: claves } });
+  } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
+});
+
+// ── LO QUE ESTE USUARIO ESCONDIÓ DEL MAPA (V1161) ──────────────────────────────
+// Pablo, 5/12/2026: «hay algunos productos que en principio no me interesan... sería bueno
+// tener algo para esconderlos». Es de cada usuario, como los clientes: lo que uno esconde no
+// desaparece de la pantalla del otro. Reemplaza la lista entera.
+router.put('/ocultos', requireAuth, (req, res) => {
+  try {
+    const uid = usuarioId(req);
+    if (!uid) return res.status(400).json({ ok: false, error: 'No se pudo identificar al usuario' });
+    const lista = Array.isArray(req.body && req.body.claves) ? req.body.claves : null;
+    if (!lista) return res.status(400).json({ ok: false, error: 'Falta la lista de productos' });
+    const claves = [...new Set(lista.map((c) => String(c == null ? '' : c).trim()).filter(Boolean))];
+    if (claves.some((c) => !c.startsWith('f|') || c.length > 400)) {
+      return res.status(400).json({ ok: false, error: 'Hay un producto que no se reconoce' });
+    }
+    if (claves.length > OCULTOS_MAX) {
+      return res.status(400).json({ ok: false, error: `Se pueden esconder hasta ${OCULTOS_MAX} productos` });
+    }
+    db.transaction(() => {
+      db.prepare('DELETE FROM sg_precios_ocultos WHERE usuario_id = ?').run(uid);
+      const ins = db.prepare('INSERT INTO sg_precios_ocultos (usuario_id, clave) VALUES (?,?)');
+      claves.forEach((c) => ins.run(uid, c));
+    })();
+    res.json({ ok: true, data: { ocultos: claves } });
   } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
 });
 

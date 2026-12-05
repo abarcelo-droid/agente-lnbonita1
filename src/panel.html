@@ -3427,7 +3427,15 @@ if ('serviceWorker' in navigator) {
     #sec-sg-precios .cpr-kpi small{font-size:11px;color:var(--mut)}
     #sec-sg-precios .cpr-ley{display:flex;gap:14px;flex-wrap:wrap;align-items:center;font-size:11.5px;color:var(--mut);margin:0 0 8px}
     #sec-sg-precios .cpr-ley i{display:inline-block;width:26px;height:12px;border-radius:3px;vertical-align:-2px;margin-right:4px}
-    #sec-sg-precios .cpr-wrap{overflow-x:hidden;border:1px solid var(--bor);border-radius:12px;background:var(--pan,#fff)}
+    /* EL ENCABEZADO QUEDA FIJO (V1161). Pablo: «si scrolleo para abajo que eso quede fijo y se mueva
+       el resto de la tabla, así entiendo las referencias». La tabla scrollea ADENTRO de su caja, que
+       mide lo que queda de pantalla: un sticky contra la página no funciona, porque el overflow-x
+       que evita la barra lateral convierte a la caja en el contenedor del scroll. */
+    #sec-sg-precios .cpr-wrap{overflow-x:hidden;overflow-y:auto;max-height:calc(100vh - 150px);
+      border:1px solid var(--bor);border-radius:12px;background:var(--pan,#fff)}
+    #sec-sg-precios .cpr-tbl thead th{position:sticky;top:0;z-index:3}
+    /* Con nueve o diez clientes el nombre no entra en un renglón: se parte en dos antes que cortarlo. */
+    #sec-sg-precios .cpr-tbl thead th:not(:first-child){white-space:normal;line-height:1.2;vertical-align:middle;word-break:break-word}
     #sec-sg-precios .cpr-tbl{width:100%;table-layout:fixed;border-collapse:separate;border-spacing:0;font-size:12px}
     #sec-sg-precios .cpr-tbl thead th{background:#0a2744;color:#fff;font-weight:600;font-size:11.5px;padding:8px 6px;text-align:center;
       overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -3444,6 +3452,11 @@ if ('serviceWorker' in navigator) {
     #sec-sg-precios .cpr-tbl tr.cpr-l3 td.cpr-n{padding-left:64px;color:var(--mut);cursor:default}
     #sec-sg-precios .cpr-tbl tr.cpr-l3 td{font-size:11.5px}
     #sec-sg-precios .cpr-tbl td.cpr-c{cursor:pointer;line-height:1.15}
+    #sec-sg-precios .cpr-esc{float:right;border:0;background:transparent;cursor:pointer;font-size:13px;line-height:1;padding:1px 2px;
+      opacity:0;transition:opacity .12s}
+    #sec-sg-precios tr:hover .cpr-esc{opacity:.75}
+    #sec-sg-precios .cpr-esc:hover{opacity:1 !important}
+    #sec-sg-precios .cpr-chip-oc{background:#f1f5f9;border-color:#cbd5e1;color:#475569;font-weight:500}
     #sec-sg-precios .cpr-tbl td.cpr-c:hover{outline:2px solid #3b82f6;outline-offset:-2px}
     #sec-sg-precios .cpr-tbl td.cpr-prom{background:#f8fafc;border-left:2px solid #d5e0f2}
     #sec-sg-precios .cpr-p{font-weight:700;font-size:12.5px;color:#0f172a}
@@ -3469,6 +3482,7 @@ if ('serviceWorker' in navigator) {
       <div><label>Abrir hasta</label><div class="cpr-seg" id="cpr-nivel">
         <button data-n="0" onclick="cprNivel(0)">Familia</button><button data-n="1" onclick="cprNivel(1)">Producto</button><button data-n="2" onclick="cprNivel(2)">Semana</button><button data-n="3" onclick="cprNivel(3)">Día</button></div></div>
     </div>
+    <div id="cpr-ocultos" style="display:none"></div>
   </div>
   <div class="cpr-kpis" id="cpr-kpis"></div>
   <div class="cpr-ley" id="cpr-ley">
@@ -3476,6 +3490,8 @@ if ('serviceWorker' in navigator) {
     <span><i style="background:rgba(220,38,38,.34)"></i>paga menos</span>
     <span>★ el que mejor paga en ese renglón</span>
     <span>Un clic en un precio muestra sus remitos</span>
+    <span>🙈 esconde una familia o un producto</span>
+    <span>Columnas: de más a menos volumen</span>
   </div>
   <div class="cpr-wrap" id="cpr-mapa"><div class="cpr-vacio">Cargando…</div></div>
 </div>
@@ -27862,6 +27878,9 @@ SG_MANUAL.precios = { titulo: 'Comparador de precios', html:
   + 'en el orden en que se eligieron.</li>'
   + '<li>La lista <b>queda guardada para cada usuario</b>: cada uno ve a sus clientes sin pisar la lista '
   + 'del otro. Mientras nadie eligió nada, se muestran los seis de más volumen.</li>'
+  + '<li><b>Las columnas van de más a menos volumen</b>, de izquierda a derecha <span class="ver">V1161</span>. '
+  + 'El volumen es el de lo que se está mirando —la familia filtrada, sin lo escondido, en las fechas '
+  + 'elegidas— y está escrito debajo de cada nombre: si se filtra melón, a la izquierda va el que más melón lleva.</li>'
   + '<li>El nombre del cliente es el del informe. Si viene escrito de dos maneras («COMEX FRUTICOLA S.A» '
   + 'y «COMEX FRUTICOLA S.A.»), <b>se toma como el mismo</b>: no importan los puntos, las comas ni los acentos.</li>'
   + '</ul>'
@@ -27878,6 +27897,17 @@ SG_MANUAL.precios = { titulo: 'Comparador de precios', html:
   + 'familia, producto, semana o día.</li>'
   + '<li>Un clic en un precio muestra <b>sus remitos</b>: fecha, número, partida, envase, bultos, precio y total.</li>'
   + '<li>Las semanas van de <b>lunes a domingo</b>.</li>'
+  + '<li><b>El encabezado queda fijo</b> <span class="ver">V1161</span>: al bajar, la tabla se mueve '
+  + 'adentro de su recuadro y la fila con los clientes sigue arriba, para no perder de quién es cada columna.</li>'
+  + '</ul>'
+  + '<h3>Esconder lo que no interesa <span class="ver">V1161</span></h3>'
+  + '<ul>'
+  + '<li>Al pasar el mouse por el renglón de una familia o de un producto aparece un <b>🙈</b>: '
+  + 'esconde ese producto, o la familia entera, del mapa.</li>'
+  + '<li>Lo escondido <b>no cuenta en nada</b>: ni en el promedio de la familia, ni en las fichas de arriba, '
+  + 'ni en el volumen que ordena las columnas.</li>'
+  + '<li>Arriba, en <b>Escondidos</b>, queda la lista: la <b>↺</b> vuelve a mostrar uno y <b>Mostrar todo</b> '
+  + 'los devuelve a todos. Queda guardado para cada usuario, como los clientes.</li>'
   + '</ul>'
   + '<div class="ojo"><b>«Sin precio» no es un precio de cero.</b> Es mercadería remitida que el cliente '
   + 'todavía no liquidó, y en el informe viene en $0. Cuenta en los bultos, en naranja, pero <b>queda afuera del '
@@ -83278,7 +83308,7 @@ var CM_MODULOS = [];     // cache de la respuesta del backend
 // UN RENGLÓN EN $0 ES MERCADERÍA TODAVÍA SIN PRECIO (no se liquidó): cuenta como bultos
 // «sin precio» y queda AFUERA del promedio. Con un cero adentro, el cliente que todavía no
 // liquidó parecería el que peor paga.
-var CPR = { info: null, datos: [], seguidos: [], porDefecto: false, nivel: 1, abiertos: {}, nodos: [], cols: [], lectura: null };
+var CPR = { info: null, datos: [], seguidos: [], ocultos: {}, porDefecto: false, nivel: 1, abiertos: {}, nodos: [], cols: [], lectura: null };
 var CPR_MAX = 12;
 
 function cprPlata(v, dec){
@@ -83392,8 +83422,12 @@ function cprSumar(c, r){
 }
 function cprPrecio(c){ return c && c.cantP > 0 ? c.imp / c.cantP : null; }
 
-function cprArbol(rows, claves, familia){
+// LO ESCONDIDO NO ENTRA AL ÁRBOL (V1161): ni a su renglón, ni al total de la familia, ni a las
+// fichas de arriba, ni al volumen que ordena las columnas. Esconder es «esto no lo miro», y un
+// promedio que lo sigue contando mostraría un número que no se puede abrir para ver de dónde sale.
+function cprArbol(rows, claves, familia, ocultos){
   var esta = {}; (claves || []).forEach(function(k){ esta[k] = 1; });
+  ocultos = ocultos || {};
   var raiz = { hijos: [], idx: {} };
   var hijo = function(padre, key, nivel, label, orden){
     var n = padre.idx[key];
@@ -83406,6 +83440,7 @@ function cprArbol(rows, claves, familia){
   (rows || []).forEach(function(r){
     if (!esta[r.clave]) return;
     if (familia && r.familia !== familia) return;
+    if (ocultos['f|' + r.familia] || ocultos['f|' + r.familia + '|' + r.producto]) return;
     var lun = cprLunes(r.fecha);
     var f = hijo(raiz, 'f|' + r.familia, 0, r.familia, r.familia);
     var p = hijo(f, f.key + '|' + r.producto, 1, r.producto, r.producto);
@@ -83427,6 +83462,26 @@ function cprArbol(rows, claves, familia){
   };
   ordenar(raiz);
   return raiz.hijos;
+}
+
+// ── EL ORDEN DE LAS COLUMNAS (V1161) ───────────────────────────────────────────
+// Pablo, 5/12/2026: «siempre el de más volumen a la izquierda y el de menos volumen a la
+// derecha». El volumen es el de lo que se está MIRANDO —la familia filtrada, sin lo escondido,
+// en las fechas elegidas—: si se filtra melón, manda quién lleva más melón. A igual volumen
+// queda el orden en que se eligieron, y el que no tiene nada en la vista va al final.
+function cprOrdenCols(arbol, claves){
+  var vol = {};
+  (arbol || []).forEach(function(f){
+    for (var k in f.celdas) vol[k] = (vol[k] || 0) + f.celdas[k].cant;
+  });
+  return (claves || []).map(function(k, i){ return { k: k, i: i, v: vol[k] || 0 }; })
+    .sort(function(a, b){ return (b.v - a.v) || (a.i - b.i); })
+    .map(function(x){ return x.k; });
+}
+function cprVolumen(arbol, clave){
+  var v = 0;
+  (arbol || []).forEach(function(f){ if (f.celdas[clave]) v += f.celdas[clave].cant; });
+  return v;
 }
 
 // ── EL COLOR ───────────────────────────────────────────────────────────────────
@@ -83458,6 +83513,8 @@ function cprInit(){
     CPR.seguidos = (r.data.seguidos || []).filter(function(k){ return hay[k]; });
     // SIN ELEGIDOS TODAVÍA, LOS DE MÁS VOLUMEN: una pantalla en blanco no enseña nada. Se
     // dice arriba que son ésos, y no se guarda hasta que el usuario toque la lista.
+    CPR.ocultos = {};
+    (r.data.ocultos || []).forEach(function(k){ CPR.ocultos[k] = 1; });
     CPR.porDefecto = !CPR.seguidos.length;
     if (CPR.porDefecto) CPR.seguidos = (r.data.clientes || []).slice(0, 6).map(function(c){ return c.clave; });
     var per = r.data.periodo || {};
@@ -83585,8 +83642,9 @@ function cprPintar(){
     return;
   }
   var familia = eid('cpr-familia').value;
-  var arbol = cprArbol(CPR.datos, CPR.seguidos, familia);
-  CPR.cols = CPR.seguidos.slice();
+  var arbol = cprArbol(CPR.datos, CPR.seguidos, familia, CPR.ocultos);
+  CPR.cols = cprOrdenCols(arbol, CPR.seguidos);
+  cprOcultosBarra();
   CPR.nodos = [];
   cprKpis(arbol);
   if (!arbol.length) {
@@ -83596,7 +83654,11 @@ function cprPintar(){
   var ncol = CPR.cols.length;
   var html = '<table class="cpr-tbl"><colgroup><col style="width:' + (ncol > 7 ? 230 : 280) + 'px">'
     + CPR.cols.map(function(){ return '<col>'; }).join('') + '<col style="width:118px"></colgroup><thead><tr><th>Producto</th>'
-    + CPR.cols.map(function(k){ return '<th title="' + escH(cprNombre(k)) + '">' + escH(cprNombre(k)) + '</th>'; }).join('')
+    + CPR.cols.map(function(k){
+        var v = cprVolumen(arbol, k);
+        return '<th title="' + escH(cprNombre(k) + ' · ' + cprCant(v) + ' bultos en lo que se está mirando') + '">' + escH(cprNombre(k))
+          + '<div style="font-size:10px;font-weight:500;opacity:.7;margin-top:1px">' + cprCant(v) + ' b.</div></th>';
+      }).join('')
     + '<th class="cpr-prom" title="Promedio ponderado de los clientes elegidos">Promedio</th></tr></thead><tbody>';
   var filas = [];
   var bajar = function(n){
@@ -83638,8 +83700,47 @@ function cprFila(n){
   var prom = '<td class="cpr-c cpr-prom" onclick="cprDet(' + i + ',-1)" title="Promedio ponderado de los clientes elegidos">'
     + (pt == null ? '<div class="cpr-sp">sin precio</div>' : '<div class="cpr-p">' + cprPlata(pt) + '</div>')
     + '<div class="cpr-b">' + cprCant(n.tot.cant) + ' b.</div></td>';
+  var esc = n.nivel <= 1 ? '<button class="cpr-esc" onclick="event.stopPropagation();cprEsconder(' + i + ')" title="Esconder '
+    + (n.nivel ? 'este producto' : 'toda la familia') + ' del mapa">🙈</button>' : '';
   return '<tr class="cpr-l' + n.nivel + '"><td class="cpr-n" onclick="cprToggle(' + i + ')" title="' + escH(n.label) + '">'
-    + '<span class="cpr-car">' + car + '</span>' + escH(n.label) + '</td>' + tds + prom + '</tr>';
+    + esc + '<span class="cpr-car">' + car + '</span>' + escH(n.label) + '</td>' + tds + prom + '</tr>';
+}
+
+// ── ESCONDER LO QUE NO INTERESA (V1161) ────────────────────────────────────────
+// Pablo, 5/12/2026: «hay algunos productos que en principio no me interesan... sería bueno
+// tener algo para esconderlos». Se esconde una familia entera o un producto, con el 🙈 de su
+// renglón. Queda guardado para el usuario, y arriba se ve qué se escondió, para poder volverlo.
+function cprEsconder(i){
+  var n = CPR.nodos[i]; if (!n || n.nivel > 1) return;
+  CPR.ocultos[n.key] = 1;
+  cprOcultosGuardar();
+}
+function cprMostrar(k){ delete CPR.ocultos[k]; cprOcultosGuardar(); }
+function cprMostrarTodo(){ CPR.ocultos = {}; cprOcultosGuardar(); }
+function cprOcultosGuardar(){
+  cprPintar();
+  api('/api/sg/precios/ocultos', 'PUT', { claves: Object.keys(CPR.ocultos) }).then(function(r){
+    if (!r || !r.ok) toast('Se aplica ahora pero no quedó guardado: ' + ((r && r.error) || 'sin respuesta'), 'er');
+  });
+}
+// El nombre de lo escondido: «DAMASCO (toda la familia)» o «DAMASCO · 10 KG CAJA».
+function cprOcultoTxt(k){
+  var p = String(k).split('|');
+  return p.length > 2 ? p[1] + ' · ' + p.slice(2).join('|') : p[1] + ' (toda la familia)';
+}
+function cprOcultosBarra(){
+  var caja = eid('cpr-ocultos'); if (!caja) return;
+  var ks = Object.keys(CPR.ocultos).sort();
+  if (!ks.length) { caja.innerHTML = ''; caja.style.display = 'none'; return; }
+  caja.style.display = '';
+  caja.innerHTML = '<div class="cpr-lbl" style="margin-top:12px">Escondidos (' + ks.length + ')</div><div class="cpr-chips">'
+    + ks.map(function(k){
+      return '<span class="cpr-chip cpr-chip-oc" title="' + escH(cprOcultoTxt(k)) + '"><span>' + escH(cprOcultoTxt(k)) + '</span>'
+        + '<button onclick="cprMostrar(this.parentNode.getAttribute(\'data-k\'))" title="Volver a mostrar">↺</button></span>';
+    }).join('')
+    + ' <button class="btn bo bs" onclick="cprMostrarTodo()">Mostrar todo</button></div>';
+  // La clave va en un atributo y no adentro del onclick: un producto puede traer comillas.
+  [].forEach.call(caja.querySelectorAll('.cpr-chip-oc'), function(el, j){ el.setAttribute('data-k', ks[j]); });
 }
 
 function cprKpis(arbol){
