@@ -1,0 +1,213 @@
+// src/rutas/sg_precios.js
+// ══ COMPARADOR DE PRECIOS ENTRE CLIENTES (V1160) ═══════════════════════════════════
+//
+// Pablo, 5/12/2026: «dentro del menú de ventas vamos a agregar un submenú para comparar
+// precios entre clientes... cuánto nos está pagando cada cliente, por familia de productos».
+//
+// LA FUENTE ES EL «INFORME DE VENTAS» DEL OTRO SISTEMA, no las ventas de este panel: el
+// panel lee el Excel y manda los renglones (cliente, remito, fecha, partida, cantidad,
+// descripción, precio). Por qué ése y no otro, en servicios/sg_precios.js.
+//
+// CADA CARGA PISA SU PERÍODO, de la primera a la última fecha del archivo, para TODOS los
+// clientes. Así un remito que se liquidó después —y ahora trae precio— se completa con la
+// carga siguiente, y uno que se anuló en el otro sistema desaparece. Lo que está fuera de
+// ese período no se toca.
+//
+// QUÉ CLIENTES VE CADA UNO es de cada usuario (sg_precios_seguidos): Pablo mira a los
+// suyos y el vendedor a los de él, sin pisarse.
+//
+// El nivel lo decide exigirNivel por la dirección (/api/sg/precios, declarada en
+// ensure_api_prefijos.js y con la lectura controlada en permisos.js): 'ver' mira el mapa;
+// subir el Excel pide 'operar'.
+import express from 'express';
+import db from '../servicios/db.js';
+import { validarCargaPrecios, RENGLONES_MAX } from '../servicios/sg_precios.js';
+
+const router = express.Router();
+
+// Mismo requireAuth que el resto de los routers, letra por letra.
+function requireAuth(req, res, next) {
+  const cookie = req.cookies?.lnb_user;
+  if (!cookie) return res.status(401).json({ ok: false, error: 'No autenticado' });
+  try {
+    req.user = JSON.parse(cookie);
+    next();
+  } catch (e) { res.status(401).json({ ok: false, error: 'Sesión inválida' }); }
+}
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS sg_precios_cargas (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    desde TEXT NOT NULL,
+    hasta TEXT NOT NULL,
+    archivo TEXT,
+    renglones INTEGER NOT NULL DEFAULT 0,
+    clientes INTEGER NOT NULL DEFAULT 0,
+    remitos INTEGER NOT NULL DEFAULT 0,
+    sin_precio INTEGER NOT NULL DEFAULT 0,
+    reemplazados INTEGER NOT NULL DEFAULT 0,
+    usuario_id INTEGER,
+    usuario_nombre TEXT,
+    creado_en TEXT DEFAULT (datetime('now'))
+  );
+  CREATE TABLE IF NOT EXISTS sg_precios_remitos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    carga_id INTEGER NOT NULL,
+    cliente TEXT NOT NULL,
+    clave TEXT NOT NULL,
+    remito TEXT NOT NULL,
+    fecha TEXT NOT NULL,
+    partida TEXT,
+    descripcion TEXT NOT NULL,
+    familia TEXT NOT NULL,
+    producto TEXT NOT NULL,
+    envase TEXT,
+    cantidad REAL NOT NULL DEFAULT 0,
+    precio REAL NOT NULL DEFAULT 0,
+    total REAL NOT NULL DEFAULT 0
+  );
+  CREATE INDEX IF NOT EXISTS idx_sg_precios_rem_fecha ON sg_precios_remitos(fecha);
+  CREATE INDEX IF NOT EXISTS idx_sg_precios_rem_clave ON sg_precios_remitos(clave, fecha);
+  CREATE TABLE IF NOT EXISTS sg_precios_seguidos (
+    usuario_id INTEGER NOT NULL,
+    clave TEXT NOT NULL,
+    orden INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (usuario_id, clave)
+  );
+`);
+
+const FECHA = /^\d{4}-\d{2}-\d{2}$/;
+const SEGUIDOS_MAX = 12;
+
+function usuarioId(req) {
+  const n = Number(req.user && req.user.id);
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
+
+// ── LO QUE HAY ─────────────────────────────────────────────────────────────────
+// Las cargas, el período que cubre todo lo cargado, y cada cliente con su volumen y si
+// este usuario lo sigue. El nombre que se muestra es el ÚLTIMO con que vino escrito.
+router.get('/', requireAuth, (req, res) => {
+  try {
+    const uid = usuarioId(req);
+    const cargas = db.prepare(
+      'SELECT * FROM sg_precios_cargas ORDER BY id DESC LIMIT 15').all();
+    const periodo = db.prepare(
+      'SELECT MIN(fecha) AS desde, MAX(fecha) AS hasta, COUNT(*) AS renglones FROM sg_precios_remitos').get();
+    const clientes = db.prepare(`
+      SELECT clave,
+             (SELECT r2.cliente FROM sg_precios_remitos r2 WHERE r2.clave = r.clave
+               ORDER BY r2.fecha DESC, r2.id DESC LIMIT 1) AS nombre,
+             COUNT(*) AS renglones,
+             COUNT(DISTINCT remito) AS remitos,
+             SUM(cantidad) AS bultos,
+             SUM(CASE WHEN precio > 0 THEN total ELSE 0 END) AS importe,
+             MAX(fecha) AS ultimo
+        FROM sg_precios_remitos r
+       GROUP BY clave
+       ORDER BY bultos DESC`).all();
+    const seg = uid ? db.prepare(
+      'SELECT clave FROM sg_precios_seguidos WHERE usuario_id = ? ORDER BY orden, clave').all(uid) : [];
+    res.json({ ok: true, data: { cargas, periodo, clientes, seguidos: seg.map((s) => s.clave) } });
+  } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
+});
+
+// ── LOS RENGLONES DE LOS CLIENTES ELEGIDOS ─────────────────────────────────────
+// El panel arma el mapa (familia → producto → semana → día) con esto. Son los renglones
+// tal cual, para que el número de cada casillero se pueda abrir hasta el remito.
+router.get('/datos', requireAuth, (req, res) => {
+  try {
+    const q = req.query || {};
+    const claves = String(q.clientes || '').split(',').map((s) => s.trim()).filter(Boolean).slice(0, 40);
+    if (!claves.length) return res.json({ ok: true, data: [] });
+    const where = ['clave IN (' + claves.map(() => '?').join(',') + ')'];
+    const args = [...claves];
+    if (q.desde) {
+      if (!FECHA.test(String(q.desde))) return res.status(400).json({ ok: false, error: 'Fecha desde inválida' });
+      where.push('fecha >= ?'); args.push(String(q.desde));
+    }
+    if (q.hasta) {
+      if (!FECHA.test(String(q.hasta))) return res.status(400).json({ ok: false, error: 'Fecha hasta inválida' });
+      where.push('fecha <= ?'); args.push(String(q.hasta));
+    }
+    const data = db.prepare(`
+      SELECT id, cliente, clave, remito, fecha, partida, familia, producto, envase, cantidad, precio, total
+        FROM sg_precios_remitos
+       WHERE ${where.join(' AND ')}
+       ORDER BY familia, producto, fecha, clave, remito`).all(...args);
+    res.json({ ok: true, data });
+  } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
+});
+
+// ── CUÁNTO SE VA A PISAR ───────────────────────────────────────────────────────
+// Antes de guardar, la ventana muestra cuántos renglones de ese período ya estaban.
+router.get('/existentes', requireAuth, (req, res) => {
+  try {
+    const { desde, hasta } = req.query || {};
+    if (!FECHA.test(String(desde || '')) || !FECHA.test(String(hasta || ''))) {
+      return res.status(400).json({ ok: false, error: 'Falta el período' });
+    }
+    const r = db.prepare(`
+      SELECT COUNT(*) AS renglones, COUNT(DISTINCT clave || '|' || remito) AS remitos
+        FROM sg_precios_remitos WHERE fecha BETWEEN ? AND ?`).get(desde, hasta);
+    res.json({ ok: true, data: r });
+  } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
+});
+
+// ── SUBIR EL EXCEL ─────────────────────────────────────────────────────────────
+// Todo o nada: si un renglón no valida, no se escribe ninguno.
+router.post('/carga', requireAuth, (req, res) => {
+  try {
+    const v = validarCargaPrecios(req.body);
+    if (v.error) return res.status(400).json({ ok: false, error: v.error });
+    const uid = usuarioId(req);
+    const nombre = String((req.user && (req.user.nombre || req.user.usuario)) || '').slice(0, 120) || null;
+    const insRen = db.prepare(`
+      INSERT INTO sg_precios_remitos
+        (carga_id, cliente, clave, remito, fecha, partida, descripcion, familia, producto, envase, cantidad, precio, total)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`);
+    const out = db.transaction(() => {
+      const borrados = db.prepare(
+        'DELETE FROM sg_precios_remitos WHERE fecha BETWEEN ? AND ?').run(v.desde, v.hasta).changes;
+      const carga = db.prepare(`
+        INSERT INTO sg_precios_cargas
+          (desde, hasta, archivo, renglones, clientes, remitos, sin_precio, reemplazados, usuario_id, usuario_nombre)
+        VALUES (?,?,?,?,?,?,?,?,?,?)`).run(v.desde, v.hasta, v.archivo || null, v.renglones.length,
+        v.clientes, v.remitos, v.sin_precio, borrados, uid, nombre);
+      const cid = Number(carga.lastInsertRowid);
+      for (const r of v.renglones) {
+        insRen.run(cid, r.cliente, r.clave, r.remito, r.fecha, r.partida || null, r.descripcion,
+          r.familia, r.producto, r.envase || null, r.cantidad, r.precio, r.total);
+      }
+      return { carga_id: cid, borrados };
+    })();
+    res.json({ ok: true, data: {
+      carga_id: out.carga_id, desde: v.desde, hasta: v.hasta, renglones: v.renglones.length,
+      clientes: v.clientes, remitos: v.remitos, sin_precio: v.sin_precio, reemplazados: out.borrados,
+    } });
+  } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
+});
+
+// ── LOS CLIENTES QUE ESTE USUARIO COMPARA ──────────────────────────────────────
+// Reemplaza la lista entera, en el orden en que se eligieron (es el orden de las columnas).
+router.put('/seguidos', requireAuth, (req, res) => {
+  try {
+    const uid = usuarioId(req);
+    if (!uid) return res.status(400).json({ ok: false, error: 'No se pudo identificar al usuario' });
+    const lista = Array.isArray(req.body && req.body.claves) ? req.body.claves : null;
+    if (!lista) return res.status(400).json({ ok: false, error: 'Falta la lista de clientes' });
+    const claves = [...new Set(lista.map((c) => String(c == null ? '' : c).trim()).filter(Boolean))];
+    if (claves.length > SEGUIDOS_MAX) {
+      return res.status(400).json({ ok: false, error: `Se pueden comparar hasta ${SEGUIDOS_MAX} clientes a la vez` });
+    }
+    db.transaction(() => {
+      db.prepare('DELETE FROM sg_precios_seguidos WHERE usuario_id = ?').run(uid);
+      const ins = db.prepare('INSERT INTO sg_precios_seguidos (usuario_id, clave, orden) VALUES (?,?,?)');
+      claves.forEach((c, i) => ins.run(uid, c, i));
+    })();
+    res.json({ ok: true, data: { seguidos: claves } });
+  } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
+});
+
+export { RENGLONES_MAX };
+export default router;

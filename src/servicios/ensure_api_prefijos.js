@@ -258,6 +258,9 @@ const PREFIJOS = [
   // Pedidos y Facturar salieron de Salidas. Igual que las otras dos, sus
   // direcciones quedan declaradas bajo la pantalla nueva Y bajo sg-ventas.
   ['sg-pedidos',          'sg/pedidos'],
+  // Comparador de precios (V1160). Router propio: subir el Excel y guardar los clientes
+  // que uno compara piden 'operar'; mirar el mapa, 'ver'.
+  ['sg-precios',          'sg/precios'],
   ['sg-facturar',         'sg/facturas,sg/facturable'],
   // 'sg/presentaciones' y 'sg/clientes' faltaban, y son dos solapas de esta
   // misma pantalla. Sin declararlas, moduloDeRuta devolvía null y exigirNivel

@@ -72,6 +72,9 @@ const MODULOS_SG = [
   // mercadería. Va al lado de Stock porque es su apertura, no otra cosa.
   ["sg-pisos", "🏢 Pisos", 649],
   ["sg-pedidos", "📝 Pedidos", 655],
+  // Comparador de precios entre clientes (V1160): cuánto nos paga cada uno por lo mismo,
+  // de la familia al remito. Lo alimenta el «Informe de ventas» del otro sistema.
+  ["sg-precios", "⚖️ Comparador de precios", 656],
   ["sg-remitos-pend", "📋 Remitos pendientes de comprobante", 654],
   ["sg-cc-proveedores", "💳 CC proveedores", 670],
   // Caja y Bancos de San Gerónimo. El backend ya existía entero
@@ -188,6 +191,7 @@ try {
     ['Administración de Ventas',      653,  'sg-vta-comprobantes'],
     ['Administración de Ventas',      654,  'sg-remitos-pend'],
     ['Administración de Ventas',      655,  'sg-pedidos'],
+    ['Administración de Ventas',      656,  'sg-precios'],
 
     // ── INGRESOS: LA MERCADERÍA QUE ENTRA ────────────────────────────
     // Todo lo que pasa desde que se pacta la compra hasta que la mercadería
