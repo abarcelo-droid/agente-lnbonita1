@@ -158,6 +158,19 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_pla_guias_fecha ON pl_abasto_guias(fecha);
   CREATE INDEX IF NOT EXISTS idx_pla_guias_mes   ON pl_abasto_guias(mes);
+  -- V1163. LO SIN PRECIO QUE YA SE HABLÓ CON EL PROVEEDOR: una marca por proveedor y por mes.
+  -- Va por NOMBRE y mes, no por guía, porque cada listado nuevo borra y vuelve a escribir las
+  -- guías del período y la marca tiene que sobrevivir. Guarda cuántos renglones sin precio había
+  -- al revisarlo: si después aparecen más, la marca deja de valer y el aviso vuelve.
+  CREATE TABLE IF NOT EXISTS pl_abasto_guias_revisadas (
+    proveedor      TEXT NOT NULL,
+    mes            TEXT NOT NULL,
+    renglones      INTEGER NOT NULL DEFAULT 0,
+    usuario_id     INTEGER,
+    usuario_nombre TEXT,
+    creado_en      TEXT DEFAULT (datetime('now','localtime')),
+    PRIMARY KEY (proveedor, mes)
+  );
   -- V1159. LOS MOVIMIENTOS MANDADOS A UN AJUSTE desde la ventana de asientos («↩ A ajuste»): un
   -- gasto que no es de esta sociedad, o es compartido con otra. El ajuste con fuente =
   -- 'movimientos' de su rubro toma de acá sus importes: cada renglón con el signo CONTRARIO al
@@ -1277,6 +1290,8 @@ router.get('/guias', requireAuth, (req, res) => {
           usuario_nombre, creado_en FROM pl_abasto_guias_cargas ORDER BY id DESC LIMIT 60`).all(),
       guias: db.prepare(`SELECT proveedor, guia, linea, fecha, mes, producto, cantidad, resto, precio, importe, pendiente
         FROM pl_abasto_guias ORDER BY proveedor, fecha, guia, id`).all(),
+      revisados: db.prepare(`SELECT proveedor, mes, renglones, usuario_nombre, creado_en
+        FROM pl_abasto_guias_revisadas ORDER BY proveedor, mes`).all(),
     };
     const d = String(req.query.desde || ''), h = String(req.query.hasta || '');
     if (FECHA.test(d) && FECHA.test(h)) {
@@ -1337,6 +1352,35 @@ router.post('/guias', requireAuth, (req, res) => {
     for (const x of v.guias) meses[x.mes] = r2((meses[x.mes] || 0) + x.pendiente);
     res.json({ ok: true, data: { carga_id: cargaId, guias: v.guias.length, reemplazadas, total: v.total,
       pendiente: v.pendiente, desde: v.desde, hasta: v.hasta, ajuste, meses } });
+  } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
+});
+
+// «REVISADO» (V1163). Pablo, 9/12/2026: «permitime poner un tilde o un Revisado si ya lo revisé
+// con el proveedor y está ok que figure sin precio. Debo poder poner uno por proveedor por mes».
+// Marcar y desmarcar es operar: no borra nada que alguien haya cargado, es una anotación. Los
+// renglones sin precio los cuenta el servidor —con la misma regla que la pantalla: sin precio y
+// con resto—, no los manda la pantalla.
+router.post('/guias/revisado', requireAuth, (req, res) => {
+  try {
+    const b = req.body || {};
+    const proveedor = String(b.proveedor == null ? '' : b.proveedor).trim();
+    const mes = String(b.mes == null ? '' : b.mes);
+    if (!proveedor || proveedor.length > 200) return res.status(400).json({ ok: false, error: 'Falta el proveedor.' });
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(mes)) return res.status(400).json({ ok: false, error: 'El mes no es válido.' });
+    if (b.revisado === false) {
+      db.prepare('DELETE FROM pl_abasto_guias_revisadas WHERE proveedor = ? AND mes = ?').run(proveedor, mes);
+      return res.json({ ok: true, data: { proveedor, mes, revisado: false } });
+    }
+    const n = db.prepare(`SELECT COUNT(*) AS n FROM pl_abasto_guias WHERE proveedor = ? AND mes = ?
+      AND NOT (precio > 0) AND resto > 0`).get(proveedor, mes).n;
+    if (!n) return res.status(400).json({ ok: false, error: 'Ese proveedor no tiene renglones sin precio en ese mes.' });
+    const u = db.prepare('SELECT nombre FROM usuarios WHERE id = ?').get(usuarioId(req));
+    const quien = (u && u.nombre) || (req.user && req.user.nombre) || null;
+    db.prepare(`INSERT INTO pl_abasto_guias_revisadas (proveedor, mes, renglones, usuario_id, usuario_nombre)
+      VALUES (?,?,?,?,?) ON CONFLICT(proveedor, mes) DO UPDATE SET renglones = excluded.renglones,
+      usuario_id = excluded.usuario_id, usuario_nombre = excluded.usuario_nombre,
+      creado_en = datetime('now','localtime')`).run(proveedor, mes, n, usuarioId(req), quien);
+    res.json({ ok: true, data: { proveedor, mes, revisado: true, renglones: n } });
   } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
 });
 

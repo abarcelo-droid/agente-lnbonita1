@@ -50,8 +50,9 @@ const lineaConst = (nombre) => {
 
 // ── el lector del panel ─────────────────────────────────────────────────────────
 const LECTOR = new Function(['function plaFecha(v){', 'function plaNumero(v){', 'function plaImporte(v, usd){',
-  'function plaLeerGuias(hojas){', 'function plaGuiaPendiente(g){', 'function plaGuiasPivot(guias){']
-  .map((f) => fuente(PANEL, f)).join('\n') + '\nreturn { plaLeerGuias, plaGuiaPendiente, plaGuiasPivot };')();
+  'function plaLeerGuias(hojas){', 'function plaGuiaPendiente(g){', 'function plaGuiasPivot(guias){',
+  'function plaGuiasRevision(p, mes, revisados){']
+  .map((f) => fuente(PANEL, f)).join('\n') + '\nreturn { plaLeerGuias, plaGuiaPendiente, plaGuiasPivot, plaGuiasRevision };')();
 
 // Como lo entrega SheetJS con cellDates: la fecha es la medianoche de Buenos Aires (03:00 UTC).
 const dia = (s) => new Date(s + 'T03:00:00.000Z');
@@ -178,6 +179,7 @@ function rutas(db) {
     'return {',
     '  ver: ' + handler("router.get('/guias'") + ',',
     '  subir: ' + handler("router.post('/guias'") + ',',
+    '  revisar: ' + handler("router.post('/guias/revisado'") + ',',
     '  ajusteNuevo: ' + handler("router.post('/ajustes'") + ',',
     '  ajusteCorregir: ' + handler("router.put('/ajustes/:id'") + ',',
     '  ajustes: ajustesDelPeriodo,',
@@ -286,4 +288,89 @@ test('guardar manda el período del encabezado y el ajuste elegido', () => {
 
 test('el manual lo cuenta con su versión', () => {
   assert.match(PANEL, /<h3>Mercadería sin precio fijado<\/h3>'[^]*?V1157[^]*?pisa el período de su encabezado/);
+});
+
+// ── «REVISADO» (V1163) ──────────────────────────────────────────────────────────
+// Pablo, 9/12/2026: «permitime poner un tilde o un Revisado si ya lo revisé con el proveedor y está
+// ok que figure sin precio. Debo poder poner uno por proveedor por mes».
+const CON_SIN_PRECIO = () => ({ desde: '2026-07-01', hasta: '2026-08-31', ajuste: 'nuevo',
+  guias: [G({ proveedor: 'ANTONIO SILLERO', fecha: '2026-07-04', importe: 90000 }),
+    G({ proveedor: 'CECHETTO SRL', fecha: '2026-07-17', precio: 0, importe: 0, cantidad: 40, resto: 40 }),
+    G({ proveedor: 'CECHETTO SRL', fecha: '2026-08-02', precio: 0, importe: 0, cantidad: 5, resto: 5 }),
+    // Sin precio pero sin resto: ya tiene comprobante, no es un aviso.
+    G({ proveedor: 'PEÑA DANIEL', fecha: '2026-07-20', precio: 0, importe: 0, cantidad: 5, resto: 0 })] });
+
+test('Revisado va por proveedor y mes, lo cuenta el servidor y se puede sacar', () => {
+  const db = base(), R = rutas(db);
+  assert.equal(llamar(R.subir, { body: CON_SIN_PRECIO() }).code, 200);
+  const no = llamar(R.revisar, { body: { proveedor: 'ANTONIO SILLERO', mes: '2026-07', revisado: true } });
+  assert.equal(no.code, 400, 'un mes con todo con precio no tiene nada que revisar');
+  assert.equal(llamar(R.revisar, { body: { proveedor: 'PEÑA DANIEL', mes: '2026-07', revisado: true } }).code, 400,
+    'sin precio pero sin resto no es un aviso');
+  assert.equal(llamar(R.revisar, { body: { proveedor: 'CECHETTO SRL', mes: '2026-13', revisado: true } }).code, 400);
+  assert.equal(llamar(R.revisar, { body: { proveedor: ' ', mes: '2026-07', revisado: true } }).code, 400);
+  const ok = llamar(R.revisar, { body: { proveedor: 'CECHETTO SRL', mes: '2026-07', revisado: true, renglones: 99 } });
+  assert.equal(ok.code, 200, JSON.stringify(ok.body));
+  assert.equal(ok.body.data.renglones, 1, 'los renglones los cuenta el servidor, no la pantalla');
+  // Dos veces no duplica.
+  assert.equal(llamar(R.revisar, { body: { proveedor: 'CECHETTO SRL', mes: '2026-07', revisado: true } }).code, 200);
+  let rv = llamar(R.ver, {}).body.data.revisados;
+  assert.deepEqual(rv.map((x) => [x.proveedor, x.mes, x.renglones, x.usuario_nombre]), [['CECHETTO SRL', '2026-07', 1, 'Pablo']]);
+  // Agosto es otra marca.
+  llamar(R.revisar, { body: { proveedor: 'CECHETTO SRL', mes: '2026-08', revisado: true } });
+  assert.equal(llamar(R.ver, {}).body.data.revisados.length, 2);
+  assert.equal(llamar(R.revisar, { body: { proveedor: 'CECHETTO SRL', mes: '2026-08', revisado: false } }).code, 200);
+  rv = llamar(R.ver, {}).body.data.revisados;
+  assert.deepEqual(rv.map((x) => x.mes), ['2026-07']);
+  // No toca ningún importe del ajuste.
+  assert.deepEqual(guiasDelCuadro(R, db).meses, { '2026-07': -90000 });
+});
+
+test('la marca sobrevive al Excel nuevo, pero si trae MÁS sin precio vuelve a «Revisar»', () => {
+  const db = base(), R = rutas(db);
+  llamar(R.subir, { body: CON_SIN_PRECIO() });
+  llamar(R.revisar, { body: { proveedor: 'CECHETTO SRL', mes: '2026-07', revisado: true } });
+  const estado = () => {
+    const d = llamar(R.ver, {}).body.data;
+    const P = LECTOR.plaGuiasPivot(d.guias), p = P.provs.find((x) => x.proveedor === 'CECHETTO SRL');
+    return LECTOR.plaGuiasRevision(p, '2026-07', d.revisados);
+  };
+  assert.equal(estado().ok, true);
+  // El mismo listado otra vez: borra y reescribe las guías, la marca sigue.
+  llamar(R.subir, { body: CON_SIN_PRECIO() });
+  assert.equal(estado().ok, true);
+  // Uno nuevo de julio con otro renglón sin precio: ése nadie lo miró.
+  const L = CON_SIN_PRECIO();
+  L.guias.push(G({ proveedor: 'CECHETTO SRL', fecha: '2026-07-28', precio: 0, importe: 0 }));
+  llamar(R.subir, { body: L });
+  const e = estado();
+  assert.equal(e.n, 2);
+  assert.equal(e.ok, false);
+  assert.equal(e.rev.renglones, 1);
+  // Revisarlo de nuevo cuenta los que hay ahora, y vuelve a valer.
+  llamar(R.revisar, { body: { proveedor: 'CECHETTO SRL', mes: '2026-07', revisado: true } });
+  assert.equal(estado().ok, true);
+  assert.equal(estado().rev.renglones, 2);
+  // Un mes sin renglones sin precio no lleva marca.
+  const P = LECTOR.plaGuiasPivot(llamar(R.ver, {}).body.data.guias);
+  assert.equal(LECTOR.plaGuiasRevision(P.provs.find((x) => x.proveedor === 'ANTONIO SILLERO'), '2026-07', []), null);
+  assert.deepEqual(P.provs.find((x) => x.proveedor === 'CECHETTO SRL').sinPrecioMes, { '2026-07': 2, '2026-08': 1 });
+});
+
+test('la celda dice Revisar o Revisado, el clic no abre el proveedor, y quien sólo ve no la toca', () => {
+  const M = new Function(['function plaGuiasRevision(p, mes, revisados){', 'function plaGuiasMarca(i, p, mes, revisados, puede){']
+    .map((f) => fuente(PANEL, f)).join('\n')
+    + '\nfunction escH(s){ return String(s); } function plaFechaTxt(s){ return s; } function plaMesCorto(m){ return m; }'
+    + '\nreturn plaGuiasMarca;')();
+  const p = { proveedor: 'CECHETTO SRL', sinPrecioMes: { '2026-07': 2 } };
+  assert.equal(M(0, p, '2026-08', [], true), '');
+  const pend = M(3, p, '2026-07', [], true);
+  assert.match(pend, /<button[^>]*onclick="event\.stopPropagation\(\);plaGuiaRevisar\(3,'2026-07',true,this\)">☐ Revisar ⚠️2/);
+  const ok = M(3, p, '2026-07', [{ proveedor: 'CECHETTO SRL', mes: '2026-07', renglones: 2, usuario_nombre: 'Pablo' }], true);
+  assert.match(ok, /plaGuiaRevisar\(3,'2026-07',false,this\)">✓ Revisado/);
+  assert.match(ok, /por Pablo/);
+  const lee = M(3, p, '2026-07', [], false);
+  assert.doesNotMatch(lee, /<button|onclick/);
+  assert.match(fuente(PANEL, 'function plaGuiaRevisar(i, mes, si, btn){'), /api\('\/api\/pl-abasto\/guias\/revisado', 'POST', \{ proveedor: p\.proveedor, mes: mes, revisado: si \}/);
+  assert.match(PANEL, /V1163<\/span> <b>☐ Revisar → ✓ Revisado<\/b>/);
 });
