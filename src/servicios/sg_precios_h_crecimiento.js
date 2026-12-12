@@ -11,7 +11,7 @@ export default {
   titulo: "Crecimiento × volumen",
   corto: "Crecimiento",
   grupo: "cartera",
-  orden: 16,
+  orden: 20,
   pendiente: true,
   origen: "Matriz crecimiento-participación (al estilo de la matriz BCG) aplicada a clientes, con el crecimiento medido contra el total para sacar la estacionalidad.",
   pregunta: "¿Qué clientes están ganando peso y cuáles lo están perdiendo, comparado con el total?",

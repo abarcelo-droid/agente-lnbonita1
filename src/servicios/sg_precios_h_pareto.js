@@ -11,7 +11,7 @@ export default {
   titulo: "Pareto y clasificación ABC",
   corto: "Pareto ABC",
   grupo: "cartera",
-  orden: 12,
+  orden: 16,
   pendiente: true,
   origen: "Principio de Pareto (80/20) y clasificación ABC de clientes, con el índice de concentración de Herfindahl-Hirschman.",
   pregunta: "¿Cuántos clientes hacen el 80% del volumen y de la plata, y cuánto depende el negocio de pocos?",

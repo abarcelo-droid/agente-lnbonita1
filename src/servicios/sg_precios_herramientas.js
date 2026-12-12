@@ -33,13 +33,19 @@ import calor from './sg_precios_h_calor.js';
 import cara from './sg_precios_h_cara.js';
 import ballena from './sg_precios_h_ballena.js';
 import consignacion from './sg_precios_h_consignacion.js';
+import corredor from './sg_precios_h_corredor.js';
+import fuga from './sg_precios_h_fuga.js';
+import operacion from './sg_precios_h_operacion.js';
+import cpd from './sg_precios_h_cpd.js';
 
 export const HERRAMIENTAS = [matriz, indice, explica, banda, lote, evolucion, bolsillo, mcba,
-  pareto, rfm, costo, crecimiento, blancos, ficha, embudo, calor, cara, ballena, consignacion].sort((a, b) => a.orden - b.orden);
+  pareto, rfm, costo, crecimiento, blancos, ficha, embudo, calor, cara, ballena, consignacion, corredor, fuga, operacion,
+  cpd].sort((a, b) => a.orden - b.orden);
 const POR_ID = new Map(HERRAMIENTAS.map((h) => [h.id, h]));
 
 export const GRUPOS = [
   { id: 'precio', t: 'Precio: ¿paga bien por lo mismo?' },
+  { id: 'mesa', t: 'Corredor: ¿cuánta plata queda en la mesa?' },
   { id: 'mercado', t: 'Contra el mercado' },
   { id: 'cartera', t: 'Cartera: ¿qué clientes convienen?' },
 ];

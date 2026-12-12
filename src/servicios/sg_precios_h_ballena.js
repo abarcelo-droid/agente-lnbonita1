@@ -11,7 +11,7 @@ export default {
   titulo: "Curva ballena de la plata de más y de menos",
   corto: "Curva ballena",
   grupo: "cartera",
-  orden: 13,
+  orden: 17,
   pendiente: true,
   origen: "La «curva ballena» de Robert S. Kaplan (Harvard Business School) para la rentabilidad por cliente, aplicada a la plata de más y de menos contra el precio de los demás.",
   pregunta: "¿Cuánto nos dejan de más los que pagan bien y cuánto se va con los que pagan menos?",

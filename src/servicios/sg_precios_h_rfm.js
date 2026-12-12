@@ -11,7 +11,7 @@ export default {
   titulo: "RFM: recencia, frecuencia y monto",
   corto: "RFM",
   grupo: "cartera",
-  orden: 14,
+  orden: 18,
   pendiente: true,
   origen: "Segmentación RFM (recencia, frecuencia y monto), el clásico del marketing directo (Hughes, 1994), usado en las auditorías de cartera.",
   pregunta: "¿Quién compra seguido y mucho, quién se está enfriando y quién dejó de comprar?",

@@ -11,7 +11,7 @@ export default {
   titulo: "Costo de servir × precio",
   corto: "Costo de servir",
   grupo: "cartera",
-  orden: 15,
+  orden: 19,
   pendiente: true,
   origen: "Matriz de Shapiro, Rangan, Moriarty y Ross, «Manage Customers for Profits (Not Just Sales)», Harvard Business Review, 1987.",
   pregunta: "¿Quién paga bien y además es barato de atender, y quién paga poco y encima cuesta?",

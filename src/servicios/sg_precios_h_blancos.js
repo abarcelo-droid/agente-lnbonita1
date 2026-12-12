@@ -11,7 +11,7 @@ export default {
   titulo: "Espacios en blanco",
   corto: "Espacios en blanco",
   grupo: "cartera",
-  orden: 17,
+  orden: 21,
   pendiente: true,
   origen: "Análisis de espacios en blanco (whitespace analysis) para venta cruzada, de las consultoras de gestión comercial.",
   pregunta: "¿Qué productos no le estamos vendiendo a cada cliente que sí les vendemos a clientes parecidos?",

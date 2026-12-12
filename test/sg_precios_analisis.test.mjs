@@ -381,7 +381,7 @@ test('el catálogo: cada herramienta declara lo que el panel necesita para armar
   for (const h of c.herramientas) {
     assert.ok(!ids.has(h.id), 'repetida: ' + h.id); ids.add(h.id);
     assert.ok(h.titulo && h.pregunta && h.origen, h.id + ' sin título, pregunta u origen');
-    assert.ok(['precio', 'mercado', 'cartera', 'oculta'].includes(h.grupo), h.id + ': grupo raro');
+    assert.ok(c.grupos.some((g) => g.id === h.grupo) || h.grupo === 'oculta', h.id + ': grupo raro');
     for (const k of h.controles) {
       assert.ok(['seg', 'select', 'numero', 'texto'].includes(k.tipo), h.id + '.' + k.id + ': tipo raro');
       if (k.tipo === 'seg' || k.tipo === 'select') assert.ok(k.opciones.some((o) => o.v === k.def), h.id + '.' + k.id + ': el valor por defecto no es una opción');

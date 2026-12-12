@@ -11,7 +11,7 @@ export default {
   titulo: "Contra el Mercado Central",
   corto: "Mercado Central",
   grupo: "mercado",
-  orden: 11,
+  orden: 15,
   pendiente: true,
   origen: "Comparación contra un precio de mercado externo (market benchmark): los precios mayoristas diarios que publica el Mercado Central de Buenos Aires, por kilo.",
   pregunta: "¿Cada cliente paga más o menos que el precio del Mercado Central de Buenos Aires para la misma fruta la misma semana?",

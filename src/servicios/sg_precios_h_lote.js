@@ -254,7 +254,7 @@ const lote = {
   titulo: 'Mismo lote, distinto cliente',
   corto: 'Mismo lote',
   grupo: 'precio',
-  orden: 7,
+  orden: 8,
   origen: 'Comparación de lote partido: la regla de comparabilidad del PACA del USDA (mismo producto, origen, calidad y fecha) y el «modelo emparejado» de los índices de precios del BLS, aplicados a la partida. El PACA pide rendir cada consignación por lote, y Fedefruta compara a las exportadoras sobre la misma fruta y la misma semana. Es la prueba más limpia de una auditoría de precios: misma mercadería, misma calidad, mismo momento.',
   pregunta: 'La misma partida, vendida a clientes distintos: ¿cuánto pagó cada uno?',
   comoSeLee: [

@@ -11,7 +11,7 @@ export default {
   titulo: 'Consignación sin liquidar, por antigüedad',
   corto: 'Consignación pendiente',
   grupo: 'cartera',
-  orden: 18,
+  orden: 22,
   pendiente: true,
   origen: 'El «aging» de cuentas a cobrar que usa cualquier área de créditos y cobranzas (los tramos de 0 a 30, 31 a 60 y más de 60 días), aplicado a la mercadería que salió en consignación y todavía no tiene precio.',
   pregunta: '¿Cuánta mercadería en consignación sigue sin liquidar, de quién, y hace cuánto?',

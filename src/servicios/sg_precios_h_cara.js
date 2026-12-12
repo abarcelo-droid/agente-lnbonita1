@@ -190,7 +190,7 @@ const cara = {
   titulo: 'Cara a cara entre clientes',
   corto: 'Cara a cara',
   grupo: 'precio',
-  orden: 6,
+  orden: 7,
   origen: 'Comparación de a pares con canasta común, la de los índices de precios entre países (ICP del Banco Mundial, Manual del IPC): sólo cuenta lo que los dos compraron, con el mismo peso para los dos. Emparejar por partida es la regla del USDA para valuar fruta (PACA): la misma fruta, en el mismo momento.',
   pregunta: 'Elegidos de a dos: cuando los dos llevaron lo mismo en el mismo momento, ¿quién pagó más y por cuánto?',
   comoSeLee: [

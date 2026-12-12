@@ -346,7 +346,7 @@ const explica = {
   titulo: 'Por qué paga distinto: mezcla, momento y precio',
   corto: 'Mezcla, momento y precio',
   grupo: 'precio',
-  orden: 5,
+  orden: 6,
   origen: 'La descomposición precio-volumen-mezcla (PVM) de las áreas de finanzas y las consultoras (FTI Consulting 2024, Vendavo), aplicada entre clientes en vez de entre períodos, con el momento de la temporada aparte; dibujada como el puente de precio de McKinsey en columnas con la misma escala (el «Waterfall Comparison» de Pricefx). Separa lo que es mezcla, lo que es momento y lo que es precio de verdad (la paradoja de Simpson).',
   pregunta: 'Cuando un cliente «paga más por bulto», ¿es porque lleva otros productos, porque compra en otro momento de la temporada, o porque de verdad paga más?',
   comoSeLee: [

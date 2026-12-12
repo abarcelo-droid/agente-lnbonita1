@@ -915,7 +915,13 @@ export function tipCliente(o, extra = []) {
   if (o.indice != null) {
     l.push('Precio comparable: ' + fmtIndice(o.indice) + ' (' + fmtPct(o.indice - 100, 1, true) + ' contra los demás)');
     if (o.ic) l.push('Margen de error: entre ' + fmtIndice(o.ic.lo) + ' y ' + fmtIndice(o.ic.hi));
-    if (o.brecha != null) l.push((o.brecha >= 0 ? 'Pagó de más: ' : 'Pagó de menos: ') + fmtPlata(Math.abs(o.brecha)));
+    // «Pagó de más» es literal sólo cuando la plata es lo que pagó contra lo que habrían pagado los
+    // demás por lo mismo (el índice de siempre). Si la herramienta la estima con otra fórmula, lo
+    // dice: o.brechaEstimada.
+    if (o.brecha != null) {
+      l.push((o.brechaEstimada ? (o.brecha >= 0 ? 'De más (estimado): ' : 'De menos (estimado): ')
+        : (o.brecha >= 0 ? 'Pagó de más: ' : 'Pagó de menos: ')) + fmtPlata(Math.abs(o.brecha)));
+    }
     const nC = Array.isArray(o.celdas) ? o.celdas.length : (o.nCeldas || (o.celdas && o.celdas.length) || 0);
     l.push('Comparado: ' + fmtNum(o.qComp) + ' bultos en ' + fmtNum(nC) + ' ' + unidadCelda(o.momento, nC)
       + (o.cobertura != null ? ' (' + fmtPct(o.cobertura * 100) + ' de lo que tiene precio)' : ''));
