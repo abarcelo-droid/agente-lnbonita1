@@ -6,6 +6,7 @@ import db from '../servicios/db_pa.js';
 // logica y todas ADIVINABAN cuando no les llegaba el dato: siete caian a
 // Puente Cordon y dos a San Geronimo. El por que esta en el servicio.
 import { exigirEmpresa, empresaFija, PUENTE_CORDON } from '../servicios/sociedad_modulo.js';
+import { hoyLocal } from '../servicios/hora_local.js';
 
 const router = express.Router();
 
@@ -143,7 +144,7 @@ router.post('/', (req, res) => {
   try {
     const crear = db.transaction(() => {
       const numero = generarNumero(sociedadId);
-      const fechaOp = fecha || new Date().toISOString().split('T')[0];
+      const fechaOp = fecha || hoyLocal();
 
       // Insertar OP
       const r = db.prepare(`

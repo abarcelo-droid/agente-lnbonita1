@@ -33,6 +33,7 @@ import { generarFacturaPDF } from '../servicios/facturaPDF.js';
 import { enviarMail } from '../servicios/mail.js';
 import * as XLSX from 'xlsx';
 import { exigirEmpresa, SAN_GERONIMO } from '../servicios/sociedad_modulo.js';
+import { hoyLocal } from '../servicios/hora_local.js';
 
 const router = express.Router();
 
@@ -418,7 +419,7 @@ router.post('/liquidaciones', requireAuth, (req, res) => {
   try {
     const tx = db.transaction(() => {
       const numero = nro_liquidacion?.trim() || generarNumLiq();
-      const fechaLiq = fecha || new Date().toISOString().split('T')[0];
+      const fechaLiq = fecha || hoyLocal();
 
       const precio_bruto = items.reduce((s, it) => s + (parseFloat(it.subtotal)||0), 0);
       const descuentos = (parseFloat(desc_comision)||0) + (parseFloat(desc_flete)||0)
@@ -814,7 +815,7 @@ router.post('/facturas', requireAuth, (req, res) => {
   try {
     const tx = db.transaction(() => {
       const numero = nro_factura?.trim() || generarNumFac(tipo||'A');
-      const fechaFac = fecha || new Date().toISOString().split('T')[0];
+      const fechaFac = fecha || hoyLocal();
       const neto  = items.reduce((s, it) => s + (parseFloat(it.subtotal)||0), 0);
       const iva   = parseFloat(req.body.iva)||0;
       const total = neto + iva;
@@ -1996,7 +1997,7 @@ router.post('/cobranzas', requireAuth, (req, res) => {
   try {
     let cobId = null, asientoId = null;
     db.transaction(() => {
-      const f = fecha || new Date().toISOString().split('T')[0];
+      const f = fecha || hoyLocal();
       // La cabecera guarda el medio PRINCIPAL —el de mayor monto— para que el
       // listado diga algo útil de un vistazo. El detalle real son los medios.
       const principal = medios.slice().sort((a, b) => b.monto - a.monto)[0];

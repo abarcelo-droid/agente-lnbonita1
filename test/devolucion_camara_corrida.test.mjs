@@ -18,6 +18,7 @@ import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { hoyLocal } from '../src/servicios/hora_local.js';
 
 const RAIZ = process.env.LNB_RAIZ
   || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -153,7 +154,7 @@ const correrCon = (h, req) => {
 function alta(db, opts = {}) {
   const log = { firme: [], piso: [], costo: [], estado: [], margen: [], disp: 0 };
   const mundo = {
-    getDb: () => db, r2, val: REALES.val, uid: () => 9, KG_DISPONIBLE,
+    getDb: () => db, r2, val: REALES.val, uid: () => 9, KG_DISPONIBLE, hoyLocal,
     kpbEfectivo: REALES.kpbEfectivo,
     bultosDisponibles: (d, id) => {
       log.disp++;

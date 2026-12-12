@@ -23,6 +23,7 @@
 // fallar los DELETE de Personal. Regla de CLAUDE.md: JOINs de lectura sí, FKs cruzadas no.
 import db, { rehacerTabla } from "./db.js";
 import { ponerEnCero } from "./galpon.js";
+import { hoyLocal } from './hora_local.js';
 
 db.exec(`
   -- ═══════════════════════════════════════════════════════════════════════════
@@ -712,7 +713,7 @@ try {
     const v = db.prepare(
       "UPDATE gal_volcados SET producto = 'Damasco' WHERE producto IS NULL OR producto = ''").run();
     db.prepare("INSERT INTO gal_config (clave, valor) VALUES ('migr_producto_damasco', ?)")
-      .run(new Date().toISOString().slice(0, 10) + ': ' + r.changes + ' procesos, '
+      .run(hoyLocal() + ': ' + r.changes + ' procesos, '
            + v.changes + ' volcados');
     if (r.changes || v.changes) {
       console.log('[GALPON] producto=Damasco en ' + r.changes + ' procesos y '

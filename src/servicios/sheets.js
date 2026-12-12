@@ -188,6 +188,7 @@ async function getGoogleToken() {
 // archivo). Se re-exporta para no romper a quien la importa desde acá.
 export { num } from './sheets_num.js';
 import { num } from './sheets_num.js';
+import { ahoraLocal } from './hora_local.js';
 
 // EL NÚMERO CRUDO, NO EL QUE SE VE. Por defecto la API devuelve el valor FORMATEADO: una
 // celda de dólares sale "U$ 510.704" y una de pesos "1.234.567,89". De ese texto hay que
@@ -799,7 +800,7 @@ const CONSUMIDORES_KILOS = [
 export async function verificarPlanilla(n = 10) {
   if (!SHEET_ID) throw new Error('GOOGLE_SHEET_ID no está configurado.');
   const token = await getGoogleToken();
-  const salida = { generado: new Date().toISOString().slice(0, 19).replace('T', ' ') };
+  const salida = { generado: ahoraLocal() };
 
   // ── A + B) La muestra ────────────────────────────────────────────────────────────
   // Mitad al azar y mitad de los kilos más altos: el error de 1000× se nota en las grandes,

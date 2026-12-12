@@ -7,6 +7,7 @@ const DB_PATH = path.join(__dirname, "../../data/clientes.db");
 
 // Asegurar que existe el directorio de datos
 import fs from "fs";
+import { fechaLocal, hoyLocal } from './hora_local.js';
 fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
 
 const db = new Database(DB_PATH);
@@ -334,7 +335,7 @@ export function listarCRM(comercial) {
   const hoy = new Date();
   const diasSemana = ['domingo','lunes','martes','miercoles','jueves','viernes','sabado'];
   const diaHoy = diasSemana[hoy.getDay()];
-  const hoyStr = hoy.toISOString().slice(0,10);
+  const hoyStr = fechaLocal(hoy);
 
   // Auto-sync: clientes WhatsApp con modo='crm'
   try {
@@ -424,7 +425,7 @@ export function upsertCRM(datos) {
 }
 
 export function actualizarSituacionCRM(id, situacion, nota) {
-  const hoy = new Date().toISOString().slice(0,10);
+  const hoy = hoyLocal();
   if (nota) {
     db.prepare("UPDATE crm_clientes SET situacion=?, ultima_gestion=?, notas=COALESCE(notas||char(10)||?,?) WHERE id=?")
       .run(situacion, hoy, nota, nota, id);
@@ -473,7 +474,7 @@ export function guardarSnapshotCRM() {
   let guardados = 0;
   clientes.forEach(function(c) {
     // Solo guardar si tuvo actividad hoy (ultima_gestion = hoy) o si está en enviado/venta/fallido
-    if (c.situacion !== 'pendiente' || c.ultima_gestion === new Date().toISOString().slice(0,10)) {
+    if (c.situacion !== 'pendiente' || c.ultima_gestion === hoyLocal()) {
       const yaExiste = db.prepare("SELECT id FROM crm_historial WHERE crm_id=? AND fecha=date('now','localtime')").get(c.id);
       if (!yaExiste) {
         db.prepare("INSERT INTO crm_historial (crm_id, telefono, comercial, situacion, nota, fecha) VALUES (?,?,?,?,?,date('now','localtime'))")

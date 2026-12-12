@@ -24,6 +24,7 @@ import {
 import { listarPedidos, actualizarEstadoPedido } from "../servicios/db.js";
 import { generarOrdenPDF }   from "../servicios/ordenPDF.js";
 import { generarOrdenExcel } from "../servicios/ordenExcel.js";
+import { hoyLocal } from '../servicios/hora_local.js';
 
 const router = Router();
 
@@ -40,7 +41,7 @@ router.patch("/comerciales/:id", (req, res) => {
 
 // ── Guardias ───────────────────────────────────────────────────────────────
 router.get("/guardias", (req, res) => {
-  const desde = req.query.desde || new Date().toISOString().slice(0,10);
+  const desde = req.query.desde || hoyLocal();
   const hasta = req.query.hasta || desde;
   res.json(obtenerGuardias(desde, hasta));
 });
@@ -51,7 +52,7 @@ router.post("/guardias", (req, res) => {
   res.json({ ok: true });
 });
 router.post("/guardias/generar", (req, res) => {
-  const semana = req.body.semana || new Date().toISOString().slice(0,10);
+  const semana = req.body.semana || hoyLocal();
   const result = generarGuardiasDesdeBase(semana);
   res.json({ ok: true, insertados: result.length, detalle: result });
 });

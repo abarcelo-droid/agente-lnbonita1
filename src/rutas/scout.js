@@ -5,6 +5,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { getDb } from '../servicios/db.js';
 import '../servicios/db_pa.js';
+import { hoyLocal } from '../servicios/hora_local.js';
 
 const router = express.Router();
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -230,7 +231,7 @@ router.post('/ejecutar-orden', requireAuth, (req, res) => {
     return res.status(400).json({ ok: false, error: 'Faltan datos obligatorios' });
 
   // Usar la fecha enviada o la de hoy
-  const fechaEjecucion = fecha_real || new Date().toISOString().slice(0,10);
+  const fechaEjecucion = fecha_real || hoyLocal();
   try {
     if (foto_b64) {
       const dir = path.join(__dirname, '../../data/scout');

@@ -1295,7 +1295,7 @@ db.exec(`
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     compra_id     INTEGER NOT NULL REFERENCES pa_compras(id) ON DELETE CASCADE,
     recarga_id    INTEGER NOT NULL REFERENCES pa_combustible_movimientos(id) ON DELETE CASCADE,
-    vinculado_en  TEXT DEFAULT CURRENT_TIMESTAMP,
+    vinculado_en  TEXT DEFAULT (datetime('now','localtime')),   -- V1164: era UTC; el INSERT ya la manda
     vinculado_por INTEGER REFERENCES usuarios(id),
     UNIQUE(compra_id, recarga_id)
   );

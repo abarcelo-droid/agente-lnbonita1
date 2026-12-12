@@ -13,6 +13,7 @@
 import express from 'express';
 import db from '../servicios/db_ia_uso.js';
 import { FUNCIONES, PRECIOS } from '../servicios/ia.js';
+import { fechaLocal } from '../servicios/hora_local.js';
 
 const router = express.Router();
 
@@ -32,7 +33,7 @@ router.use((req, res, next) => {
 function rango(req) {
   const hoy = new Date();
   const hace = new Date(hoy.getTime() - 29 * 24 * 60 * 60 * 1000);
-  const iso = (d) => d.toISOString().slice(0, 10);
+  const iso = (d) => fechaLocal(d);   // en hora de Argentina: toISOString() es UTC
   const desde = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.desde || '')) ? req.query.desde : iso(hace);
   const hasta = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.hasta || '')) ? req.query.hasta : iso(hoy);
   // El 'hasta' incluye el día entero: sin esto, pedir "hasta hoy" deja afuera todo lo de hoy.

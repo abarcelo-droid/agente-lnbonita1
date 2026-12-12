@@ -1,3 +1,4 @@
+import { hoyLocal } from './hora_local.js';
 // src/servicios/contactos.js
 // ── EL BUSCADOR DE CONTACTOS, Y LO QUE LA BASE YA SABE ───────────────────────────────
 // Dos cosas viven acá: cómo se busca, y cómo se arma la ficha.
@@ -450,7 +451,7 @@ export function charlasDeEmpresa(db, id) {
 // Lo que hay que hacer, de todos los contactos. `hasta` en ISO; sin él, todo lo vencido y
 // lo de hoy.
 export function pendientes(db, hasta) {
-  const tope = hasta || new Date().toISOString().slice(0, 10);
+  const tope = hasta || hoyLocal();
   return db.prepare(''
     + ' SELECT ch.id, ch.contacto_id, ch.fecha, ch.proximo_paso, ch.proximo_el, ch.usuario,'
     + '        c.nombre, c.cargo, c.empresa_id,'

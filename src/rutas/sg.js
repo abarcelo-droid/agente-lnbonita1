@@ -63,6 +63,7 @@ import { filtrarCosto, puedeVerCosto } from '../servicios/sg_costo_visible.js';
 // terminada porque es la misma pregunta: si esta partida esta lista.
 import { gastosSinValorizar } from '../servicios/sg_partida_terminada.js';
 import { gastosSinFactura, comprobantesDeLaPartida, resumenSalidaAdelantada, esFleteEntradaAdelantado, fleteEntradaAdelantado } from '../servicios/sg_gastos_facturados.js';
+import { hoyLocal } from '../servicios/hora_local.js';
 
 const router = express.Router();
 
@@ -1139,7 +1140,7 @@ router.get('/limpieza-backup/clientes.db', requireAdmin, (req, res) => {
   const db = limpiezaViva(req, res); if (!db) return;
   try {
     try { db.pragma('wal_checkpoint(TRUNCATE)'); } catch (_) { /* sin WAL, no hace falta */ }
-    const hoy = new Date().toISOString().slice(0, 10);
+    const hoy = hoyLocal();
     res.download(dbPath, 'clientes-' + hoy + '.db');
   } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
 });
@@ -1691,7 +1692,7 @@ router.post('/facturas/directa', requireAuth, async (req, res) => {
   const rem = crearRemitoInterno(req, {
     sin_remito: emiteRemito ? 0 : 1,
     cliente_id: clienteId,
-    fecha_despacho: b.fecha || new Date().toISOString().slice(0, 10),
+    fecha_despacho: b.fecha || hoyLocal(),
     transporte: b.transporte || null, chofer: b.chofer || null, dominio: b.dominio || null,
     fletero_id: b.fletero_id || null,
     // Los bultos de la cooperativa no viajan: el remito los cuenta de sus renglones.
@@ -11197,7 +11198,7 @@ router.post('/despachos/:id/devolver', requireAuth, express.json(), (req, res) =
         (numero, despacho_id, cliente_id, fecha, motivo, estado, creado_por)
         VALUES (?,?,?,?,?, 'registrada', ?)`).run(
         numero, d.id, d.cliente_id || null,
-        val(req.body.fecha) || new Date().toISOString().slice(0, 10),
+        val(req.body.fecha) || hoyLocal(),
         val(req.body.motivo), uid(req));
       const devId = info.lastInsertRowid;
       const ins = db.prepare(`INSERT INTO sg_devolucion_items
@@ -11320,7 +11321,7 @@ router.post('/lotes/:id/devolver-proveedor', requireAuth, express.json(), (req, 
     // Misma regla que la merma: si tiene dueño, lo toca sólo él. Opcional sólo para
     // la mercadería de antes de los pisos, que no está ubicada en ningún lado.
     // UNA FECHA ES UNA FECHA. Sin esto se guardaba lo que viniera, y la lista lo dibuja.
-    const fecha = (b.fecha == null || b.fecha === '') ? new Date().toISOString().slice(0, 10) : String(b.fecha);
+    const fecha = (b.fecha == null || b.fecha === '') ? hoyLocal() : String(b.fecha);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) {
       return res.status(400).json({ ok: false, error: 'La fecha no es válida.' });
     }

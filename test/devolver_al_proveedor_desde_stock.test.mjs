@@ -22,6 +22,7 @@ import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { hoyLocal } from '../src/servicios/hora_local.js';
 
 const RAIZ = process.env.LNB_RAIZ
   || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -341,7 +342,7 @@ function handler(ruta) {
 function montarAlta(db, opts = {}) {
   const hechos = { descontado: [], recalcCosto: 0, recalcEstado: 0 };
   const mundo = {
-    getDb: () => db, r2, val: (v) => (v == null || v === '' ? null : v), uid: () => 9,
+    getDb: () => db, r2, val: (v) => (v == null || v === '' ? null : v), uid: () => 9, hoyLocal,
     KG_DISPONIBLE: F.KG_DISPONIBLE,
     kpbEfectivo: new Function(fn('kpbEfectivo') + '\nreturn kpbEfectivo;')(),
     bultosDisponibles: cajones(),

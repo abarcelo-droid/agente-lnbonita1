@@ -14,6 +14,7 @@ import { llamarIA, hayIA } from "../servicios/ia.js";
 import db from "../servicios/db.js";
 import { enviarMail } from "../servicios/mail.js";
 import nodemailer from "nodemailer";
+import { ahoraLocal, fechaHoraLocal, hoyLocal, parsearFechaLocal } from '../servicios/hora_local.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const UPLOAD_DIR = path.join(__dirname, "../../data/ifco");
@@ -849,14 +850,14 @@ function _esc(s) {
 function _fechaEs(s) {
   if (!s) return '';
   try {
-    const d = new Date(s);
+    const d = parsearFechaLocal(s);   // una fecha sola se lee como medianoche de acá, no de Greenwich
     return d.toLocaleDateString('es-AR', { day: 'numeric', month: 'long', year: 'numeric' });
   } catch(_) { return s; }
 }
 function _fechaCortaEs(s) {
   if (!s) return '';
   try {
-    const d = new Date(s);
+    const d = parsearFechaLocal(s);   // una fecha sola se lee como medianoche de acá, no de Greenwich
     return d.toLocaleDateString('es-AR') + ' ' + d.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
   } catch(_) { return s; }
 }
@@ -2056,7 +2057,7 @@ router.post('/remitos/sellado-directo', upload.single('escaneo'), function(req, 
   // Si TODO lo despachado fue rechazado, va directo a estado 'presentado' (no hay nada que presentar a IFCO)
   const todoRechazadoSD = (rechazada > 0 && rechazada >= cantDesp);
   const estadoSD = todoRechazadoSD ? 'presentado' : 'sellado';
-  const fechaPresentadoSD = todoRechazadoSD ? new Date().toISOString().slice(0,10) : null;
+  const fechaPresentadoSD = todoRechazadoSD ? hoyLocal() : null;
 
   try {
     const r = db.prepare(`
@@ -2158,7 +2159,7 @@ router.patch('/remitos/:id/sellar', upload.single('escaneo'), function(req, res)
     // contablemente el remito queda cerrado.)
     const todoRechazado = (rechazada > 0 && rechazada >= r.cantidad_despachada);
     const estadoFinal      = todoRechazado ? 'presentado' : 'sellado';
-    const fechaPresentadoF = todoRechazado ? new Date().toISOString().slice(0,10) : null;
+    const fechaPresentadoF = todoRechazado ? hoyLocal() : null;
 
     db.prepare(`
       UPDATE ifco_remitos_super SET
@@ -2209,7 +2210,7 @@ router.post('/remitos/presentar/preview', express.json(), function(req, res) {
     if (remitos.length === 0) return res.status(400).json({ error: 'Ninguno de los IDs corresponde a un remito sellado' });
 
     // Asunto sugerido
-    const hoy = new Date().toISOString().slice(0,10);
+    const hoy = hoyLocal();
     const asunto = 'Presentación de remitos IFCO - SAN GERONIMO SA - ' + hoy;
 
     // Cuerpo sugerido (HTML para mail)
@@ -2551,7 +2552,7 @@ router.post('/envios', function(req, res) {
   }
 
   // Genera n° interno: SG-P-AAAA-NNNN (envío desde SG) o TR-AAAA-NNNN (traspaso entre galpones)
-  const year = new Date(d.fecha_envio).getFullYear();
+  const year = parsearFechaLocal(d.fecha_envio).getFullYear();   // con new Date() un 1/1 daba el año anterior
   const prefix = origen_proveedor_id ? 'TR-' : 'SG-P-';
   const ultimo = db.prepare(`
     SELECT n_remito_interno FROM ifco_envios_proveedor
@@ -4491,7 +4492,7 @@ router.post('/recepciones-proveedor', upload.single('escaneo'), function(req, re
       escaneo_path, d.notas || null, req.user.id || null,
       esR22 ? 1 : 0,
       estado,
-      estado === 'recibido' ? new Date().toISOString().slice(0,19).replace('T',' ') : null,
+      estado === 'recibido' ? ahoraLocal() : null,
       estado === 'recibido' ? (req.user.id || null) : null
     );
 
@@ -5436,7 +5437,7 @@ router.post('/consolidar/informe.xlsx', upload.single('archivo'), async function
     const parsed = await _leerExcelSubido(req.file);
     const cruce = _cruzarConIFCO(parsed);
     const buf = _buildConsolidacionXlsx(XLSX, cruce, nombre);
-    const hoy = new Date().toISOString().slice(0, 10);
+    const hoy = hoyLocal();
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', 'attachment; filename="consolidacion-ifco-' + hoy + '.xlsx"');
     res.send(buf);
@@ -5542,7 +5543,7 @@ router.post('/consolidacion', express.json(), function(req, res) {
   const saldo_ifco = parseInt(req.body && req.body.saldo_ifco);
   if (isNaN(saldo_ifco)) return res.status(400).json({ error: 'saldo_ifco requerido (entero)' });
   const notas = req.body && req.body.notas ? String(req.body.notas).trim() : null;
-  const fecha = (req.body && req.body.fecha) || new Date().toISOString().slice(0,10);
+  const fecha = (req.body && req.body.fecha) || hoyLocal();
 
   try {
     // Recalcular los componentes en el momento de guardar (snapshot)
@@ -6430,7 +6431,7 @@ router.post('/faltantes-sg', express.json(), function(req, res) {
     const d = req.body || {};
     const delta = parseInt(d.delta);
     if (isNaN(delta) || delta === 0) return res.status(400).json({ error: 'delta debe ser un número distinto de cero' });
-    const fecha = d.fecha || new Date().toISOString().slice(0,10);
+    const fecha = d.fecha || hoyLocal();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) return res.status(400).json({ error: 'fecha inválida (YYYY-MM-DD)' });
     const motivo = d.motivo ? String(d.motivo).trim().slice(0, 500) : null;
     const r = db.prepare(`
@@ -6464,7 +6465,7 @@ router.delete('/faltantes-sg/:id', function(req, res) {
 
 // GET /stocks-reales — lista resumen de cada depósito con su último conteo + diferencia + alerta
 router.get('/stocks-reales', function(req, res) {
-  const corte = _ultimoJueves10am().toISOString().replace('T',' ').slice(0,19);
+  const corte = fechaHoraLocal(_ultimoJueves10am());
   // SG
   const sgUlt = db.prepare(`
     SELECT s.*, u.nombre AS usuario_nombre FROM ifco_stocks_reales s
@@ -6532,7 +6533,7 @@ router.post('/stocks-reales', express.json(), function(req, res) {
     if (d.deposito_tipo === 'proveedor' && !d.proveedor_id) return res.status(400).json({ error: 'Falta proveedor_id' });
     const cant = parseInt(d.cantidad);
     if (isNaN(cant) || cant < 0) return res.status(400).json({ error: 'Cantidad inválida' });
-    const fecha = d.fecha || new Date().toISOString().slice(0,10);
+    const fecha = d.fecha || hoyLocal();
     const r = db.prepare(`
       INSERT INTO ifco_stocks_reales (deposito_tipo, proveedor_id, cantidad, fecha, notas, usuario_id)
       VALUES (?, ?, ?, ?, ?, ?)
@@ -6553,7 +6554,7 @@ router.get('/stocks-reales/alerta-mobile', function(req, res) {
   if (!u || u.deposito_tipo !== 'proveedor' || !u.deposito_proveedor_id) {
     return res.json({ falta_cargar: false });
   }
-  const corte = _ultimoJueves10am().toISOString().replace('T',' ').slice(0,19);
+  const corte = fechaHoraLocal(_ultimoJueves10am());
   const ult = db.prepare(`
     SELECT id, creado_en FROM ifco_stocks_reales
     WHERE deposito_tipo='proveedor' AND proveedor_id=?

@@ -26187,7 +26187,21 @@ var SG_MANUAL_COMUN =
   + '<p><b>El panel abre con la señal lenta.</b> El equipo guarda quién sos y tu menú, y '
   + 'los usa si el servidor tarda. Al <b>salir</b> se borran, y lo que se guardó antes '
   + 'del último ingreso no se usa: el que entra con otro usuario en esa PC necesita señal '
-  + 'la primera vez, para no ver el menú del anterior.</p>';
+  + 'la primera vez, para no ver el menú del anterior.</p>'
+
+  + '<h3 class="mc">🕒 Las horas son las de Argentina <span class="ver">V1164</span></h3>'
+  + '<p>Pablo, 11/12/2026: <i>«los horarios de las aprobaciones no coinciden con mi horario '
+  + 'de la computadora»</i>. Tenía razón: el servidor marcaba la hora de Greenwich, así que '
+  + 'todo lo que el panel anota solo —cuándo se creó, aprobó, anuló o modificó algo— figuraba '
+  + '<b>3 horas adelantado</b>. Una aprobación de las 11:49 decía 14:49.</p>'
+  + '<p>Desde esta versión <b>todas las horas son las de acá</b>, y las que ya estaban '
+  + 'guardadas se corrigieron una sola vez. Lo mismo vale para <b>«hoy»</b>: antes, de 21 a 24 '
+  + 'el panel ya creía que era el día siguiente, y lo que se cargaba sin fecha quedaba con la '
+  + 'de mañana.</p>'
+  + '<div class="ojo">Lo que se cargó entre las 21 y las 24 <b>antes de esta versión</b> sin '
+  + 'elegir fecha puede haber quedado con la del día siguiente: eso no se puede corregir solo, '
+  + 'porque una fecha sin hora no dice a qué hora se cargó. Si un informe por día muestra algo '
+  + 'corrido, es eso.</div>';
 
 // Lo que se muestra: el manual del módulo más lo que vale en todos.
 function sgManualHtml(m){

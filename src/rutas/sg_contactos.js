@@ -40,6 +40,7 @@ import {
   observadoProveedor, observadoCliente, ofreceYNoLeCompramos,
   TIPOS, CANALES, MESES,
 } from '../servicios/contactos.js';
+import { hoyLocal } from '../servicios/hora_local.js';
 
 const router = express.Router();
 
@@ -150,7 +151,7 @@ function requireAuth(req, res, next) {
 router.use(requireAuth);
 
 const txt = (v) => { const s = (v == null ? '' : String(v)).trim(); return s === '' ? null : s; };
-const hoy = () => new Date().toISOString().slice(0, 10);
+const hoy = () => hoyLocal();
 
 // ── EL BUSCADOR ───────────────────────────────────────────────────────────────────────
 // GET /api/sg/contactos?q=brocoli&tipo=proveedor&zona=&vendedor=&producto=&mes=5

@@ -50,7 +50,7 @@ db.exec(`
     reemplazados INTEGER NOT NULL DEFAULT 0,
     usuario_id INTEGER,
     usuario_nombre TEXT,
-    creado_en TEXT DEFAULT (datetime('now'))
+    creado_en TEXT DEFAULT (datetime('now','localtime'))   -- V1164: hora de Argentina, como el resto (el INSERT ya la manda)
   );
   CREATE TABLE IF NOT EXISTS sg_precios_remitos (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -184,8 +184,8 @@ router.post('/carga', requireAuth, (req, res) => {
         'DELETE FROM sg_precios_remitos WHERE fecha BETWEEN ? AND ?').run(v.desde, v.hasta).changes;
       const carga = db.prepare(`
         INSERT INTO sg_precios_cargas
-          (desde, hasta, archivo, renglones, clientes, remitos, sin_precio, reemplazados, usuario_id, usuario_nombre)
-        VALUES (?,?,?,?,?,?,?,?,?,?)`).run(v.desde, v.hasta, v.archivo || null, v.renglones.length,
+          (desde, hasta, archivo, renglones, clientes, remitos, sin_precio, reemplazados, usuario_id, usuario_nombre, creado_en)
+        VALUES (?,?,?,?,?,?,?,?,?,?, datetime('now','localtime'))`).run(v.desde, v.hasta, v.archivo || null, v.renglones.length,
         v.clientes, v.remitos, v.sin_precio, borrados, uid, nombre);
       const cid = Number(carga.lastInsertRowid);
       for (const r of v.renglones) {
