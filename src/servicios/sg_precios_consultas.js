@@ -12,6 +12,10 @@ import { correrHerramienta, herramienta, catalogo } from './sg_precios_herramien
 import { crearTablasParametros, kgPorItem, guardarKg, mapaKg, leerCondiciones, guardarCondiciones, CAMPOS_CONDICION } from './sg_precios_parametros.js';
 import { crearTablasMcba, estadoMcba, importarMcba, leerMcba } from './sg_mcba.js';
 import { lunesDe } from './sg_precios.js';
+import {
+  crearTablasClusters, leerClusters, clientesParaClusters, crearCluster, renombrarCluster, borrarCluster,
+  ponerCliente, sacarCliente,
+} from './sg_precios_clusters.js';
 
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 const ok = (data) => ({ status: 200, body: { ok: true, data } });
@@ -20,6 +24,7 @@ const mal = (status, error) => ({ status, body: { ok: false, error } });
 export function crearTablasAnalisis(db) {
   crearTablasParametros(db);
   crearTablasMcba(db);
+  crearTablasClusters(db);
 }
 
 function usuarioId(user) {
@@ -61,6 +66,12 @@ export function leerPedido(q = {}) {
   p.base = String(q.base || '');
   p.minOtros = q.minOtros;
   p.seguidos = String(q.clientes || '').split(',').map((s) => s.trim()).filter(Boolean).slice(0, 40);
+  // V1166: qué se compara (clientes o clusters), qué clusters están elegidos (ids, o 'sin' para
+  // «Sin cluster»; sin ninguno, todos) y la base 'c:<id>' («Sólo los del cluster X»), que viaja en
+  // `base` y la valida armarContexto contra los clusters que existen.
+  p.unidad = q.unidad === 'clusters' ? 'clusters' : 'clientes';
+  p.clustersSel = [...new Set(String(q.clusters || '').split(',').map((s) => s.trim())
+    .filter((s) => s === 'sin' || /^[1-9]\d{0,9}$/.test(s)))].slice(0, 60);
   const ancho = Math.round(Number(q.ancho));
   p.ancho = Number.isFinite(ancho) ? Math.max(320, Math.min(1800, ancho)) : 900;
   return p;
@@ -101,7 +112,11 @@ export function atenderAnalisis(db, q = {}, user = null) {
     fuentes.mcbaEstado = estadoMcba(db);
   }
   const pedido = { ...q, ...p };
-  const r = correrHerramienta(h.id, filas, pedido, { ancho: p.ancho, fuentes });
+  // Los clusters guardados: los usan «Comparar: Clusters», la base «Sólo los del cluster X» y la
+  // ficha de un cluster. Son pocos renglones: se leen siempre.
+  const clusters = leerClusters(db);
+  if (clusters.error) return mal(500, clusters.error);
+  const r = correrHerramienta(h.id, filas, pedido, { ancho: p.ancho, fuentes, clusters });
   if (r.error) return mal(400, r.error);
   return ok(r);
 }
@@ -166,4 +181,43 @@ export async function atenderMcbaImportar(db, body = {}, { fetchImpl, log } = {}
   const r = await importarMcba(db, { desde: p.desde, hasta: p.hasta, fetchImpl, log });
   if (r && r.error) return mal(502, r.error);
   return ok(r);
+}
+
+// ── LOS CLUSTERS (V1166) ────────────────────────────────────────────────────────────
+// Leer pide 'ver' (GET); crear, renombrar, borrar, poner y sacar un cliente piden 'operar'
+// (POST / PUT, y ninguna dirección dice anular/borrar/eliminar/baja/desactivar ni usa DELETE:
+// borrar un cluster es CONFIGURAR, no anular trabajo hecho). Cada cambio contesta con la lista
+// entera, para que la pantalla se redibuje con lo que quedó guardado.
+function listaClusters(db) {
+  const clusters = leerClusters(db);
+  if (clusters.error) return clusters;
+  const clientes = clientesParaClusters(db);
+  if (clientes.error) return clientes;
+  return { clusters, clientes };
+}
+export function atenderClusters(db) {
+  const l = listaClusters(db);
+  return l.error ? mal(500, l.error) : ok(l);
+}
+function contestar(db, r) {
+  if (r.error) return mal(r.noExiste ? 404 : 400, r.error);
+  const l = listaClusters(db);
+  if (l.error) return mal(500, l.error);
+  const { noExiste, ...resto } = r;
+  return ok({ ...resto, ...l });
+}
+export function atenderCrearCluster(db, body = {}, user = null) {
+  return contestar(db, crearCluster(db, { nombre: body.nombre, claves: body.claves }, usuarioId(user)));
+}
+export function atenderRenombrarCluster(db, id, body = {}) {
+  return contestar(db, renombrarCluster(db, id, body.nombre));
+}
+export function atenderBorrarCluster(db, id) {
+  return contestar(db, borrarCluster(db, id));
+}
+export function atenderPonerCliente(db, id, body = {}) {
+  return contestar(db, ponerCliente(db, id, body.clave));
+}
+export function atenderSacarCliente(db, id, body = {}) {
+  return contestar(db, sacarCliente(db, id, body.clave));
 }

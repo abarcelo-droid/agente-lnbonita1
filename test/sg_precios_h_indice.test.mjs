@@ -1086,3 +1086,175 @@ test('analizar es pura y repetible: no toca los renglones ni lo que calculó la 
   const src = fs.readFileSync(path.join(RAIZ, 'src/servicios/sg_precios_h_indice.js'), 'utf8');
   assert.ok(!/Date\.now|Math\.random|new Date\(\s*\)/.test(src));
 });
+
+// ══ CON CLUSTERS (V1166) ═════════════════════════════════════════════════════════
+// Pablo, 12/12/2026: «AGRUPAR LOS CLIENTES EN DISTINTOS CLUSTERS... CADA CLIENTE PUEDE ESTAR EN
+// MÁS DE UN CLUSTER... COMPARAR CLIENTES DENTRO DE UN CLUSTER O COMPARAR CLUSTERS ENTRE SÍ».
+// A paga 120, B 100, C 80 y D 100: 10 bultos cada uno, lo mismo, la misma semana.
+const CUATRO = [R({ cliente: 'A', precio: 120 }), R({ cliente: 'B', precio: 100 }),
+  R({ cliente: 'C', precio: 80 }), R({ cliente: 'D', precio: 100 })];
+const conClusters = (clusters, opc = {}) => ({ unidad: 'clusters', clusters, ...opc });
+
+test('con clusters, cada barra es un cluster contra los clientes de afuera, y «todos juntos» se arma con los clientes', async () => {
+  // Cluster 1 = «Súper» = {A, B}; C y D van a «Sin cluster».
+  //   Lo que compró él: Súper pagó 2.200 por 20 bultos; los de afuera (C y D) pagan 1.800/20 = 90 →
+  //     2.200 / 1.800 = 122,2, $ 400 de más. Sin cluster: 1.800 / (20 × 110) = 81,8, $ 400 de menos.
+  //   Lo que compraron los demás: los de afuera llevaron 20 bultos → 110 × 20 / (90 × 20) = 122,2.
+  //   Todos juntos, con los CLIENTES: un solo producto-semana, así que cada cliente vale su log
+  //     precio menos el del producto. Súper pagó 110 el bulto; los de afuera, en promedio de los
+  //     logaritmos, √(80 × 100) = 89,44 → 110 / 89,44 = 122,98. Sin cluster: 90 / √(120 × 100) =
+  //     90 / 109,54 = 82,16. (Con la regresión de los clusters sería 110 / 90 = 122,2: daría lo
+  //     mismo que «lo que compró él» porque cada cluster sería un solo precio.)
+  const clusters = [{ id: 1, nombre: 'Súper', claves: ['A', 'B'] }];
+  const d = analizar(CUATRO, conClusters(clusters));
+  assert.deepEqual(d.medidos.map((m) => m.clave), ['cl:1', 'cl:sin']);
+  const s = por(d, 'cl:1'), sin = por(d, 'cl:sin');
+  assert.equal(s.nombre, 'Súper');
+  assert.equal(sin.nombre, 'Sin cluster');
+  cerca(s.P, 2200 / 1800 * 100);
+  cerca(s.L, 110 * 20 / (90 * 20) * 100);
+  cerca(s.R, 110 / Math.sqrt(80 * 100) * 100);
+  cerca(sin.R, 90 / Math.sqrt(120 * 100) * 100);
+  cerca(s.brecha, 400);
+  cerca(sin.brecha, -400);
+  assert.equal(s.nClientes, 2);
+  // Con clusters, de oficio están todos elegidos: ninguno va en negrita ni entra «por elegido».
+  assert.equal(s.seguido, false);
+  const r = IND.dibujar(d, { ancho: 900, op: OP() });
+  assert.equal(r.kpis[0].t, 'Clusters medidos');
+  assert.match(r.kpis[1].s, /^1 cluster pagó más que los demás por lo mismo$/);
+  assert.match(tipDe(r.svg, 'cl:1'), /^Súper\nCluster de 2 clientes con remitos\n20 bultos remitidos/);
+  assert.match(r.tabla, />Cluster</);
+  assert.ok(r.svg.includes('Ranking de precio comparable de 2 clusters'));
+  // Por el catálogo: declara que sabe comparar clusters.
+  const CAT = await catalogo();
+  assert.deepEqual(CAT.herramienta('indice').unidades, ['clientes', 'clusters']);
+  const res = CAT.correrHerramienta('indice', CUATRO, { unidad: 'clusters' }, { clusters });
+  assert.equal(res.sinClusters, undefined);
+  assert.match(res.svg, /data-clave="cl:1"/);
+});
+
+test('dos clusters que comparten un cliente: ninguno contra sí mismo, cada renglón cuenta una vez, y la plata del compartido se avisa', () => {
+  // Cluster 1 = {A, B}, cluster 2 = {B, C}; D no está en ninguno.
+  //   cl:1 → los de afuera C y D: 90 → 122,2. Lo de los demás: 20 bultos (C y D), no 30 (B no
+  //          entra por estar también en el 2). Todos juntos: 110 / √(80 × 100) = 122,98.
+  //   cl:2 → B + C = 1.800 por 20 → 90 el bulto; los de afuera A y D: 110 → 81,8. Todos juntos:
+  //          90 / √(120 × 100) = 82,16.
+  //   Sin cluster (D) → los de afuera A, B y C: 100 → 100. Todos juntos: 100 / ∛(120·100·80) = 101,37.
+  // Los bultos comparados son 40 (los cuatro clientes, B una vez), no 50.
+  const d = analizar(CUATRO, conClusters([{ id: 1, nombre: 'Uno', claves: ['A', 'B'] }, { id: 2, nombre: 'Dos', claves: ['B', 'C'] }]));
+  const uno = por(d, 'cl:1'), dos = por(d, 'cl:2'), sin = por(d, 'cl:sin');
+  cerca(uno.P, 2200 / 1800 * 100);
+  assert.equal(uno.celdas[0].qOtros, 20, 'lo de los demás: C y D, sin B');
+  assert.equal(uno.celdas[0].nOtros, 2);
+  cerca(uno.R, 110 / Math.sqrt(80 * 100) * 100);
+  cerca(dos.P, 1800 / 2200 * 100);
+  assert.equal(dos.celdas[0].qOtros, 20, 'lo de los demás: A y D, sin B');
+  cerca(dos.R, 90 / Math.sqrt(120 * 100) * 100);
+  cerca(sin.P, 100);
+  cerca(sin.R, 100 / Math.cbrt(120 * 100 * 80) * 100);
+  assert.equal(d.qComp, 40, 'cada renglón una vez');
+  cerca(d.cobertura, 1);
+  assert.equal(d.compartidos, 1);
+  const r = IND.dibujar(d, { ancho: 900, op: OP() });
+  assert.ok(r.notas.some((n) => n.startsWith('**Base:** se compararon 40 bultos, el 100% de los que tienen precio.')), r.notas.join(' | '));
+  assert.ok(r.avisos.some((a) => a.startsWith('**1 cliente está** en más de un cluster: su plata cuenta en todos sus clusters')), r.avisos.join(' | '));
+});
+
+test('con clusters, el margen de cada fórmula nunca es más angosto que la casualidad de los clientes', () => {
+  // Cluster 1 = {A1, A2}, cluster 2 = {B1, B2}. Cada semana A1 paga 130 y A2 90 (o al revés), y lo
+  // mismo B1 y B2 alrededor de 100: cada cluster paga PAREJO (110 y 100 todas las semanas), pero
+  // sus clientes saltan ±20. Medida sólo entre los clusters, la casualidad da cero y cualquier
+  // diferencia saldría firme; con el piso de los clientes, no.
+  //   Lo que compró él: 110 contra 100 = 110 (y 100 contra 110 = 90,9).
+  const f = [];
+  for (let w = 0; w < 6; w++) {
+    const s = w % 2 ? 1 : -1;
+    f.push(R({ cliente: 'A1', fecha: sem(w), precio: 110 + 20 * s, remito: 'a1' + w }));
+    f.push(R({ cliente: 'A2', fecha: sem(w), precio: 110 - 20 * s, remito: 'a2' + w }));
+    f.push(R({ cliente: 'B1', fecha: sem(w), precio: 100 + 20 * s, remito: 'b1' + w }));
+    f.push(R({ cliente: 'B2', fecha: sem(w), precio: 100 - 20 * s, remito: 'b2' + w }));
+  }
+  const ctx = A.armarContexto(f, conClusters([{ id: 1, nombre: 'Uno', claves: ['A1', 'A2'] }, { id: 2, nombre: 'Dos', claves: ['B1', 'B2'] }]));
+  const disp = A.comparables(ctx).dispersion;
+  assert.ok(disp.deUnidades.ventanas < 1e-9 && disp.deClientes.ventanas > 0.2, 'los clusters no saltan, los clientes sí');
+  const d = IND.analizar(ctx, OP());
+  const uno = por(d, 'cl:1');
+  cerca(uno.P, 110);
+  cerca(uno.L, 110);
+  for (const x of ['P', 'L', 'F']) {
+    const m = uno.margenes[x];
+    assert.ok(m.lo < 100 && m.hi > 120 && m.piso, x + ': ' + m.lo + ' a ' + m.hi);
+  }
+  assert.ok(uno.margenes.R.hi - uno.margenes.R.lo > 20 && uno.margenes.R.piso, 'R: ' + uno.margenes.R.lo + ' a ' + uno.margenes.R.hi);
+  assert.equal(uno.solido, false, 'puede ser casualidad: va hueca');
+  // La fórmula elegida no cambia eso.
+  assert.equal(por(IND.analizar(ctx, OP({ formula: 'laspeyres' })), 'cl:1').firme, false);
+});
+
+test('«Sólo los del cluster X»: sus clientes se comparan entre ellos, y los de afuera no entran en la cuenta', () => {
+  // Cluster 1 = «Súper» = {A, B, C}; base 'c:1' (comparando clientes).
+  //   A: los otros del cluster, B y C → 90 → 1.200 / 900 = 133,3.
+  //   B: A y C → 100 → 100.   C: A y B → 110 → 800 / 1.100 = 72,7.   D no se mide.
+  const clusters = [{ id: 1, nombre: 'Súper', claves: ['A', 'B', 'C'] }];
+  const d = analizar(CUATRO, { base: 'c:1', clusters });
+  assert.deepEqual(d.medidos.map((m) => m.clave).sort(), ['A', 'B', 'C']);
+  cerca(por(d, 'A').P, 1200 / 900 * 100);
+  cerca(por(d, 'B').P, 100);
+  cerca(por(d, 'C').P, 800 / 1100 * 100);
+  assert.equal(d.noElegidos, 1);
+  assert.ok(!d.afuera.some((x) => x.clave === 'D'));
+  const r = IND.dibujar(d, { ancho: 900, op: OP() });
+  assert.ok(r.notas.includes('**Sólo los del cluster «Súper»:** sus clientes se comparan entre ellos; el otro cliente no entra en la cuenta (para medirlo, elegí «Contra: todos los demás clientes»).'), r.notas.join(' | '));
+  // El que no tiene con quién adentro del cluster: el motivo dice LA razón.
+  const f = CUATRO.concat(R({ cliente: 'E', producto: 'OTRO', precio: 50 }), R({ cliente: 'D', producto: 'OTRO', precio: 60 }));
+  const d2 = analizar(f, { base: 'c:1', clusters: [{ id: 1, nombre: 'Súper', claves: ['A', 'B', 'E'] }] });
+  assert.equal(d2.afuera.find((x) => x.clave === 'E').motivo, 'ningún otro del cluster «Súper» llevó lo mismo la misma semana');
+  // Un cluster con un solo cliente con remitos: se dice.
+  const d3 = analizar(CUATRO, { base: 'c:2', clusters: [{ id: 2, nombre: 'Solo', claves: ['A', 'Z'] }] });
+  assert.equal(IND.dibujar(d3, { ancho: 900, op: OP() }).vacio.texto,
+    'El cluster «Solo» necesita al menos dos clientes con remitos en lo que se está mirando para comparar a sus clientes entre ellos.');
+});
+
+test('sin clusters armados, o con uno solo que tiene a todos: se dice, y no se inventan números', async () => {
+  const CAT = await catalogo();
+  const r = CAT.correrHerramienta('indice', CUATRO, { unidad: 'clusters' }, { clusters: [] });
+  assert.equal(r.sinClusters, 'ninguno');
+  assert.equal(r.vacio.titulo, 'Todavía no hay clusters');
+  assert.ok(!r.svg && !r.tabla);
+  const d = analizar(CUATRO, conClusters([{ id: 1, nombre: 'Todos', claves: ['A', 'B', 'C', 'D'] }]));
+  assert.equal(d.medidos.length, 0);
+  assert.equal(d.afuera[0].motivo, 'nadie de afuera del cluster llevó lo mismo la misma semana');
+  const v = IND.dibujar(d, { ancho: 900, op: OP() }).vacio;
+  assert.equal(v.titulo, 'No hay clusters para ordenar');
+  assert.match(v.texto, /^Para comparar clusters hacen falta al menos dos clusters con remitos/);
+});
+
+test('con clusters, los bultos que no se pueden valorizar se cuentan de los clientes, una vez aunque estén en dos clusters', () => {
+  // Uno = {A, B}, Dos = {B, C}; D sin cluster. A 120, B 100, C 80, D 100 (10 bultos cada uno), y B
+  // lleva además 7 bultos de SANDIA en JAULA sin precio: nadie tiene precio de eso, no se valoriza.
+  // Son 7 bultos (los de B, una vez); sumando los clusters serían 14.
+  const filas = [R({ cliente: 'A', precio: 120 }), R({ cliente: 'B', precio: 100 }), R({ cliente: 'C', precio: 80 }),
+    R({ cliente: 'D', precio: 100 }), R({ cliente: 'B', remito: 'R2', familia: 'SANDIA', producto: 'JAULA', envase: 'JAULA', cantidad: 7, precio: 0 })];
+  const clusters = [{ id: 1, nombre: 'Uno', claves: ['A', 'B'] }, { id: 2, nombre: 'Dos', claves: ['B', 'C'] }];
+  const d = analizar(filas, { unidad: 'clusters', clusters }, { orden: 'volumen' });
+  assert.equal(d.qSinValor, 7);
+  assert.equal(d.qSinTot, 7, 'los sin precio, igual: de los clientes');
+  const r = IND.dibujar(d, { ancho: 900, op: OP({ orden: 'volumen' }) });
+  assert.match(r.avisos.join('\n'), /\*\*7 bultos\*\* no se pudieron valorizar/);
+  // De a un cliente, lo mismo de siempre.
+  assert.equal(analizar(filas, { clusters }, { orden: 'volumen' }).qSinValor, 7);
+});
+
+test('con «Sólo los del cluster X», el que no se puede ubicar es «un cliente del cluster», no «un elegido»', () => {
+  // Cluster «Solo» = {A}: A no tiene a ningún otro del cluster con quién compararse.
+  const filas = [R({ cliente: 'A', precio: 120 }), R({ cliente: 'B', precio: 100 })];
+  const clusters = [{ id: 1, nombre: 'Solo', claves: ['A'] }];
+  const d = analizar(filas, { base: 'c:1', clusters });
+  const av = IND.dibujar(d, { ancho: 900, op: OP() }).avisos.join('\n');
+  assert.match(av, /No se puede ubicar un cliente del cluster: A \(ningún otro del cluster «Solo» llevó lo mismo/);
+  assert.doesNotMatch(av, /elegido:/);
+  // Con «sólo los elegidos», como siempre.
+  const e = analizar(filas, { base: 'elegidos', seguidos: ['A'] });
+  assert.match(IND.dibujar(e, { ancho: 900, op: OP() }).avisos.join('\n'), /No se puede ubicar un cliente elegido: A \(ningún otro elegido llevó lo mismo/);
+});

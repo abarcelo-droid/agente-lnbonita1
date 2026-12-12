@@ -18,7 +18,10 @@
 //   · emparejar por partida, los casos borde, el escape y que se dibuja a cualquier ancho sin
 //     que nada se salga ni un número pise el borde de su casillero; si los números no entran, no
 //     va ninguno y se dice; en angosto la tabla deja afuera sólo las columnas de apoyo;
-//   · el globito de cada cliente es contra todos aunque arriba diga «contra los elegidos».
+//   · el globito de cada cliente es contra todos aunque arriba diga «contra los elegidos»;
+//   · con clusters (V1166): dos clusters cara a cara, los clientes que comparten afuera de las dos
+//     puntas (y se dice cuántos), «=» si tienen los mismos clientes, «sólo los del cluster X» y el piso
+//     de la casualidad de los clientes (20 mutaciones en AN/cl-cara-lote/mutar.mjs, todas rojas).
 // Cada frase de «Cómo se lee» que se puede chequear tiene su assert (se cita al lado). Se probó
 // mutando el módulo (69 cambios: AN/rev-cara/mutaciones-cara.json y mutaciones2/3/4.mjs): todos rojos.
 import { test } from 'node:test';
@@ -883,14 +886,194 @@ test('de 320 a 1.800 px, con nombres larguísimos y con <img…> y "&\' en nombr
   }
 });
 
+// ── CON CLUSTERS (V1166) ────────────────────────────────────────────────────────────
+// Pablo, 12/12/2026: «comparar clientes dentro de un cluster o comparar clusters entre sí».
+// Cuatro clientes, tres semanas, 10 bultos de DAMASCO CAJA 5 cada uno por semana: A a 120, B a
+// 100, C a 80 y D a 100. Cluster 1 «Uno» = {A, B}; cluster 2 «Dos» = {B, C}; D no está en
+// ninguno («Sin cluster»).
+//   Uno contra Sin cluster: A+B (20 bultos a 110) contra D (10 a 100): w = 10 por semana →
+//     3·10·110 / 3·10·100 × 100 = 110; 3 productos-semana, 30 bultos de cada lado.
+//   Dos contra Sin cluster: B+C (20 a 90) contra D (100) → 90.
+//   Uno contra Dos: B está en los dos y queda AFUERA de las dos puntas → A (120) contra C (80):
+//     w = 10 → 3·10·120 / 3·10·80 × 100 = 150 (30 bultos de cada lado). Si B quedara de los dos
+//     lados, sería A+B (110) contra B+C (90) = 122,2, con 20 bultos por semana (60 de cada lado).
+const CL = [{ id: 1, nombre: 'Uno', claves: ['A', 'B'] }, { id: 2, nombre: 'Dos', claves: ['B', 'C'] }];
+const PRECIO_CL = { A: 120, B: 100, C: 80, D: 100 };
+function cuatroCl() {
+  const f = [];
+  for (let s = 0; s < 3; s++) for (const k of 'ABCD') f.push(R({ cliente: k, fecha: lunes(s), precio: PRECIO_CL[k], remito: k + s }));
+  return f;
+}
+const conCl = (opc = {}) => ({ unidad: 'clusters', clusters: CL, ...opc });
+
+test('con clusters, cada casillero pone cara a cara a dos clusters: lo de cada uno son los renglones de sus clientes, y «Sin cluster» los que no están en ninguno', () => {
+  const d = analizar(cuatroCl(), conCl());
+  assert.deepEqual(d.clientes.map((c) => c.clave).sort(), ['cl:1', 'cl:2', 'cl:sin']);
+  assert.equal(cli(d, 'cl:sin').nombre, 'Sin cluster');
+  assert.equal(cli(d, 'cl:1').nombre, 'Uno');
+  const us = par(d, 'cl:1', 'cl:sin');
+  cerca(us.rel, 110);
+  assert.equal(us.n, 3);
+  assert.equal(us.w, 30, 'en cada semana, los 10 bultos de D (el que llevó menos)');
+  assert.equal(us.comparten, 0);
+  cerca(par(d, 'cl:2', 'cl:sin').rel, 90);
+  // Tres clusters: tres pares, y ninguno de un cluster contra sí mismo.
+  assert.equal(d.pares.length, 3);
+  assert.ok(d.pares.every((p) => p.i !== p.j));
+  // Lo de cada cluster es la suma de sus clientes (B suma en los dos).
+  assert.equal(cli(d, 'cl:1').q, 60);
+  assert.equal(cli(d, 'cl:2').q, 60);
+  const r = CARA.dibujar(d, { ancho: 900 });
+  assert.equal(r.kpis[0].t, 'Clusters cara a cara');
+  assert.equal(r.kpis[0].s, 'los clusters elegidos');
+  assert.match(r.svg, /<title>Cara a cara entre 3 clusters<\/title>/);
+  assert.match(r.svg, /data-clave="cl:1"/);
+  assert.match(r.svg, /data-clave="cl:sin"/);
+  // El globito de cada cluster dice cuántos clientes junta (tipCliente de la base).
+  assert.match(r.svg, /data-tip="Uno&#10;Cluster de 2 clientes con remitos/);
+  assert.match(r.tabla, /Cada cluster \(el N° es el de la matriz\)/);
+  assert.equal((r.tabla.match(/<th[^>]*>Cluster<\/th>/g) || []).length, 2, 'las dos tablas dicen «Cluster»');
+  // Con clientes, lo de siempre: el mismo dato da los mismos cuatro clientes, sin «comparten».
+  const dc = analizar(cuatroCl(), { seguidos: ['A', 'B', 'C', 'D'] });
+  assert.deepEqual(dc.clientes.map((c) => c.clave).sort(), ['A', 'B', 'C', 'D']);
+  assert.ok(dc.pares.every((p) => p.comparten === undefined));
+});
+
+test('dos clusters que comparten un cliente: queda afuera de las dos puntas, cada renglón cuenta una vez y ningún cluster se compara contra sí mismo', () => {
+  const d = analizar(cuatroCl(), conCl());
+  const ud = par(d, 'cl:1', 'cl:2');
+  cerca(ud.rel, 150);                       // A contra C; con B de los dos lados sería 122,2
+  assert.ok(Math.abs(ud.rel - 110 / 90 * 100) > 20);
+  assert.equal(ud.w, 30, 'B no pone bultos en ninguna de las dos puntas');
+  assert.equal(ud.n, 3);
+  assert.equal(ud.comparten, 1);
+  assert.equal(ud.vacio, null);
+  cerca(par(d, 'cl:2', 'cl:1').rel, 100 * 80 / 120);
+  // El globito y la tabla dicen cuántos quedaron afuera.
+  const r = CARA.dibujar(d, { ancho: 900 });
+  assert.match(casillero(r.svg, 'Uno pagó 50,0% más que Dos en 3 productos-semana'), /fill="/);
+  assert.match(r.svg, /data-tip="Uno pagó 50,0% más que Dos en 3 productos-semana que llevaron los dos \(30 bultos de cada lado\)\.&#10;1 cliente está en los dos y quedó afuera de las dos puntas\./);
+  assert.match(r.tabla, /Firme[^<]*· 1 cliente está en los dos y quedó afuera de las dos puntas\./);
+  assert.ok(r.avisos.includes('**1 cliente está en más de un cluster** de la matriz: cuando dos clusters se ponen cara a cara, los clientes que están en los dos quedan afuera de las dos puntas (el globito y la tabla dicen cuántos).'));
+  assert.ok(r.notas[0].endsWith('(30 bultos de cada lado). 1 cliente está en los dos y quedó afuera de las dos puntas.'), r.notas[0]);
+  // Por partida: un renglón de B sin partida (7 bultos con precio) cuenta UNA vez en el aviso,
+  // aunque B esté en dos clusters de la matriz.
+  const dp = analizar(cuatroCl().concat([R({ cliente: 'B', fecha: lunes(0), partida: '', cantidad: 7, remito: 'b-sp' })]), conCl(), { emparejar: 'partida' });
+  assert.equal(dp.sinPartida, 7);
+});
+
+test('si dos clusters tienen los mismos clientes no hay nada que comparar, y se dice', () => {
+  const MISMOS = [{ id: 1, nombre: 'Uno', claves: ['A', 'B'] }, { id: 2, nombre: 'Otro', claves: ['B', 'A'] }];
+  // Los dos solos: no queda nada que poner cara a cara.
+  const d2 = analizar(cuatroCl(), { unidad: 'clusters', clusters: MISMOS, clustersSel: ['1', '2'] });
+  assert.equal(d2.pares.length, 1);
+  assert.equal(d2.pares[0].comun, false);
+  assert.equal(d2.pares[0].vacio, 'mismos');
+  assert.equal(d2.pares[0].comparten, 2);
+  const r2 = CARA.dibujar(d2, { ancho: 900 });
+  assert.equal(r2.vacio.titulo, 'No queda nada que poner cara a cara');
+  assert.equal(r2.vacio.texto, 'Los dos clusters tienen los mismos clientes: los clientes que están en los dos quedan afuera de las dos puntas, y no queda nada que comparar.');
+  assert.match(r2.tabla, /Mismos clientes/);
+  // Con «Sin cluster» en la matriz: ese casillero lleva un «=» y su globito lo dice.
+  const d = analizar(cuatroCl(), { unidad: 'clusters', clusters: MISMOS });
+  const r = CARA.dibujar(d, { ancho: 900 });
+  const igual = casillero(r.svg, 'Uno y Otro tienen los mismos clientes');
+  assert.match(igual, />=<\/text>/);
+  assert.match(r.svg, /data-tip="Uno y Otro tienen los mismos clientes: 2 clientes están en los dos y quedaron afuera de las dos puntas\. No queda nada que poner cara a cara\."/);
+  assert.ok(r.leyenda.some((l) => l.t === '= los mismos clientes'));
+  assert.match(r.kpis[1].s, /1 con los mismos clientes/);
+  // Si todos los de uno están también en el otro, a esa punta no le queda nada: se dice cuál.
+  const ADENTRO = [{ id: 1, nombre: 'Chico', claves: ['A'] }, { id: 2, nombre: 'Grande', claves: ['A', 'B'] }];
+  const da = analizar(cuatroCl(), { unidad: 'clusters', clusters: ADENTRO });
+  const ra = CARA.dibujar(da, { ancho: 900 });
+  assert.match(ra.svg, /data-tip="Todos los clientes de Chico están también en Grande: 1 cliente está en los dos y quedó afuera de las dos puntas\. No queda nada de Chico para poner cara a cara\."/);
+});
+
+test('«sólo los del cluster X»: van cara a cara los clientes de ese cluster, y nadie de afuera', () => {
+  // Cluster «Dos» = {B, C}: B (100) contra C (80) = 125; A y D no entran.
+  const d = analizar(cuatroCl(), { base: 'c:2', clusters: CL });
+  assert.deepEqual(d.clientes.map((c) => c.clave).sort(), ['B', 'C']);
+  assert.equal(d.modo, 'elegidos');
+  cerca(par(d, 'B', 'C').rel, 125);
+  const r = CARA.dibujar(d, { ancho: 900 });
+  assert.equal(r.kpis[0].t, 'Clientes cara a cara');
+  assert.equal(r.kpis[0].s, 'los del cluster «Dos»');
+  // Por donde la corre la ruta: «Contra» llega (la herramienta lo declara) y vuelve el 'c:2'.
+  const rr = CAT.correrHerramienta('cara', cuatroCl(), { base: 'c:2' }, { ancho: 900, clusters: CL });
+  assert.equal(rr.base, 'c:2');
+  assert.match(rr.svg, /data-clave="B"/);
+  assert.match(rr.svg, /data-clave="C"/);
+  assert.doesNotMatch(rr.svg, /data-clave="A"/);
+  assert.doesNotMatch(rr.svg, /data-clave="D"/);
+  // Un cluster con un solo cliente con remitos: no se completa con los de más volumen.
+  const SOLO = CL.concat([{ id: 3, nombre: 'Solo', claves: ['A', 'NADIE'] }]);
+  const ds = analizar(cuatroCl(), { base: 'c:3', clusters: SOLO });
+  assert.deepEqual(ds.clientes.map((c) => c.clave), ['A']);
+  const rs = CARA.dibujar(ds, { ancho: 900 });
+  assert.equal(rs.vacio.titulo, 'Hace falta más de un cliente');
+  assert.equal(rs.vacio.texto, 'El cluster «Solo» necesita al menos dos clientes con remitos en lo que se está mirando para ponerlos cara a cara.');
+  // Y «sólo los elegidos» con uno solo elegido, tampoco.
+  const de = analizar(cuatroCl(), { base: 'elegidos', seguidos: ['A'] });
+  assert.equal(de.clientes.length, 1);
+  assert.equal(CARA.dibujar(de, { ancho: 900 }).vacio.titulo, 'Hace falta más de un cliente');
+});
+
+test('sin clusters armados se dice, y con clusters la herramienta los sabe comparar', () => {
+  const sin = CAT.correrHerramienta('cara', cuatroCl(), { unidad: 'clusters' }, { ancho: 900, clusters: [] });
+  assert.equal(sin.sinClusters, 'ninguno');
+  assert.equal(sin.vacio.titulo, 'Todavía no hay clusters');
+  assert.equal(sin.svg, '');
+  const con = CAT.correrHerramienta('cara', cuatroCl(), { unidad: 'clusters' }, { ancho: 900, clusters: CL });
+  assert.equal(con.sinClusters, undefined);
+  assert.equal(con.unidad, 'clusters');
+  assert.ok(con.svg.startsWith('<svg'));
+  assert.deepEqual(con.unidades.map((u) => u.clave), ['cl:1', 'cl:2', 'cl:sin']);
+  assert.deepEqual(CAT.catalogo().herramientas.find((h) => h.id === 'cara').unidades, ['clientes', 'clusters']);
+  // Con un solo cluster que tiene a todos, no hay dos para poner cara a cara.
+  const uno = analizar(cuatroCl(), { unidad: 'clusters', clusters: [{ id: 5, nombre: 'Todos', claves: ['A', 'B', 'C', 'D'] }] });
+  const r = CARA.dibujar(uno, { ancho: 900 });
+  assert.equal(r.vacio.titulo, 'Hace falta más de un cluster');
+  assert.equal(r.vacio.texto, 'Hacen falta al menos dos clusters con remitos en lo que se está mirando para ponerlos cara a cara.');
+});
+
+test('con clusters, el margen de cada par tiene de piso la casualidad de los pares de clientes', () => {
+  // Cuatro semanas, 10 bultos cada uno. A: 100, 130, 100, 130; B: 130, 100, 130, 100 → «Uno» =
+  // {A, B} paga 115 TODAS las semanas. C y D: 100 siempre → «Dos» = {C, D} paga 100. Entre los
+  // clusters la relación es 115 todas las semanas: medida sólo entre clusters, la casualidad es
+  // cero y el margen sería 115 a 115. Entre clientes, A contra C salta de 100 a 130: ése es el piso.
+  const P = { A: [100, 130, 100, 130], B: [130, 100, 130, 100], C: [100, 100, 100, 100], D: [100, 100, 100, 100] };
+  const f = [];
+  for (let s = 0; s < 4; s++) for (const k of 'ABCD') f.push(R({ cliente: k, fecha: lunes(s), precio: P[k][s], remito: k + s }));
+  const CL2 = [{ id: 1, nombre: 'Uno', claves: ['A', 'B'] }, { id: 2, nombre: 'Dos', claves: ['C', 'D'] }];
+  const d = analizar(f, { unidad: 'clusters', clusters: CL2 });
+  const p = par(d, 'cl:1', 'cl:2');
+  cerca(p.rel, 115);
+  // Lo que sortea el par: cada semana, 20 bultos a 115 contra 20 a 100 (w = 20).
+  const cs = [0, 1, 2, 3].map((s) => ({ imp: 20 * 115, aRef: 20 * 100, ventana: A.ventanaDe(lunes(s), 'semana') }));
+  // Los pares de clientes (en orden alfabético), cada semana con w = 10.
+  const ks = ['A', 'B', 'C', 'D'], porPar = [];
+  for (let i = 0; i < 4; i++) for (let j = i + 1; j < 4; j++) {
+    porPar.push([0, 1, 2, 3].map((s) => ({ imp: 10 * P[ks[i]][s], aRef: 10 * P[ks[j]][s], ventana: A.ventanaDe(lunes(s), 'semana') })));
+  }
+  const sigma = A.pisoDeClientes(A.dispersion([cs]), A.dispersion(porPar));
+  const esperado = A.margenIndice(cs, { semilla: A.hashTexto('cl:1|cl:2'), sigma });
+  cerca(p.ic.lo, esperado.lo, 1e-9);
+  cerca(p.ic.hi, esperado.hi, 1e-9);
+  // Sin el piso, el margen sería un punto.
+  const sinPiso = A.margenIndice(cs, { semilla: A.hashTexto('cl:1|cl:2'), sigma: A.dispersion([cs]) });
+  cerca(sinPiso.hi - sinPiso.lo, 0, 1e-9);
+  assert.ok(p.ic.hi - p.ic.lo > 5, 'con el piso de los clientes el margen se abre');
+});
+
 // ── el catálogo ─────────────────────────────────────────────────────────────────────
-test('el catálogo la ofrece lista: precio, orden 7, usa el momento y no está «en construcción»', () => {
+test('el catálogo la ofrece lista: precio, orden 7, usa el momento y «Contra», y no está «en construcción»', () => {
   const h = CAT.herramienta('cara');
   assert.equal(h, CARA);
   assert.equal(h.pendiente, undefined);
   assert.equal(h.grupo, 'precio');
   assert.equal(h.orden, 7);
-  assert.deepEqual(h.usa, ['momento']);
+  // «Contra» (V1166) elige quiénes van en la matriz: con «sólo los del cluster X», los de ese cluster.
+  assert.deepEqual(h.usa, ['momento', 'base']);
   assert.ok(h.comoSeLee.length >= 5 && h.origen && h.pregunta);
   const c = CAT.catalogo().herramientas.find((x) => x.id === 'cara');
   assert.equal(c.pendiente, false);
@@ -901,4 +1084,41 @@ test('el catálogo la ofrece lista: precio, orden 7, usa el momento y no está �
   const r = CAT.correrHerramienta('cara', f, { seguidos: ['X', 'Y', 'Z', 'W'] }, { ancho: 900 });
   assert.ok(r.svg.startsWith('<svg'));
   assert.ok(r.avisos.some((a) => /afuera del precio 1 renglón/.test(a)));
+});
+
+// ── REVISIÓN ADVERSARIA DE CLUSTERS (V1166) ─────────────────────────────────────────
+// Un cluster puede tener clientes sin remitos en lo que se está mirando (ZZZ: dado de alta en el
+// cluster, sin ventas en estas fechas). «Quedaron afuera de las dos puntas» y «todos los de Uno
+// están también en Dos» se cuentan con los clientes que tienen remitos: uno sin remitos no quedó
+// afuera de nada.
+//   Uno = {A, ZZZ}, Dos = {A, B}: lo único de Uno con remitos es A, que está en Dos → a Uno no le
+//     queda nada. Antes decía «Uno y Dos no llevaron con precio ningún producto en común», que es
+//     falso: A llevó lo mismo que B las tres semanas.
+//   Tres = {A, B, ZZZ}, Cuatro = {A, B, ZZZ, C}: comparten A y B con remitos (2, no 3); a Tres no le
+//     queda nada, y Cuatro pone a C.
+test('clusters con clientes sin remitos: lo compartido se cuenta con los que tienen remitos, y el motivo es LA razón', () => {
+  const CLZ = [{ id: 1, nombre: 'Uno', claves: ['A', 'ZZZ'] }, { id: 2, nombre: 'Dos', claves: ['A', 'B'] }];
+  const d = analizar(cuatroCl(), { unidad: 'clusters', clusters: CLZ, clustersSel: ['1', '2'] });
+  const p = d.pares.find((x) => [d.clientes[x.i].clave, d.clientes[x.j].clave].sort().join() === 'cl:1,cl:2');
+  assert.equal(p.comun, false);
+  assert.equal(p.comparten, 1);
+  assert.equal(d.clientes[p.vacio === 'i' ? p.i : p.j].clave, 'cl:1', 'a Uno no le queda nadie con remitos');
+  const r = CARA.dibujar(d, { ancho: 900 });
+  assert.equal(r.vacio.titulo, 'No queda nada que poner cara a cara');
+  assert.equal(r.vacio.texto, 'Los clientes de un cluster están todos también en el otro: los clientes que están en los dos quedan afuera de las dos puntas, y no queda nada que comparar.');
+  // Con «Sin cluster» (C y D) en la matriz, el casillero de Uno y Dos dice cuál se quedó sin nada.
+  const d3 = analizar(cuatroCl(), { unidad: 'clusters', clusters: CLZ });
+  const r3 = CARA.dibujar(d3, { ancho: 900 });
+  assert.match(r3.svg, /data-tip="Todos los clientes de Uno están también en Dos: 1 cliente está en los dos y quedó afuera de las dos puntas\. No queda nada de Uno para poner cara a cara\."/);
+  assert.ok(!/no llevaron con precio ningún producto en común/.test(r3.svg));
+  // Lo compartido sin remitos no cuenta: Tres y Cuatro comparten 2 clientes con remitos (A y B).
+  const CL34 = [{ id: 3, nombre: 'Tres', claves: ['A', 'B', 'ZZZ'] }, { id: 4, nombre: 'Cuatro', claves: ['A', 'B', 'ZZZ', 'C'] }];
+  const d4 = analizar(cuatroCl(), { unidad: 'clusters', clusters: CL34 });
+  const p4 = par(d4, 'cl:3', 'cl:4');
+  assert.equal(p4.comparten, 2);
+  assert.equal(p4.vacio, 'i');
+  assert.equal(d4.enVarios, 2, 'A y B; ZZZ no tiene remitos');
+  const r4 = CARA.dibujar(d4, { ancho: 900 });
+  assert.ok(r4.avisos.some((a) => a.startsWith('**2 clientes están en más de un cluster** de la matriz')));
+  assert.match(r4.svg, /Todos los clientes de Tres están también en Cuatro: 2 clientes están en los dos/);
 });

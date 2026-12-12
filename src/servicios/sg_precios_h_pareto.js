@@ -56,6 +56,23 @@
 // LO QUE QUEDA AFUERA (y por qué): «pesos constantes» (no hay un índice de precios en los datos:
 // el valorizado es el de la semana de cada remito, el mismo de la matriz) y la rentabilidad (no
 // hay costos por cliente: esto mide tamaño, y se dice).
+//
+// CON CLUSTERS (V1166). Pablo, 12/12/2026: «agrupar los clientes en distintos clusters... comparar
+// clientes dentro de un cluster o comparar clusters entre sí».
+//   · «Comparar: Clusters»: cada barra es un CLUSTER ELEGIDO (de oficio, todos, «Sin cluster»
+//     incluido), con el volumen de sus clientes. La escalera tiene que sumar el 100%: eso pide que
+//     los clusters de la escalera NO compartan clientes. Si se pisan, un cliente sumaría dos veces y
+//     la escalera pasaría del 100% (el A, el B y el C no querrían decir nada): no se dibuja, se dice
+//     qué clusters se pisan y cuántos clientes comparten, y la tabla muestra cada cluster por su
+//     lado. Si no se pisan, todo es igual que con clientes. Si los elegidos no son todos, el 100% es
+//     lo de los clusters elegidos y se dice cuántos clientes quedan afuera.
+//     El precio de cada cluster es el de la base (comparables: contra los clientes de AFUERA del
+//     cluster, con el piso de casualidad de los clientes); la clase contra las otras clases suma a
+//     cada cluster una vez (no se pisan, así que ningún cliente cuenta dos veces).
+//   · «Sólo los del cluster X» (base 'c:<id>', comparando clientes): la escalera es la de LOS
+//     CLIENTES DEL CLUSTER, el 100% es lo del cluster y el precio es entre ellos. Los demás clientes
+//     no entran en ninguna cuenta (se dice cuántos son y cuánto llevan). Con «sólo los elegidos» a
+//     mano, en cambio, sigue como siempre: el volumen y las clases cuentan a todos.
 
 import {
   comparables, porCliente, valorDeBulto, kgDeFila, celdas, margenIndice, hashTexto, ventanaDe, sumar,
@@ -98,6 +115,22 @@ const TITULO_EJE = {
 
 const cmpTxt = (a, b) => String(a).localeCompare(String(b), 'es');
 const plural = (n, uno, varios) => fmtNum(n) + ' ' + (n === 1 ? uno : varios);
+// «3 clientes» o «3 clusters», según lo que se compara (d.u1 / d.uN; sin eso, clientes).
+const plU = (d, n) => plural(n, (d && d.u1) || 'cliente', (d && d.uN) || 'clientes');
+const u1 = (d) => (d && d.u1) || 'cliente';
+const mayus = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+// Los clusters de la escalera que comparten clientes (con remitos en lo mirado), de a pares.
+export function pisadosDe(ctx, us) {
+  const conRemitos = new Set(ctx.filas.map((r) => r.clave));
+  const pares = [];
+  for (let i = 0; i < us.length; i++) {
+    for (let j = i + 1; j < us.length; j++) {
+      const n = [...ctx.comparten(us[i], us[j])].filter((k) => conRemitos.has(k)).length;
+      if (n) pares.push({ a: us[i], b: us[j], nombreA: ctx.nombre(us[i]), nombreB: ctx.nombre(us[j]), n });
+    }
+  }
+  return pares;
+}
 // La parte de un cliente: «30%», «4,6%», «< 0,1%».
 export function fmtParte(fr) {
   const p = fr * 100;
@@ -173,7 +206,8 @@ export function indicesDeClase(ctx, clase, disp = null) {
     for (const [k, x] of c.cli) {
       const K = clase.get(k);
       if (!K || !(x.qP > 0) || !cuenta(k)) continue;
-      por[K].imp += x.imp; por[K].q += x.qP; por[K].n++;
+      // n cuenta CLIENTES (con clusters, los del cluster que tienen precio): «al menos N más».
+      por[K].imp += x.imp; por[K].q += x.qP; por[K].n += x.nPB ?? 1;
     }
     for (const K of CLASES) {
       const yo = por[K];
@@ -210,7 +244,7 @@ export function indicesDeClase(ctx, clase, disp = null) {
 
 // ── POR FAMILIA (o por producto) ───────────────────────────────────────────────────
 // La misma clasificación adentro de cada grupo, con la misma medida que el total.
-function porGrupo(ctx, eje, dim, claseTotal) {
+function porGrupo(ctx, eje, dim, claseTotal, enEscalera = () => true) {
   const valor = valorDeBulto(ctx), kgDe = kgDeFila(ctx);
   const medir = eje === 'valor' ? (r) => { const v = valor(r); return v == null ? 0 : r.q * v; }
     : eje === 'kg' ? (r) => { const k = kgDe(r); return k == null ? 0 : r.q * k; }
@@ -220,7 +254,9 @@ function porGrupo(ctx, eje, dim, claseTotal) {
     const g = dim === 'familia' ? r.familia : r.producto;
     let x = m.get(g);
     if (!x) { x = new Map(); m.set(g, x); }
-    x.set(r.clave, (x.get(r.clave) || 0) + medir(r));
+    // Con clusters, el renglón va a su cluster de la escalera (no se pisan: a uno solo).
+    const v = medir(r);
+    for (const u of ctx.unidadesDe(r.clave)) if (enEscalera(u)) x.set(u, (x.get(u) || 0) + v);
   }
   const lista = [];
   for (const [g, porCli] of m) {
@@ -246,9 +282,11 @@ function porGrupo(ctx, eje, dim, claseTotal) {
 function motivoSin(c, ctx) {
   if (!(c.qP > 0)) return c.qRaro > 0 && !(c.qSin > 0) ? 'su precio quedó afuera por raro' : 'todo sin precio todavía';
   const cuando = CUANDO[ctx.momento] || 'en el mismo momento';
-  if (ctx.base === 'elegidos') return 'ningún otro elegido llevó lo mismo ' + cuando;
-  if (ctx.minOtros > 1) return 'nunca hubo ' + ctx.minOtros + ' clientes más con lo mismo ' + cuando;
-  return 'nadie más llevó lo mismo ' + cuando;
+  // ningunOtroTxt: «ningún otro elegido», «ningún otro del cluster «X»», «nadie de afuera del
+  // cluster»… (la base lo arma según lo que se compara y contra quién).
+  if (ctx.baseRestringida) return ctx.ningunOtroTxt + ' llevó lo mismo ' + cuando;
+  if (ctx.minOtros > 1) return 'nunca hubo ' + ctx.minOtros + (ctx.unidad === 'clusters' ? ' clientes de afuera del cluster' : ' clientes más') + ' con lo mismo ' + cuando;
+  return ctx.ningunOtroTxt + ' llevó lo mismo ' + cuando;
 }
 
 const pareto = {
@@ -270,6 +308,7 @@ const pareto = {
   ],
   usa: ['momento', 'base'],
   necesita: ['kg'],
+  unidades: ['clientes', 'clusters'],
   controles: [
     { id: 'volumen', t: 'Volumen en', tipo: 'seg', def: 'valor', opciones: [{ v: 'valor', t: 'Valorizado' }, { v: 'kg', t: 'Kilos' }, { v: 'bultos', t: 'Bultos' }] },
   ],
@@ -280,7 +319,49 @@ const pareto = {
     const pc = porCliente(ctx);
     const comp = comparables(ctx);
     const eleg = ctx.base === 'elegidos';
-    const todos = [...pc.values()];
+    // Qué va en la escalera. Con clientes, todos (como siempre). Con clusters, los clusters
+    // elegidos. Con «Sólo los del cluster X», los clientes del cluster: el 100% es lo del cluster.
+    const porClusters = ctx.unidad === 'clusters';
+    const dentro = !porClusters && ctx.baseCluster ? ctx.baseCluster : null;
+    const enEscalera = porClusters || dentro ? (u) => ctx.esSeguido(u) : () => true;
+    // Los nombres en negrita (y «elegidos que no están en el dibujo»): sólo los elegidos a mano.
+    const resaltar = !porClusters && !dentro;
+    const todos = [...pc.values()].filter((c) => enEscalera(c.clave));
+    // Los clientes que quedan afuera de la escalera (de ningún cluster elegido, o de afuera del
+    // cluster X), con lo que llevan, contra el volumen de todo lo que se está mirando.
+    const pcc = porCliente(ctx.comoClientes ? ctx.comoClientes() : ctx);
+    const deCli = [...pcc.values()];
+    const entraCli = (k) => ctx.unidadesDe(k).some(enEscalera);
+    const xTodo = sumar(deCli, (c) => E.de(c) || 0);
+    const cliFuera = deCli.filter((c) => !entraCli(c.clave));
+    const fuera = { n: cliFuera.length, x: sumar(cliFuera, (c) => E.de(c) || 0) };
+    fuera.s = xTodo > 0 ? fuera.x / xTodo : 0;
+    const filasEsc = resaltar ? ctx.filas : ctx.filas.filter((r) => entraCli(r.clave));
+    const textos = {
+      unidad: ctx.unidad, u1: ctx.unidadTxt ? ctx.unidadTxt(1) : 'cliente', uN: ctx.unidadTxt ? ctx.unidadTxt(2) : 'clientes',
+      resaltar, dentro: dentro ? dentro.nombre : null, fuera, nFilasTodo: ctx.filas.length,
+    };
+    // Con clusters, si dos de la escalera comparten clientes, la escalera pasaría del 100%: no se
+    // arma. Se dice cuáles se pisan y se muestra cada cluster por su lado (con su precio, que no
+    // depende de la escalera).
+    const pisados = porClusters ? pisadosDe(ctx, todos.map((c) => c.clave)) : [];
+    if (pisados.length) {
+      const xElegidos = sumar(deCli.filter((c) => entraCli(c.clave)), (c) => E.de(c) || 0);
+      const cada = todos.slice().sort((a, b) => ((E.de(b) || 0) - (E.de(a) || 0)) || cmpTxt(a.nombre, b.nombre) || cmpTxt(a.clave, b.clave))
+        .map((c) => {
+          const o = comp.get(c.clave) || null;
+          const conIndice = !!(o && o.indice != null);
+          return { clave: c.clave, nombre: c.nombre, nClientes: c.nClientes, x: E.de(c) || 0, s: xElegidos > 0 ? (E.de(c) || 0) / xElegidos : 0,
+            o: conIndice ? o : null, motivo: conIndice ? '' : motivoSin(c, ctx) };
+        });
+      const compartidos = new Set();
+      for (const p of pisados) for (const k of ctx.comparten(p.a, p.b)) if (pcc.has(k)) compartidos.add(k);
+      return {
+        ...textos, eje, pisados, compartidos: compartidos.size, cada, xElegidos, n: 0, nFilas: filasEsc.length,
+        elegSinRemitos: [], delClusterSinRemitos: [], sinMedir: [],
+        momento: ctx.momento, base: ctx.base, minOtros: ctx.minOtros,
+      };
+    }
     const medibles = todos.filter((c) => E.de(c) > 0)
       .sort((a, b) => (E.de(b) - E.de(a)) || cmpTxt(a.nombre, b.nombre) || cmpTxt(a.clave, b.clave));
     const xs = medibles.map((c) => E.de(c));
@@ -305,7 +386,8 @@ const pareto = {
         clave: c.clave, nombre: c.nombre, puesto: i + 1, clase: claseDe(x, corteA, corteB),
         x, s: x / tot, S0, S1: i === medibles.length - 1 ? 1 : acc / tot,
         q: c.q, qP: c.qP, qSin: c.qSin, vv: c.vv, kg: c.kg, qSinKg: c.qSinKg, primero: c.primero, ultimo: c.ultimo,
-        semanas, porSemana: x / semanas, seguido,
+        semanas, porSemana: x / semanas, seguido: resaltar && seguido,
+        ...(c.nClientes != null ? { nClientes: c.nClientes } : {}),
         o: estado === 'noEleg' ? null : o, estado, motivo,
         solido: estado !== 'noEleg' && estado !== 'sin' && !!o.solido,
       };
@@ -330,29 +412,40 @@ const pareto = {
     const claseMap = new Map(clientes.map((c) => [c.clave, c.clase]));
     const deClase = indicesDeClase(ctx, claseMap, comp.dispersion);
     const dim = !ctx.opc.familia ? 'familia' : !ctx.opc.producto ? 'producto' : null;
-    const grupos = dim ? porGrupo(ctx, eje, dim, claseMap) : [];
+    const grupos = dim ? porGrupo(ctx, eje, dim, claseMap, enEscalera) : [];
     // Los que empezaron tarde: por semana llevan tanto como el más chico de los A.
     const ratesA = clientes.filter((c) => c.clase === 'A').map((c) => c.porSemana);
     const minA = ratesA.length ? Math.min(...ratesA) : null;
     const tarde = minA == null ? [] : clientes.filter((c) => c.clase !== 'A' && c.semanas < semanasTot && c.porSemana >= minA)
       .sort((a, b) => (b.porSemana - a.porSemana) || (a.puesto - b.puesto));
     const conRemitos = new Set(todos.map((c) => c.clave));
+    // Los del cluster X sin remitos en lo mirado no son «elegidos» que faltan: se cuentan aparte.
+    const sinRemitos = ctx.seguidos.filter((k) => !conRemitos.has(k)).map((k) => ctx.nombre(k));
     return {
+      ...textos,
       eje, n: clientes.length, tot, cortes: { A: corteA, B: corteB }, clientes, sinMedir, clases, cruce, deClase,
       conc: concentracion(xs), dim, grupos, tarde, minA,
       momento: ctx.momento, base: ctx.base, minOtros: ctx.minOtros,
       nElegidos: ctx.seguidos.length, noElegidos: eleg ? todos.filter((c) => !ctx.esSeguido(c.clave)).length : 0,
-      elegSinRemitos: ctx.seguidos.filter((k) => !conRemitos.has(k)).map((k) => ctx.nombre(k)),
-      familias: new Set(ctx.filas.map((r) => r.familia)).size,
-      productos: new Set(ctx.filas.map((r) => r.item)).size,
-      nFilas: ctx.filas.length, desde: ctx.desde, hasta: ctx.hasta, semanasTot,
+      elegSinRemitos: dentro ? [] : sinRemitos,
+      delClusterSinRemitos: dentro ? sinRemitos : [],
+      pisados,
+      familias: new Set(filasEsc.map((r) => r.familia)).size,
+      productos: new Set(filasEsc.map((r) => r.item)).size,
+      nFilas: filasEsc.length, desde: ctx.desde, hasta: ctx.hasta, semanasTot,
       qTot: sumar(todos, (c) => c.q), qSinKg: sumar(todos, (c) => c.qSinKg), qSinValor: sumar(todos, (c) => c.qSinValor),
     };
   },
 
   dibujar(d, { ancho = 900 } = {}) {
     const E = EJES[d.eje] || EJES.valor;
-    if (!d.nFilas) return sinDatos('No hay remitos para mirar', 'No hay remitos en lo que se está mirando. Probá con otras fechas u otra familia.');
+    if (!d.nFilas) {
+      // Hay remitos, pero no de los que van en la escalera: se dice de quién faltan.
+      if (d.nFilasTodo && d.dentro) return sinDatos('El cluster «' + d.dentro + '» no tiene remitos', 'Ninguno de los clientes del cluster «' + d.dentro + '» tiene remitos en lo que se está mirando. Probá con otras fechas, o compará contra «Todos los demás clientes».');
+      if (d.nFilasTodo && d.unidad === 'clusters') return sinDatos('Los clusters elegidos no tienen remitos', 'Ninguno de los clientes de los clusters elegidos tiene remitos en lo que se está mirando. Elegí otros clusters arriba, o probá con otras fechas.');
+      return sinDatos('No hay remitos para mirar', 'No hay remitos en lo que se está mirando. Probá con otras fechas u otra familia.');
+    }
+    if (d.pisados && d.pisados.length) return dibujarPisados(d, ancho, E);
     const avisos = armarAvisos(d);
     if (!d.n) {
       const txt = d.eje === 'valor'
@@ -371,8 +464,8 @@ const pareto = {
     const cru = dibujarCruce(d, lado ? WP + 28 : 0, lado ? 0 : par.h + 14, WG);
     const H = Math.round(lado ? Math.max(par.h, cru.h) : par.h + 14 + cru.h);
     const svg = svgDoc({ ancho: W, alto: H,
-      titulo: 'Pareto de ' + plural(d.n, 'cliente', 'clientes') + ': ' + plural(d.clases.A.n, 'hace', 'hacen') + ' el 80% del volumen',
-      desc: 'Cada barra es un cliente, del más grande al más chico, y arranca donde terminó la anterior. Abajo o al costado, cada clase contra el precio de los demás.',
+      titulo: 'Pareto de ' + plU(d, d.n) + ': ' + plural(d.clases.A.n, 'hace', 'hacen') + ' el 80% del volumen',
+      desc: 'Cada barra es un ' + u1(d) + ', del más grande al más chico, y arranca donde terminó la anterior. Abajo o al costado, cada clase contra el precio de los demás.',
       cuerpo: par.s + cru.s });
     const leyenda = [
       { color: colorDesvio(100 + SATURA * 0.6, SATURA), t: 'Paga más que los demás por lo mismo' },
@@ -380,7 +473,7 @@ const pareto = {
       { color: COLOR.tinta2, hueco: true, t: 'Hueca: no decidir con él todavía' },
     ];
     if (d.clientes.some((c) => c.estado === 'sin' || c.estado === 'noEleg')) {
-      leyenda.push({ color: COLOR.neutro, hueco: true, t: d.base === 'elegidos' ? 'Gris: no se compara (no elegido o sin precio)' : 'Gris: sin precio para comparar' });
+      leyenda.push({ color: COLOR.neutro, hueco: true, t: d.base === 'elegidos' && d.resaltar !== false ? 'Gris: no se compara (no elegido o sin precio)' : 'Gris: sin precio para comparar' });
     }
     return resultado({ svg, alto: H, kpis: armarKpis(d), leyenda, tabla: armarTabla(d, ancho, E), avisos, notas: armarNotas(d, par) });
   },
@@ -404,7 +497,9 @@ function tipDe(d, c, E) {
     'Por semana: ' + E.fmtLargo(c.porSemana) + ' (' + plural(c.semanas, 'semana', 'semanas') + ' desde su primer remito, el ' + fmtFecha(c.primero) + ')',
   ];
   if (c.o && c.o.indice != null && c.estado !== 'noEleg') return tipCliente(c.o, extra);
-  return [c.nombre, fmtNum(c.q) + ' bultos remitidos' + (c.q > c.qP ? ' (' + fmtNum(c.qP) + ' con precio)' : ''), ...extra,
+  // Un cluster dice cuántos clientes junta (lo mismo que tipCliente cuando hay índice).
+  const cuantos = c.nClientes != null ? ['Cluster de ' + plural(c.nClientes, 'cliente', 'clientes') + ' con remitos'] : [];
+  return [c.nombre, ...cuantos, fmtNum(c.q) + ' bultos remitidos' + (c.q > c.qP ? ' (' + fmtNum(c.qP) + ' con precio)' : ''), ...extra,
     'Sin precio comparable: ' + c.motivo].join('\n');
 }
 // El porcentaje al lado de la barra: a la derecha si entra; si no, a la izquierda; si tampoco,
@@ -437,9 +532,9 @@ function rotuloParte(fr, xa, xb, yt, X0, WP, lineas = []) {
   return texto(r.x, yt, t, { tam: 10.5, color: COLOR.tinta, halo: true });
 }
 function titulosClase(d, K) {
-  const z = d.clases[K], n = z.n, p = fmtParte(z.s), cl = plural(n, 'cliente', 'clientes');
+  const z = d.clases[K], n = z.n, p = fmtParte(z.s), cl = plU(d, n);
   if (K === 'A') {
-    return [(n === 1 ? 'A · un cliente que solo lleva el ' + p + ' del volumen' : 'A · los ' + fmtNum(n) + ' clientes que juntos llevan el ' + p + ' del volumen'),
+    return [(n === 1 ? 'A · un ' + u1(d) + ' que solo lleva el ' + p + ' del volumen' : 'A · los ' + plU(d, n) + ' que juntos llevan el ' + p + ' del volumen'),
       'A · ' + cl + ' = ' + p + ' del volumen', 'A · ' + cl + ' = ' + p, 'A · ' + fmtNum(n) + ' = ' + p];
   }
   if (K === 'B') {
@@ -456,9 +551,9 @@ function titulosClase(d, K) {
 export function rotulosCorte(d, xA, xB, WP) {
   const nAB = d.clases.A.n + d.clases.B.n;
   const w = (t) => anchoTexto(t, 11);
-  const a = [plural(d.clases.A.n, 'cliente', 'clientes') + ' = 80%', '80%'].find((t) => xA - 4 - w(t) >= 2) || '';
+  const a = [plU(d, d.clases.A.n) + ' = 80%', '80%'].find((t) => xA - 4 - w(t) >= 2) || '';
   const finA = xA + 4;   // el del 95% a la izquierda no puede pisar la línea del 80%
-  for (const t of [plural(nAB, 'cliente', 'clientes') + ' = 95%', '95%']) {
+  for (const t of [plU(d, nAB) + ' = 95%', '95%']) {
     if (xB + 4 + w(t) <= WP - 2) return { a, b: { t, ancla: 'start' } };
     if (xB - 4 - w(t) >= finA) return { a, b: { t, ancla: 'end' } };
   }
@@ -517,7 +612,7 @@ function dibujarPareto(d, WP, E) {
     } else {
       const fr = sumar(resto, (c) => c.s);
       const cuantos = restoKs.length > 1 ? ' (' + restoKs.map((K) => fmtNum(resto.filter((c) => c.clase === K).length) + ' ' + K).join(', ') + ')' : '';
-      const tip = 'Los otros ' + plural(resto.length, 'cliente', 'clientes') + cuantos + '\nJuntos: ' + fmtParte(fr) + ' del volumen ('
+      const tip = 'Los otros ' + plU(d, resto.length) + cuantos + '\nJuntos: ' + fmtParte(fr) + ' del volumen ('
         + E.fmtLargo(sumar(resto, (c) => c.x)) + ')\nUno por uno, en la tabla';
       s += '<g class="cpr-m" data-tip="' + escTip(tip) + '">'
         + '<rect x="0" y="' + it.y + '" width="' + LW + '" height="' + RH + '" fill="transparent"/>'
@@ -544,9 +639,9 @@ function estadoDe(o, corto = false) {
 }
 function motivoClase(d, K) {
   const z = d.clases[K];
-  if (!z.n) return 'ningún cliente en esta clase';
+  if (!z.n) return 'ningún ' + u1(d) + ' en esta clase';
   if (!otrasTxt(d, K)) return 'no hay otra clase con quien comparar';
-  if (d.base === 'elegidos') {
+  if (d.base === 'elegidos' && d.resaltar !== false) {
     const elegK = d.clientes.some((c) => c.clase === K && c.seguido), elegO = d.clientes.some((c) => c.clase !== K && c.seguido);
     if (!elegK) return 'ningún elegido en esta clase';
     if (!elegO) return 'ningún elegido en las otras clases';
@@ -574,7 +669,7 @@ function sinTxt(d, K, corto = false) {
 }
 function tipClase(d, K) {
   const z = d.clases[K], o = d.deClase[K], otras = otrasTxt(d, K);
-  const l = ['Clase ' + K + ': ' + plural(z.n, 'cliente', 'clientes') + ', ' + fmtParte(z.s) + ' del volumen'];
+  const l = ['Clase ' + K + ': ' + plU(d, z.n) + ', ' + fmtParte(z.s) + ' del volumen'];
   if (o.indice != null) {
     l.push('Contra ' + otras + ', por lo mismo: ' + fmtIndice(o.indice) + ' (' + fmtPct(o.indice - 100, 1, true) + ')');
     if (o.ic) l.push('Margen de error: entre ' + fmtIndice(o.ic.lo) + ' y ' + fmtIndice(o.ic.hi));
@@ -592,7 +687,7 @@ function cabezaAncha(d, K, x, y, w, h) {
   let s = '<g class="cpr-m" data-tip="' + escTip(tipClase(d, K)) + '">'
     + '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="6" fill="' + FONDO_CLASE + '"/>';
   s += texto(x + 10, y + 23, K, { tam: 17, peso: 700, color: COLOR.tinta });
-  s += texto(x + 30, y + 22, queEntre([plural(z.n, 'cliente', 'clientes'), fmtNum(z.n)], w - 38, 11.5), { tam: 11.5, peso: 600, color: COLOR.tinta });
+  s += texto(x + 30, y + 22, queEntre([plU(d, z.n), fmtNum(z.n)], w - 38, 11.5), { tam: 11.5, peso: 600, color: COLOR.tinta });
   s += texto(x + 10, y + 40, queEntre([fmtParte(z.s) + ' del volumen', fmtParte(z.s) + ' del vol.', fmtParte(z.s)], mx, 11), { tam: 11, color: COLOR.tinta });
   if (ct) {
     s += texto(x + 10, y + 56, queEntre([ct.largo, ct.medio, ct.corto], mx, 11), { tam: 11, color: COLOR.tinta });
@@ -608,7 +703,7 @@ function cabezaAncha(d, K, x, y, w, h) {
 }
 function cabezaAngosta(d, K, x, y, w) {
   const z = d.clases[K], o = d.deClase[K], ct = contraTxt(d, K), mx = w - 16;
-  const cl = plural(z.n, 'cliente', 'clientes');
+  const cl = plU(d, z.n);
   let s = '<g class="cpr-m" data-tip="' + escTip(tipClase(d, K)) + '">'
     + '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="34" rx="6" fill="' + FONDO_CLASE + '"/>';
   s += texto(x + 8, y + 14, queEntre([K + ' · ' + cl + ' · ' + fmtParte(z.s) + ' del volumen', K + ' · ' + cl + ' · ' + fmtParte(z.s), K + ' · ' + fmtNum(z.n)], mx, 11.5),
@@ -634,10 +729,10 @@ function celdaCruce(d, K, T, cx, cy, cw, ch) {
   if (sobra) s += texto(cx + cw - 7, cy + 32, '+' + fmtNum(cs.length - ver.length), { tam: 10.5, color: COLOR.tinta2, ancla: 'end' });
   const mx = cw - 14;
   if (!z.n) return s + texto(cx + 8, cy + 48, 'ninguno', { tam: 11, color: COLOR.tinta2 });
-  s += texto(cx + 8, cy + 48, queEntre([plural(z.n, 'cliente', 'clientes'), fmtNum(z.n)], mx, 11), { tam: 11, color: COLOR.tinta });
+  s += texto(cx + 8, cy + 48, queEntre([plU(d, z.n), fmtNum(z.n)], mx, 11), { tam: 11, color: COLOR.tinta });
   s += texto(cx + 8, cy + 62, queEntre([fmtParte(z.s) + ' del volumen', fmtParte(z.s) + ' del vol.', fmtParte(z.s)], mx, 11), { tam: 11, color: COLOR.tinta2 });
   const b = z.brecha, pl = fmtPlataCorta(Math.abs(b));
-  const lp = Math.abs(b) < 0.5 ? ['sin plata de más ni de menos', '$ 0'] : ['pagaron ' + pl + (b < 0 ? ' de menos' : ' de más'), pl + (b < 0 ? ' de menos' : ' de más'), (b < 0 ? '-' : '+') + pl];
+  const lp = Math.abs(b) < 0.5 ? ['sin plata de más ni de menos', '$ 0'] : [(z.n === 1 ? 'pagó ' : 'pagaron ') + pl + (b < 0 ? ' de menos' : ' de más'), pl + (b < 0 ? ' de menos' : ' de más'), (b < 0 ? '-' : '+') + pl];
   s += texto(cx + 8, cy + 76, queEntre(lp, mx, 11), { tam: 11, color: COLOR.tinta2 });
   return s;
 }
@@ -649,7 +744,7 @@ function dibujarCruce(d, X, Y, w) {
   const CW = (X + w - x0 - 2 * G) / 3;
   const CH = 88;
   let s = '', y = Y;
-  s += texto(X, y + 14, queEntre(['¿Los grandes pagan mejor? Cada cliente contra los demás, por lo mismo', '¿Los grandes pagan mejor?'], w - 4, 12.5), { tam: 12.5, peso: 600, color: COLOR.tinta });
+  s += texto(X, y + 14, queEntre(['¿Los grandes pagan mejor? Cada ' + u1(d) + ' contra los demás, por lo mismo', '¿Los grandes pagan mejor?'], w - 4, 12.5), { tam: 12.5, peso: 600, color: COLOR.tinta });
   s += texto(X, y + 30, queEntre(['El mismo producto, ' + (CUANDO[d.momento] || '') + ', contra los demás sin él', 'Contra los demás, por lo mismo'], w - 4, 11), { tam: 11, color: COLOR.tinta2 });
   y += 40;
   TRAMOS.forEach((T, j) => {
@@ -670,10 +765,10 @@ function dibujarCruce(d, X, Y, w) {
 // ── LAS FICHAS, LOS AVISOS Y LAS NOTAS ────────────────────────────────────────────
 function armarKpis(d) {
   const A = d.clases.A, c = d.conc, o = d.deClase.A;
-  const k = [kpi('Hacen el 80% del volumen', plural(A.n, 'cliente', 'clientes'), 'de ' + fmtNum(d.n) + ': son los A (juntos, ' + fmtParte(A.s) + ')')];
+  const k = [kpi('Hacen el 80% del volumen', plU(d, A.n), 'de ' + fmtNum(d.n) + ': son los A (juntos, ' + fmtParte(A.s) + ')')];
   if (d.n > 5) k.push(kpi('Los 5 más grandes', fmtParte(c.s5), 'del volumen; el más grande solo, ' + fmtParte(c.s1)));
   else k.push(kpi('El más grande', fmtParte(c.s1), 'del volumen: ' + d.clientes[0].nombre));
-  k.push(kpi('Es como depender de', plural(Math.max(1, Math.round(c.equivalentes)), 'cliente', 'clientes'), 'del mismo tamaño: cuanto menos, más depende de pocos'));
+  k.push(kpi('Es como depender de', plU(d, Math.max(1, Math.round(c.equivalentes))), 'del mismo tamaño: cuanto menos, más depende de pocos'));
   const otras = otrasTxt(d, 'A');
   if (o.indice == null) k.push(kpi('Los A, en precio', '—', motivoClase(d, 'A')));
   else {
@@ -684,7 +779,28 @@ function armarKpis(d) {
 }
 function armarAvisos(d) {
   const av = [];
-  if (d.base === 'elegidos') {
+  const fu = d.fuera || { n: 0 };
+  if (d.dentro) {
+    // «Sólo los del cluster X»: la escalera, las clases y el precio son de sus clientes.
+    // Con uno solo con remitos no hay «cada uno contra los otros» (revisión V1166: decía «sus 1 cliente»).
+    const nDentro = d.n + d.sinMedir.length;
+    av.push('Se mira **sólo el cluster «' + d.dentro + '»**: el volumen, las clases y el precio son de '
+      + (nDentro === 1 ? 'su único cliente con remitos, y no hay otro del cluster con quién comparar su precio.'
+        : 'sus ' + plural(nDentro, 'cliente', 'clientes') + ', y cada uno se compara contra los otros del cluster.')
+      + (fu.n ? ' ' + (fu.n === 1 ? 'El otro cliente' : 'Los otros ' + fmtNum(fu.n) + ' clientes') + ' (' + fmtParte(fu.s) + ' del volumen de lo que se está mirando) no ' + (fu.n === 1 ? 'entra' : 'entran') + ' en ninguna cuenta.' : ''));
+    if (d.delClusterSinRemitos.length) {
+      const ns = d.delClusterSinRemitos;
+      av.push((ns.length === 1 ? '**1 cliente del cluster** no tiene' : '**' + fmtNum(ns.length) + ' clientes del cluster** no tienen') + ' remitos en lo que se está mirando: '
+        + ns.slice(0, 3).join(', ') + (ns.length > 3 ? ' y ' + fmtNum(ns.length - 3) + ' más' : '') + '.');
+    }
+  } else if (d.unidad === 'clusters') {
+    if (d.base === 'elegidos') av.push('Se compara el precio **sólo entre los clusters elegidos**: cada uno contra los clientes de los otros clusters elegidos.');
+    if (fu.n) {
+      av.push('El 100% es lo de **los clusters elegidos**: ' + (fu.n === 1 ? '1 cliente' : fmtNum(fu.n) + ' clientes') + ' (' + fmtParte(fu.s) + ' del volumen de lo que se está mirando) no '
+        + (fu.n === 1 ? 'está' : 'están') + ' en ninguno y no ' + (fu.n === 1 ? 'entra' : 'entran') + ' en la escalera'
+        + (d.base === 'elegidos' ? ' ni en el precio.' : '; en el precio sí cuentan, entre los de afuera de cada cluster.'));
+    }
+  } else if (d.base === 'elegidos') {
     av.push(d.nElegidos
       ? 'Se compara el precio **sólo entre los clientes elegidos**: el volumen y las clases cuentan a todos, pero el precio sólo a los elegidos. '
         + (d.noElegidos === 1 ? 'El otro cliente no se compara (va en gris).' : 'Los otros ' + fmtNum(d.noElegidos) + ' clientes no se comparan (van en gris).')
@@ -704,7 +820,7 @@ function armarAvisos(d) {
     av.push('**' + fmtNum(d.qSinValor) + ' bultos** no se pudieron valorizar: de ese producto no hay ningún precio en lo que se está mirando. No cuentan en el volumen.');
   }
   if (d.n && d.sinMedir.length) {
-    av.push('**' + plural(d.sinMedir.length, 'cliente no entra', 'clientes no entran') + '** en el orden: ' + d.sinMedir[0].motivo + '. Están al final de la tabla.');
+    av.push('**' + plural(d.sinMedir.length, u1(d) + ' no entra', ((d && d.uN) || 'clientes') + ' no entran') + '** en el orden: ' + d.sinMedir[0].motivo + '. Están al final de la tabla.');
   }
   for (const nom of d.elegSinRemitos) av.push('**' + nom + '** (elegido) no tiene remitos en lo que se está mirando.');
   return av;
@@ -713,7 +829,7 @@ function armarNotas(d, par) {
   const notas = [];
   for (const K of CLASES) {
     const n = d.clases[K].n;
-    if (n) notas.push('**' + K + ' · ' + CLASE_TXT[K].t + ' (' + plural(n, 'cliente', 'clientes') + '):** ' + CLASE_TXT[K].d);
+    if (n) notas.push('**' + K + ' · ' + CLASE_TXT[K].t + ' (' + plU(d, n) + '):** ' + CLASE_TXT[K].d);
   }
   // Lo que dice el cruce, sólo con los sólidos (con un hueco no se decide).
   const firmes = (K, T) => d.clientes.filter((c) => c.clase === K && c.estado === T && c.solido);
@@ -732,7 +848,7 @@ function armarNotas(d, par) {
     const fam = d.dim === 'familia';
     const dimTxt = fam ? 'familia' : 'producto', unaDim = fam ? 'una familia' : 'un producto';
     const lo = gs.slice().sort((a, b) => (a.nA - b.nA) || (b.tot - a.tot))[0], hi = gs.slice().sort((a, b) => (b.nA - a.nA) || (b.tot - a.tot))[0];
-    const hace = (n) => (n === 1 ? 'hace ' : 'hacen ') + plural(n, 'cliente', 'clientes');
+    const hace = (n) => (n === 1 ? 'hace ' : 'hacen ') + plU(d, n);
     // «Cambia» sólo si cambia: con el mismo número en todas, se dice eso.
     let t = lo.nA === hi.nA ? '**Por ' + (fam ? 'fruta' : 'producto') + ':** en cada ' + dimTxt + ' el 80% lo ' + hace(lo.nA) + '.'
       : '**Cambia según ' + (fam ? 'la fruta' : 'el producto') + ':** en ' + lo.g + ' el 80% lo ' + hace(lo.nA) + '; en ' + hi.g + ', ' + fmtNum(hi.nA) + '.';
@@ -793,7 +909,7 @@ function tablaClientes(d, ancho, E) {
     ancho,
     columnas: [
       { t: '#', a: 'r', w: '5%' },
-      { t: 'Cliente', a: 'l', w: '20%' },
+      { t: mayus(u1(d)), a: 'l', w: '20%' },
       { t: 'Clase', a: 'c', w: '6%', tip: 'A: los que juntos llevan el 80% del volumen; B: hasta el 95%; C: el resto' },
       { t: E.col, a: 'r', w: '11%', tip: d.eje === 'valor' ? 'Cada bulto a lo que se pagó por lo mismo esa semana, entre todos los clientes' : '' },
       { t: '% del total', a: 'r', w: '7%' },
@@ -805,8 +921,8 @@ function tablaClientes(d, ancho, E) {
       { t: 'Confianza', a: 'l', w: '7%', partir: true, chica: false },
     ],
     filas,
-    pie: d.n ? ['', 'Total: ' + plural(d.n, 'cliente', 'clientes'), '', fX(d.tot), '100%', '', '', '', '', '', ''] : null,
-    vacio: 'No hay clientes en lo que se está mirando',
+    pie: d.n ? ['', 'Total: ' + plU(d, d.n), '', fX(d.tot), '100%', '', '', '', '', '', ''] : null,
+    vacio: 'No hay ' + ((d && d.uN) || 'clientes') + ' en lo que se está mirando',
   });
 }
 function tablaCruce(d, ancho) {
@@ -817,7 +933,7 @@ function tablaCruce(d, ancho) {
       if (!x.n) return '—';
       const ns = d.clientes.filter((c) => c.clase === K && c.estado === T).map((c) => c.nombre);
       const pl = Math.abs(x.brecha) < 0.5 ? '$ 0' : (x.brecha < 0 ? '−' : '+') + fmtPlataCorta(Math.abs(x.brecha));
-      return { t: plural(x.n, 'cliente', 'clientes') + (x.solidos < x.n ? ' (' + plural(x.n - x.solidos, 'hueco', 'huecos') + ')' : '') + ' · ' + fmtParte(x.s) + ' · ' + pl, tip: ns.join(', ') };
+      return { t: plU(d, x.n) + (x.solidos < x.n ? ' (' + plural(x.n - x.solidos, 'hueco', 'huecos') + ')' : '') + ' · ' + fmtParte(x.s) + ' · ' + pl, tip: ns.join(', ') };
     };
     const contra = o.indice == null ? motivoClase(d, K)
       : fmtIndice(o.indice) + ' (' + fmtPct(o.indice - 100, 1, true) + ' contra ' + otrasTxt(d, K) + ')' + (o.ic ? ', margen ' + fmtIndice(o.ic.lo) + ' a ' + fmtIndice(o.ic.hi) : '') + ' · ' + estadoDe(o);
@@ -828,7 +944,7 @@ function tablaCruce(d, ancho) {
     ancho,
     columnas: [
       { t: 'Clase', a: 'c', w: '7%' },
-      { t: 'Clientes', a: 'r', w: '8%' },
+      { t: mayus((d && d.uN) || 'clientes'), a: 'r', w: '8%' },
       { t: '% del volumen', a: 'r', w: '9%', chica: false },
       { t: 'La clase contra las otras', a: 'l', w: '22%', partir: true, tip: 'Lo que pagaron los de la clase contra lo que habrían pagado al precio de las otras clases, por lo mismo' },
       { t: TRAMO_TXT.menos.t + ' (' + TRAMO_TXT.menos.d + ')', a: 'l', w: '14%', partir: true },
@@ -843,7 +959,7 @@ function tablaGrupos(d, ancho, E) {
   const dimT = d.dim === 'familia' ? 'Familia' : 'Producto';
   const filas = d.grupos.map((g) => ({ celdas: [
     g.g, d.tot > 0 ? fmtParte(g.tot / d.tot) : '—', fmtNum(g.n),
-    g.n ? plural(g.nA, 'cliente', 'clientes') : (d.eje === 'kg' ? 'sin kilos' : '—'),
+    g.n ? plU(d, g.nA) : (d.eje === 'kg' ? 'sin kilos' : '—'),
     g.mayor ? link(g.mayor.clave, g.mayor.nombre) : '—', g.mayor ? fmtParte(g.mayor.s) : '—',
   ] }));
   return tablaHtml({
@@ -851,7 +967,7 @@ function tablaGrupos(d, ancho, E) {
     columnas: [
       { t: dimT, a: 'l', w: '26%', partir: true },
       { t: '% del volumen', a: 'r', w: '12%' },
-      { t: 'Clientes', a: 'r', w: '10%' },
+      { t: mayus((d && d.uN) || 'clientes'), a: 'r', w: '10%' },
       { t: 'Hacen el 80%', a: 'r', w: '14%' },
       { t: 'El más grande', a: 'l', w: '26%', partir: true },
       { t: 'Él solo', a: 'r', w: '12%', tip: 'Su parte del volumen ' + (d.dim === 'familia' ? 'de esta familia' : 'de este producto') },
@@ -868,21 +984,60 @@ function tablaLetras(d, ancho) {
   return tablaHtml({
     ancho,
     columnas: [
-      { t: 'Cliente', a: 'l', w: '26%' },
+      { t: mayus(u1(d)), a: 'l', w: '26%' },
       { t: 'En total', a: 'c', w: '10%' },
       ...gs.map((g, i) => ({ t: g.g, a: 'c', w: ancha + '%', tip: g.g, chica: i < 3 ? undefined : false })),
     ],
     filas,
   });
 }
+// ── CLUSTERS QUE SE PISAN: SIN ESCALERA ─────────────────────────────────────────────
+// «“Uno” y “Dos” comparten 2 clientes; …»
+export function pisadosTxt(d) {
+  const ps = d.pisados || [];
+  const uno = (p) => '«' + p.nombreA + '» y «' + p.nombreB + '» comparten ' + plural(p.n, 'cliente', 'clientes');
+  return ps.slice(0, 4).map(uno).join('; ') + (ps.length > 4 ? '; y ' + plural(ps.length - 4, 'par más', 'pares más') : '');
+}
+function dibujarPisados(d, ancho, E) {
+  const angosta = ancho < TABLA_ANGOSTA;
+  const nivel = fmtPct(NIVEL_MARGEN * 100);
+  const filas = d.cada.map((c) => ({ clave: c.clave, clase: c.o && c.o.solido ? '' : 'cpr-at-dudoso', celdas: [
+    link(c.clave, c.nombre), c.nClientes != null ? fmtNum(c.nClientes) : '—', (angosta || d.eje !== 'valor' ? E.fmt : E.fmtLargo)(c.x), fmtParte(c.s),
+    c.o ? { h: '<b>' + fmtIndice(c.o.indice) + '</b>' } : { t: '—', tip: c.motivo },
+    c.o && c.o.ic ? fmtIndice(c.o.ic.lo) + ' a ' + fmtIndice(c.o.ic.hi) : '—',
+    c.o ? estadoDe(c.o, angosta) : (angosta ? { t: 'Sin comparar', tip: c.motivo } : 'Sin comparar: ' + c.motivo),
+  ] }));
+  const tabla = '<div class="cpr-lbl">Cada cluster por su lado (no se suman)</div>' + tablaHtml({
+    ancho,
+    columnas: [
+      { t: 'Cluster', a: 'l', w: '26%', partir: true },
+      { t: 'Clientes', a: 'r', w: '9%' },
+      { t: E.col, a: 'r', w: '14%' },
+      { t: '% del volumen', a: 'r', w: '10%', tip: 'Su parte del volumen de los clientes de los clusters elegidos, contando a cada cliente una vez. No se suman: los que comparten clientes pasan del 100%' },
+      { t: 'Índice', a: 'r', w: '9%', tip: '100 = lo que pagan los clientes de afuera del cluster por lo mismo, en el mismo momento' },
+      { t: 'Margen ' + nivel, a: 'r', w: '14%', chica: false, tip: 'Entre estos dos números está el índice ' + nivelTxt() + ': lo que puede moverse por casualidad' },
+      { t: 'Confianza', a: 'l', w: '18%', partir: true },
+    ],
+    filas,
+    vacio: 'No hay clusters en lo que se está mirando',
+  });
+  return resultado({
+    vacio: { titulo: 'Los clusters elegidos se pisan: no se puede leer como Pareto',
+      texto: pisadosTxt(d) + '. Un cliente que está en dos clusters sumaría dos veces y la escalera pasaría del 100%: las clases A, B y C no querrían decir nada. Para verlo como Pareto, elegí arriba clusters que no compartan clientes. Abajo, cada cluster por su lado.' },
+    kpis: [kpi('Clientes en más de un cluster', fmtNum(d.compartidos), 'de los clusters elegidos: cada uno sumaría en todos los suyos')],
+    tabla,
+    avisos: armarAvisos(d),
+  });
+}
+
 function armarTabla(d, ancho, E) {
-  let h = '<div class="cpr-lbl">Cada cliente, del más grande al más chico</div>' + tablaClientes(d, ancho, E)
+  let h = '<div class="cpr-lbl">Cada ' + u1(d) + ', del más grande al más chico</div>' + tablaClientes(d, ancho, E)
     + '<div class="cpr-lbl" style="margin-top:14px">El cruce: cada clase por precio, contra los demás</div>' + tablaCruce(d, ancho);
   const gs = d.grupos.filter((g) => g.n > 0);
   if (gs.length > 1) {
     const dimP = d.dim === 'familia' ? 'familia' : 'producto';
     h += '<div class="cpr-lbl" style="margin-top:14px">Por ' + dimP + ': cuántos hacen el 80% en ' + (d.dim === 'familia' ? 'cada una' : 'cada uno') + '</div>' + tablaGrupos(d, ancho, E)
-      + '<div class="cpr-lbl" style="margin-top:14px">La letra de cada cliente en cada ' + dimP
+      + '<div class="cpr-lbl" style="margin-top:14px">La letra de cada ' + u1(d) + ' en cada ' + dimP
       + (gs.length > COLUMNAS_GRUPO ? ' (las ' + COLUMNAS_GRUPO + ' más grandes)' : '') + '</div>' + tablaLetras(d, ancho);
   }
   return h;

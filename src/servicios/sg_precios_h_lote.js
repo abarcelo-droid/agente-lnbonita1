@@ -73,7 +73,7 @@
 // avisa en las notas.
 
 import {
-  porCliente, referenciaEnCelda, ventanaDe, margenIndice, dispersion, hashTexto, mediana, sumar,
+  porCliente, referenciaEnCelda, ventanaDe, margenIndice, dispersion, pisoDeClientes, hashTexto, mediana, sumar,
   MIN_BULTOS_COMPARABLES, MIN_CELDAS, COBERTURA_MINIMA, NIVEL_MARGEN, nivelTxt, COLOR,
   fmtNum, fmtPlata, fmtPct, fmtIndice, fmtDia, fmtFecha, corto, esc, escTip,
   escalaLineal, ticksLindos, ejeX, TABLA_ANGOSTA, lineaRef, punto, barraH, texto, anchoTexto, cortarTexto,
@@ -97,8 +97,10 @@ const DENTRO_TXT = { lote: '', semana: 'en la misma semana', dia: 'el mismo día
 const n1 = (v) => Math.round(v * 10) / 10;
 // Orden fijo, sin depender del idioma de la máquina: el mismo dato, el mismo orden.
 const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+// anchoTexto mide la letra normal; en negrita, la del panel ocupa hasta 8% más (como en el corredor).
+const NEGRITA = 1.08;
 const plural = (n, uno, varios) => fmtNum(n) + ' ' + (n === 1 ? uno : varios);
-const losLlevaron = (n) => (n === 1 ? '1 lote lo llevaron' : fmtNum(n) + ' lotes los llevaron') + ' dos clientes o más';
+const losLlevaron = (n, q = QUIEN_CLIENTES) => (n === 1 ? '1 lote lo llevaron' : fmtNum(n) + ' lotes los llevaron') + ' dos ' + q.varios + ' o más';
 
 // Una partida vacía o hecha sólo de ceros es «sin partida».
 export function sinPartida(p) { return /^[\s0]*$/.test(String(p == null ? '' : p)); }
@@ -202,19 +204,26 @@ function tipLote(l) {
   return t.join('\n');
 }
 
-function tipPunto(c, l) {
-  return [
-    c.nombre,
-    nombreLote(l) + ' (' + fechasTxt(l.d0, l.d1) + ')',
+function tipPunto(c, l, q = QUIEN_CLIENTES) {
+  const t = [c.nombre];
+  // Un cluster: cuáles de sus clientes llevaron este lote con precio.
+  if (c.de) t.push((c.de.length === 1 ? 'Su cliente en este lote: ' : 'Sus clientes en este lote: ') + c.de.slice(0, 4).join(', ') + (c.de.length > 4 ? ' y ' + (c.de.length - 4) + ' más' : ''));
+  t.push(nombreLote(l) + ' (' + fechasTxt(l.d0, l.d1) + ')',
     plural(c.qP, 'bulto', 'bultos') + ' con precio' + (c.qSin > 0 ? ' (y ' + fmtNum(c.qSin) + ' sin precio todavía)' : ''),
-    'Pagó ' + fmtPlata(c.precio) + ' por bulto: ' + fmtPct(c.pos, 1, true) + ' contra el promedio del lote (' + fmtPlata(l.promedio) + ')',
-    'Los demás, sin él, pagaron ' + fmtPlata(c.ref) + ': ' + (Math.abs(c.vsOtros) < 0.05 ? 'lo mismo' : fmtPct(Math.abs(c.vsOtros), 1) + (c.vsOtros > 0 ? ' más' : ' menos') + ' que ellos'),
-  ].join('\n');
+    'Pagó ' + fmtPlata(c.precio) + ' por bulto: ' + fmtPct(c.pos, 1, true) + ' contra el promedio del lote (' + fmtPlata(l.promedio) + ')');
+  if (c.ref == null) t.push('Todos los clientes con precio de este lote están en ' + c.nombre + ': acá no tiene con quién compararse');
+  else {
+    t.push('Los demás, ' + (q.clusters ? 'sin sus clientes' : 'sin él') + ', pagaron ' + fmtPlata(c.ref) + ': '
+      + (Math.abs(c.vsOtros) < 0.05 ? 'lo mismo' : fmtPct(Math.abs(c.vsOtros), 1) + (c.vsOtros > 0 ? ' más' : ' menos') + ' que ellos'));
+  }
+  return t.join('\n');
 }
 
 function tipCli(o) {
-  const t = [o.nombre,
-    'Precio en los mismos lotes: ' + fmtIndice(o.indice) + ' (' + fmtPct(o.indice - 100, 1, true) + ' contra los demás)'];
+  const t = [o.nombre];
+  if (o.nClientes != null) t.push('Cluster de ' + plural(o.nClientes, 'cliente', 'clientes') + ' con remitos');
+  t.push(
+    'Precio en los mismos lotes: ' + fmtIndice(o.indice) + ' (' + fmtPct(o.indice - 100, 1, true) + ' contra los demás)');
   // El mismo renglón que tipCliente de la base (el nivel sale de NIVEL_MARGEN, nunca a mano).
   if (o.ic) t.push('Margen de error: entre ' + fmtIndice(o.ic.lo) + ' y ' + fmtIndice(o.ic.hi) + ' (' + nivelTxt(o.ic.nivel) + ')');
   t.push((o.plata >= 0 ? 'Pagó de más: ' : 'Pagó de menos: ') + fmtPlata(Math.abs(o.plata)));
@@ -273,6 +282,112 @@ function refVertical(x, yTop, yBot, etiqueta, x0, x1) {
     + texto(lx, yTop - 6, etiqueta, { tam: 11, color: COLOR.tinta2, ancla: 'middle', peso: 600, halo: true });
 }
 
+// ── QUIÉNES SE COMPARAN: CLIENTES O CLUSTERS (V1166) ────────────────────────────────
+// Con «Comparar: Clusters» cada cluster (y «Sin cluster») es una unidad que se compara como si
+// fuera un cliente: LO SUYO en un lote son los renglones de sus clientes, y LOS DEMÁS, los de los
+// clientes de la base que NO están en él. El total del lote cuenta cada CLIENTE una vez, y lo de
+// cada unidad lleva cuánto de lo suyo está en la base (qPB, impB, nPB): la forma de celdas() de
+// la base, así referenciaEnCelda resta a sus clientes una sola vez. Un cliente que está en dos
+// clusters suma en lo suyo de los dos, pero nunca se resta dos veces, y un cluster nunca se
+// compara contra sí mismo (AN/specs/CLUSTERS_BASE.md, puntos 2 a 4).
+// Con «Contra» restringido (sólo los elegidos, o sólo los del cluster X, que llega como elegidos)
+// se comparan las unidades elegidas, y los demás son los clientes de la base (ctx.enBase): la base
+// mira el CLIENTE, la elección es de la UNIDAD.
+function comparadaDe(ctx) {
+  return ctx.baseRestringida ? (u) => ctx.esSeguido(u) : () => true;
+}
+// Quién va destacado (en negrita, primero en el orden): los elegidos. Con clusters, de oficio están
+// todos elegidos y destacarlos a todos no distingue a nadie: entonces ninguno (revisión V1166).
+function destacadoDe(ctx) {
+  const todos = ctx.unidad === 'clusters' && Array.isArray(ctx.unidades) && (ctx.seguidos || []).length >= ctx.unidades.length;
+  return todos ? () => false : (u) => ctx.esSeguido(u);
+}
+function porUnidadEnLote(ctx, c, comparada) {
+  const enBase = ctx.enBase || (() => true);
+  const unidadesDe = ctx.unidadesDe || ((k) => [k]);
+  const tot = { q: 0, qP: 0, imp: 0, nP: 0 };
+  const cli = new Map();
+  for (const [k, x] of c.cli) {
+    if (!enBase(k)) continue;              // fuera de la base: no se compara ni es «los demás»
+    tot.q += x.q;
+    if (x.qP > 0) { tot.qP += x.qP; tot.imp += x.imp; tot.nP++; }
+    for (const u of unidadesDe(k)) {
+      if (!comparada(u)) continue;
+      let y = cli.get(u);
+      if (!y) { y = { q: 0, qP: 0, imp: 0, qSin: 0, qRaro: 0, qB: 0, qPB: 0, impB: 0, nPB: 0, de: [] }; cli.set(u, y); }
+      y.q += x.q; y.qP += x.qP; y.imp += x.imp; y.qSin += x.qSin; y.qRaro += x.qRaro;
+      // Todo lo de una unidad que se compara está en la base (sus clientes son de la base).
+      y.qB += x.q; y.qPB += x.qP; y.impB += x.imp;
+      if (x.qP > 0) { y.nPB++; y.de.push(k); }
+    }
+  }
+  return { tot, cli };
+}
+
+// Lote por lote: lo de cada unidad contra el promedio del lote y contra los demás. Devuelve los
+// lotes que se pueden poner cara a cara (alguna unidad tiene «los demás») y lo de cada unidad en
+// cada lote, para su índice.
+export function compararLotes(ctx, B) {
+  const comparada = comparadaDe(ctx);
+  const destacado = destacadoDe(ctx);
+  const porUnidades = ctx.unidad === 'clusters';
+  const lotes = [];
+  const porCli = new Map();
+  for (const c of B.celdas.values()) {
+    const e = porUnidadEnLote(ctx, c, comparada);
+    // Los demás del lote, sin ella (con clusters: sin ninguno de sus clientes).
+    const refs = new Map();
+    for (const [u, y] of e.cli) {
+      if (!(y.qP > 0)) continue;
+      const ref = referenciaEnCelda(e, u);
+      if (ref) refs.set(u, ref);
+    }
+    // Un lote se compara si alguna unidad tiene con quién: con clientes, dos clientes o más con
+    // precio; con clusters, clientes de dos clusters distintos.
+    if (!refs.size) continue;
+    const promedio = e.tot.imp / e.tot.qP;
+    const clientes = [], sinPrecio = [];
+    for (const [k, x] of e.cli) {
+      if (!(x.qP > 0)) { sinPrecio.push({ clave: k, nombre: ctx.nombre(k), q: x.q }); continue; }
+      const ref = refs.get(k) || null;   // null: todos los del lote con precio son suyos
+      const precio = x.imp / x.qP;
+      const p = { clave: k, nombre: ctx.nombre(k), seguido: destacado(k), q: x.q, qP: x.qP, qSin: x.qSin,
+        qRaro: x.qRaro, imp: x.imp, precio, pos: (precio / promedio - 1) * 100, ref: ref ? ref.precio : null,
+        vsOtros: ref ? (precio / ref.precio - 1) * 100 : null, nOtros: ref ? ref.nOtros : 0 };
+      if (porUnidades) p.de = x.de.map((kk) => ctx.nombreCliente(kk));
+      clientes.push(p);
+      if (!ref) continue;
+      let o = porCli.get(k);
+      if (!o) { o = { clave: k, nombre: ctx.nombre(k), seguido: destacado(k), pagado: 0, aRef: 0, qComp: 0, comparaciones: 0, porLote: new Map() }; porCli.set(k, o); }
+      o.pagado += x.imp; o.aRef += ref.precio * x.qP; o.qComp += x.qP; o.comparaciones++;
+      // Lo del cliente en cada lote, sumado (la unidad del margen), en la semana en que ese
+      // lote empezó a compararse: margenIndice sortea esas semanas enteras (porVentana).
+      const sem = ventanaDe(c.d0, 'semana');
+      const pl = o.porLote.get(c.lote) || { lote: c.lote, ventana: sem, imp: 0, aRef: 0, qP: 0 };
+      pl.imp += x.imp; pl.aRef += ref.precio * x.qP; pl.qP += x.qP;
+      if (sem < pl.ventana) pl.ventana = sem;
+      o.porLote.set(c.lote, pl);
+    }
+    clientes.sort((a, b) => (b.precio - a.precio) || cmp(a.clave, b.clave));
+    const max = clientes[0].precio, min = clientes[clientes.length - 1].precio;
+    lotes.push({ key: c.key, lote: c.lote, partida: c.partida, item: c.item, familia: c.familia, producto: c.producto,
+      env: c.env, envase: c.envase, verEnvase: c.verEnvase, ventana: c.ventana, partido: c.partido, d0: c.d0, d1: c.d1, loteD0: c.loteD0, loteD1: c.loteD1,
+      q: e.tot.q, qP: e.tot.qP, imp: e.tot.imp, nP: e.tot.nP, promedio, min, max, dif: (max - min) / promedio * 100,
+      clientes, sinPrecio, conElegido: clientes.some((x) => x.seguido) });
+  }
+  return { lotes, porCli };
+}
+
+// De quiénes se habla en pantalla: clientes o clusters, y qué se eligió en «Contra».
+const may = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+function quienDe(ctx) {
+  const uno = ctx.unidadTxt ? ctx.unidadTxt(1) : 'cliente', varios = ctx.unidadTxt ? ctx.unidadTxt(2) : 'clientes';
+  return { uno, varios, Uno: may(uno), Varios: may(varios), clusters: ctx.unidad === 'clusters',
+    cluster: ctx.baseCluster ? ctx.baseCluster.nombre : null, restringida: !!ctx.baseRestringida,
+    baseTxt: ctx.baseTxt || 'todos los demás' };
+}
+const QUIEN_CLIENTES = { uno: 'cliente', varios: 'clientes', Uno: 'Cliente', Varios: 'Clientes', clusters: false, cluster: null, restringida: false, baseTxt: 'todos los demás' };
+
 const lote = {
   id: 'lote',
   titulo: 'Mismo lote, distinto cliente',
@@ -289,8 +404,12 @@ const lote = {
     'Lo **sin precio todavía** cuenta en los bultos del lote y nunca en su precio.',
     'Una barra **hueca** no es para decidir: poca base (menos de 3 lotes o de 20 bultos comparados), más de la mitad de lo que llevó todavía sin precio, o una diferencia que puede ser casualidad.',
     'Un clic en un punto, en una barra o en un nombre de la tabla abre la ficha del cliente.',
+    'Con **Comparar: Clusters**, cada punto y cada barra es un cluster, contra lo que pagaron por el mismo lote **los clientes que no están en él**. Un lote cuenta si lo llevaron clientes de dos clusters distintos: un cliente que está en dos clusters, solo, no alcanza.',
+    'Con **Contra: sólo los del cluster X**, se comparan los clientes de ese cluster entre ellos; los demás no entran en la cuenta.',
   ],
-  usa: [],
+  // «Contra» (V1166): sólo los elegidos, o sólo los del cluster X, se comparan entre ellos.
+  usa: ['base'],
+  unidades: ['clientes', 'clusters'],
   controles: [
     { id: 'vista', t: 'Ver', tipo: 'seg', def: 'lotes', opciones: [{ v: 'lotes', t: 'Lote por lote' }, { v: 'clientes', t: 'Clientes' }] },
     { id: 'dentro', t: 'Comparar', tipo: 'seg', def: 'lote', opciones: DENTRO },
@@ -299,50 +418,29 @@ const lote = {
   analizar(ctx, op = {}) {
     const dentro = DENTRO.some((o) => o.v === op.dentro) ? op.dentro : 'lote';
     const vista = op.vista === 'clientes' ? 'clientes' : 'lotes';
+    const porUnidades = ctx.unidad === 'clusters';
     const B = armarLotes(ctx, dentro);
     const pc = porCliente(ctx);
+    const comparada = comparadaDe(ctx);
 
-    // ── Lote por lote: las celdas con al menos dos clientes con precio ──
-    const lotes = [];
-    const porCli = new Map();
-    for (const c of B.celdas.values()) {
-      if (c.tot.nP < 2) continue;
-      const promedio = c.tot.imp / c.tot.qP;
-      const clientes = [], sinPrecio = [];
-      for (const [k, x] of c.cli) {
-        if (!(x.qP > 0)) { sinPrecio.push({ clave: k, nombre: ctx.nombre(k), q: x.q }); continue; }
-        const ref = referenciaEnCelda(c, k);   // los demás del lote, sin él
-        const precio = x.imp / x.qP;
-        clientes.push({ clave: k, nombre: ctx.nombre(k), seguido: ctx.esSeguido(k), q: x.q, qP: x.qP, qSin: x.qSin,
-          qRaro: x.qRaro, imp: x.imp, precio, pos: (precio / promedio - 1) * 100, ref: ref.precio,
-          vsOtros: (precio / ref.precio - 1) * 100, nOtros: ref.nOtros });
-        let o = porCli.get(k);
-        if (!o) { o = { clave: k, nombre: ctx.nombre(k), seguido: ctx.esSeguido(k), pagado: 0, aRef: 0, qComp: 0, comparaciones: 0, porLote: new Map() }; porCli.set(k, o); }
-        o.pagado += x.imp; o.aRef += ref.precio * x.qP; o.qComp += x.qP; o.comparaciones++;
-        // Lo del cliente en cada lote, sumado (la unidad del margen), en la semana en que ese
-        // lote empezó a compararse: margenIndice sortea esas semanas enteras (porVentana).
-        const sem = ventanaDe(c.d0, 'semana');
-        const pl = o.porLote.get(c.lote) || { lote: c.lote, ventana: sem, imp: 0, aRef: 0, qP: 0 };
-        pl.imp += x.imp; pl.aRef += ref.precio * x.qP; pl.qP += x.qP;
-        if (sem < pl.ventana) pl.ventana = sem;
-        o.porLote.set(c.lote, pl);
-      }
-      clientes.sort((a, b) => (b.precio - a.precio) || cmp(a.clave, b.clave));
-      const max = clientes[0].precio, min = clientes[clientes.length - 1].precio;
-      lotes.push({ key: c.key, lote: c.lote, partida: c.partida, item: c.item, familia: c.familia, producto: c.producto,
-        env: c.env, envase: c.envase, verEnvase: c.verEnvase, ventana: c.ventana, partido: c.partido, d0: c.d0, d1: c.d1, loteD0: c.loteD0, loteD1: c.loteD1,
-        q: c.tot.q, qP: c.tot.qP, imp: c.tot.imp, nP: c.tot.nP, promedio, min, max, dif: (max - min) / promedio * 100,
-        clientes, sinPrecio, conElegido: clientes.some((x) => x.seguido) });
-    }
+    // ── Lote por lote, y lo de cada unidad en sus lotes ──
+    const { lotes, porCli } = compararLotes(ctx, B);
     // Primero los lotes de los clientes elegidos (son los que se están mirando), después los
     // de más bultos compartidos. Es sólo el orden del dibujo: las cuentas incluyen todos.
     lotes.sort((a, b) => (b.conElegido - a.conElegido) || (b.qP - a.qP) || cmp(a.key, b.key));
 
     // ── Cada cliente: su índice de lote ──
     // La casualidad de toda la cartera, medida sobre lo mismo que se sortea (lo de cada cliente
-    // en cada lote, por semana): el piso del margen, como en comparables() de la base.
+    // en cada lote, por semana): el piso del margen, como en comparables() de la base. Con
+    // clusters, la de los clusters con el piso de la de los clientes (pisoDeClientes de la base:
+    // con pocos clusters hay muy pocos grupos para medirla, y un cluster junta clientes que no
+    // negocian juntos).
     const unidades = new Map([...porCli.values()].map((o) => [o.clave, [...o.porLote.values()]]));
-    const disp = dispersion([...unidades.values()]);
+    let disp = dispersion([...unidades.values()]);
+    if (porUnidades && ctx.comoClientes) {
+      const deClientes = compararLotes(ctx.comoClientes(), B).porCli;
+      disp = pisoDeClientes(disp, dispersion([...deClientes.values()].map((o) => [...o.porLote.values()])));
+    }
     const clientes = [];
     for (const o of porCli.values()) {
       const s = pc.get(o.clave) || { q: 0, qP: 0, qSin: 0, cobPrecio: 0 };
@@ -355,6 +453,7 @@ const lote = {
         cobertura: s.qP > 0 ? o.qComp / s.qP : 0,
         ic: margenIndice(porLoteCli, { semilla: hashTexto(o.clave), sigma: disp }),
       };
+      if (s.nClientes != null) x.nClientes = s.nClientes;
       x.pocaBase = x.qComp < MIN_BULTOS_COMPARABLES || x.nLotes < MIN_CELDAS;
       x.provisorio = x.cobPrecio < COBERTURA_MINIMA;
       x.firme = !!(x.ic && (x.ic.lo > 100 || x.ic.hi < 100));
@@ -364,12 +463,34 @@ const lote = {
     clientes.sort((a, b) => (b.indice - a.indice) || cmp(a.clave, b.clave));
 
     // ── Los que no se pueden comparar, con su motivo ──
+    // Por lote: los clientes con precio que están en la base, las unidades que se comparan entre
+    // ellos, y cuáles tienen «otros» (algún cliente con precio que no es de ella). Con clientes,
+    // un lote tiene otros si lo llevaron dos clientes o más; con clusters, si lo llevaron clientes
+    // de por lo menos dos clusters DISTINTOS: un lote que llevó un solo cliente que está en dos
+    // clusters no tiene con quién compararse.
+    const enBase = ctx.enBase || (() => true);
+    const unidadesDe = ctx.unidadesDe || ((k) => [k]);
+    const miembros = ctx.miembros || ((k) => new Set([k]));
     const compartio = new Set(), conPartida = new Set();
+    let lotesConPrecio = 0, lotesVarios = 0, lotesPartidos = 0;
     for (const L of B.porLote.values()) {
-      for (const k of L.cliP) { conPartida.add(k); if (L.cliP.size >= 2) compartio.add(k); }
+      const ks = [...L.cliP].filter((k) => enBase(k));
+      if (!ks.length) continue;
+      lotesConPrecio++;
+      const us = new Set();
+      for (const k of ks) for (const u of unidadesDe(k)) if (comparada(u)) us.add(u);
+      let varios = false;
+      for (const u of us) {
+        conPartida.add(u);
+        const m = miembros(u);
+        if (ks.some((k) => !m.has(k))) { compartio.add(u); varios = true; }
+      }
+      if (varios) { lotesVarios++; if (L.partido) lotesPartidos++; }
     }
     const afuera = [];
+    let noComparados = 0;
     for (const s of pc.values()) {
+      if (!comparada(s.clave)) { noComparados++; continue; }
       if (porCli.has(s.clave)) continue;
       let motivo;
       if (!(s.qP > 0)) motivo = s.qRaro > 0 && !(s.qSin > 0) ? 'su precio quedó afuera por raro' : 'todo sin precio todavía';
@@ -377,17 +498,19 @@ const lote = {
       // Con «todo el lote», compartir y no compararse sólo pasa en un lote partido por semana.
       // («compartido», en las fichas de arriba, es comparado: acá no se usa la palabra).
       else if (compartio.has(s.clave)) motivo = 'otros llevaron sus lotes, pero no ' + (DENTRO_TXT[dentro] || 'en la misma semana');
-      else motivo = 'nadie más llevó sus lotes con precio';
+      // «nadie más», «ningún otro elegido», «ningún otro del cluster «X»», «nadie de afuera del cluster»...
+      else motivo = (ctx.ningunOtroTxt || 'nadie más') + ' llevó sus lotes con precio';
       afuera.push({ clave: s.clave, nombre: s.nombre, q: s.q, qP: s.qP, qSin: s.qSin, motivo });
     }
     afuera.sort((a, b) => (b.q - a.q) || cmp(a.clave, b.clave));
 
     // ── El resumen ──
-    const lotesConPrecio = [...B.porLote.values()].filter((L) => L.cliP.size >= 1).length;
-    const lotesVarios = [...B.porLote.values()].filter((L) => L.cliP.size >= 2).length;
-    const lotesPartidos = [...B.porLote.values()].filter((L) => L.partido && L.cliP.size >= 2).length;
     const lotesCompartidos = new Set(lotes.map((l) => l.lote)).size;
-    const qPTotal = sumar([...pc.values()], (s) => s.qP);
+    const comparadas = [...pc.values()].filter((s) => comparada(s.clave));
+    // Los bultos con precio que se podrían comparar. Con clusters, de los renglones (un cliente de
+    // dos clusters no se cuenta dos veces); con clientes, lo de cada uno.
+    const qPTotal = porUnidades ? sumar(ctx.filas, (r) => (r.conPrecio && enBase(r.clave) ? r.q : 0)) : sumar(comparadas, (s) => s.qP);
+    // Los bultos con precio de los lotes que se comparan: cada CLIENTE una vez (el total del lote).
     const qPComp = sumar(lotes, (l) => l.qP);
     // El que más plata pagó de menos por la misma fruta. Primero entre los que tienen base
     // (3 lotes y 20 bultos o más): una ficha de arriba es para decidir, y con dos lotes no se
@@ -401,36 +524,51 @@ const lote = {
       if (peor) break;
     }
 
+    const q = quienDe(ctx);
+    const conPrecioComp = comparadas.filter((s) => s.qP > 0).length;
     let vacio = null;
     if (!ctx.filas.length) {
       vacio = { titulo: 'No hay remitos para mirar', texto: 'No hay remitos en lo que se está mirando. Probá con otras fechas u otra familia.' };
     } else if (B.sinPartida.filas === ctx.filas.length) {
       vacio = { titulo: 'Los remitos no traen número de partida',
         texto: 'Ninguno de los ' + fmtNum(ctx.filas.length) + ' renglones trae la partida, así que no se puede saber qué fruta salió del mismo lote. Las otras herramientas comparan el mismo producto en la misma semana.' };
+    } else if ((q.clusters || q.restringida) && conPrecioComp < 2) {
+      // Con clusters o con «Contra» restringido, hacen falta dos que se puedan comparar.
+      vacio = q.cluster
+        ? { titulo: 'Hace falta más de un cliente', texto: 'El cluster «' + q.cluster + '» necesita al menos dos clientes con remitos con precio en lo que se está mirando para compararlos entre sí.' }
+        : q.clusters
+          ? { titulo: 'Hace falta más de un cluster', texto: 'Para comparar por clusters hacen falta al menos dos clusters con remitos con precio en lo que se está mirando' + (q.restringida ? ': elegí arriba al menos dos.' : '.') }
+          : { titulo: 'Hace falta más de un cliente', texto: 'Con «Contra: sólo los elegidos» se comparan sólo los clientes elegidos, y hacen falta al menos dos con remitos con precio en lo que se está mirando: elegí arriba al menos dos.' };
     } else if (!lotesConPrecio) {
       vacio = { titulo: 'Todavía no hay precios',
         texto: 'Los ' + fmtNum(sumar(ctx.filas, (r) => r.q)) + ' bultos remitidos están sin precio todavía (consignación sin liquidar). Cuando se liquiden, se van a poder comparar.' };
     } else if (!lotes.length) {
       vacio = lotesVarios && dentro !== 'lote'
-        ? { titulo: 'Ningún lote se vendió a dos clientes ' + DENTRO_TXT[dentro],
-          texto: losLlevaron(lotesVarios) + ', pero no ' + DENTRO_TXT[dentro] + '. Probá con «todo el lote».' }
+        ? { titulo: 'Ningún lote se vendió a dos ' + q.varios + ' ' + DENTRO_TXT[dentro],
+          texto: losLlevaron(lotesVarios, q) + ', pero no ' + DENTRO_TXT[dentro] + '. Probá con «todo el lote».' }
         : lotesVarios
-          ? { titulo: 'Ningún lote se vendió a dos clientes en la misma semana',
-            texto: losLlevaron(lotesVarios) + ', pero ' + (lotesVarios === 1 ? 'se vendió' : 'se vendieron') + ' a lo largo de más de 7 días y nunca a dos en la misma semana: para entonces la fruta y el mercado ya no eran los mismos. Las otras herramientas comparan el mismo producto en la misma semana.' }
-          : { titulo: 'Cada partida se vendió a un solo cliente',
-            texto: (lotesConPrecio === 1 ? 'Hay 1 lote con precio y lo llevó un solo cliente' : 'Hay ' + fmtNum(lotesConPrecio) + ' lotes con precio y cada uno lo llevó un solo cliente') + ': no hay con quién ponerlo cara a cara. Para comparar clientes entre sí, usá la matriz o el ranking de precio, que comparan el mismo producto en la misma semana.' };
+          ? { titulo: 'Ningún lote se vendió a dos ' + q.varios + ' en la misma semana',
+            texto: losLlevaron(lotesVarios, q) + ', pero ' + (lotesVarios === 1 ? 'se vendió' : 'se vendieron') + ' a lo largo de más de 7 días y nunca a dos en la misma semana: para entonces la fruta y el mercado ya no eran los mismos. Las otras herramientas comparan el mismo producto en la misma semana.' }
+          : q.clusters
+            ? { titulo: 'Ningún lote lo llevaron clusters distintos',
+              texto: (lotesConPrecio === 1 ? 'Hay 1 lote con precio y lo llevaron clientes de un mismo cluster' : 'Hay ' + fmtNum(lotesConPrecio) + ' lotes con precio y cada uno lo llevaron clientes de un mismo cluster')
+                + ': no hay con quién ponerlo cara a cara. Un cliente que está en dos clusters no alcanza: la fruta es la de un solo cliente.' }
+            : { titulo: 'Cada partida se vendió a un solo cliente' + (q.restringida ? ' de ' + q.baseTxt : ''),
+              texto: (lotesConPrecio === 1 ? 'Hay 1 lote con precio y lo llevó un solo cliente' : 'Hay ' + fmtNum(lotesConPrecio) + ' lotes con precio y cada uno lo llevó un solo cliente') + ': no hay con quién ponerlo cara a cara. Para comparar clientes entre sí, usá la matriz o el ranking de precio, que comparan el mismo producto en la misma semana.' };
     }
 
     return {
       dentro, vista, vacio, lotes, clientes, afuera,
       peor: peor ? peor.clave : null,
       dispersion: disp,
+      quien: q,
       resumen: {
         lotesConPrecio, lotesVarios, lotesPartidos, lotesCompartidos, comparaciones: lotes.length,
         sinPartida: B.sinPartida, qPTotal, qPComp, cobertura: qPTotal > 0 ? qPComp / qPTotal : 0,
         difTipica: mediana(lotes.map((l) => l.dif)),
-        clientesConPrecio: [...pc.values()].filter((s) => s.qP > 0).length,
+        clientesConPrecio: conPrecioComp,
         clientesComp: clientes.length,
+        noComparados,
       },
     };
   },
@@ -447,8 +585,9 @@ const lote = {
     const g = d.vista === 'clientes' ? dibujarClientes(d, W) : dibujarLotes(d, W);
     const avisos = [];
     const r = d.resumen;
+    const q = d.quien || QUIEN_CLIENTES;
     if (r.cobertura < 0.2) {
-      avisos.push('Sólo el **' + fmtPct(r.cobertura * 100) + ' de los bultos con precio** se puede poner cara a cara con otro cliente del mismo lote: esta comparación alcanza a una parte chica de las ventas. Para el resto, la matriz y el ranking de precio comparan el mismo producto en la misma semana.');
+      avisos.push('Sólo el **' + fmtPct(r.cobertura * 100) + ' de los bultos con precio** se puede poner cara a cara con otro ' + q.uno + ' del mismo lote: esta comparación alcanza a una parte chica de las ventas. Para el resto, la matriz y el ranking de precio comparan el mismo producto en la misma semana.');
     }
     if (d.vista === 'clientes') {
       // Las barras que se DIBUJAN (con más de 30 clientes, no todos): «la mitad de las barras»
@@ -457,6 +596,12 @@ const lote = {
       const barras = d.clientes.filter((c) => dib.has(c.clave));
       const dudosos = barras.filter((c) => !c.solido).length;
       if (dudosos > barras.length / 2) avisos.push('Más de la mitad de las barras son **huecas** (pocos lotes compartidos, mucho todavía sin precio o una diferencia que puede ser casualidad). Con más fechas la comparación se afirma.');
+    }
+    // Con «Contra» restringido, los que no se eligieron no se comparan: se cuentan acá (no van a
+    // «Sin comparar» con un motivo que no es).
+    if (r.noComparados > 0) {
+      avisos.push('Se compara sólo entre ' + q.baseTxt + ': ' + plural(r.noComparados, 'otro ' + q.uno, 'otros ' + q.varios) + ' con remitos no '
+        + (r.noComparados === 1 ? 'entra' : 'entran') + ' en la cuenta.');
     }
     return resultado({
       svg: g.svg, alto: g.alto, kpis, tabla, avisos, notas: g.notas.concat(notas), leyenda: g.leyenda,
@@ -467,6 +612,7 @@ const lote = {
 
 // ── LOTE POR LOTE: un renglón por lote, un punto por cliente ────────────────────────
 function dibujarLotes(d, W) {
+  const q = d.quien || QUIEN_CLIENTES;
   const filas = d.lotes.slice(0, MAX_LOTES_GRAFICO);
   // Angosto (un teléfono): el rótulo va arriba de los puntos, a todo el ancho.
   const angosto = W < 560;
@@ -493,7 +639,7 @@ function dibujarLotes(d, W) {
     if (i % 2) s += '<rect x="0" y="' + (Y0 + i * RH) + '" width="' + W + '" height="' + RH + '" fill="' + COLOR.cuadrante + '"/>';
   });
   s += ejeX(sx, { y: Y1, y0: Y0, ticks, fmt: fmtX,
-    titulo: angosto ? 'Contra el promedio de su lote' : 'Cuánto pagó cada cliente contra el promedio de su lote' });
+    titulo: angosto ? 'Contra el promedio de su lote' : 'Cuánto pagó cada ' + q.uno + ' contra el promedio de su lote' });
   if (marcasArriba) {
     for (const t of ticks) if (Math.abs(t) > 1e-9) s += texto(sx(t), Y0 - 8, fmtX(t), { tam: 11, color: COLOR.tinta2, ancla: 'middle' });
   }
@@ -527,7 +673,7 @@ function dibujarLotes(d, W) {
       const x = xDe(c.pos);
       const color = c.pos > 0.05 ? COLOR.mas : c.pos < -0.05 ? COLOR.menos : COLOR.neutro;
       if (color === COLOR.neutro) hayIguales = true;
-      s += punto(x, yc, { r: 5, color, tip: tipPunto(c, l), clave: c.clave });
+      s += punto(x, yc, { r: 5, color, tip: tipPunto(c, l, q), clave: c.clave });
       if (Math.abs(c.pos) > m) s += texto(c.pos > 0 ? x + 9 : x - 9, yc + 4, c.pos > 0 ? '▶' : '◀', { tam: 9, color: COLOR.tinta2, ancla: c.pos > 0 ? 'start' : 'end' });
       puntos.push({ x, y: yc, clave: c.clave });
     }
@@ -545,11 +691,11 @@ function dibujarLotes(d, W) {
   if (corte > 0) s += texto(angosto ? X0 : 6, Y1 + 60, 'y ' + plural(corte, 'lote', 'lotes') + ' más en la tabla', { tam: 11, color: COLOR.tinta2 });
 
   const svg = svgDoc({ ancho: W, alto: H, titulo: 'Mismo lote, distinto cliente: ' + plural(filas.length, 'lote', 'lotes'),
-    desc: 'Cada renglón es un lote vendido a dos clientes o más; cada punto es lo que pagó uno de ellos contra el promedio del lote.', cuerpo: s });
+    desc: 'Cada renglón es un lote vendido a dos ' + q.varios + ' o más; cada punto es lo que pagó uno de ellos contra el promedio del lote.', cuerpo: s });
   const notas = [];
   if (corte > 0) {
     notas.push('Se dibujan los ' + filas.length + ' lotes con más bultos compartidos'
-      + (filas.some((l) => l.conElegido) ? ', empezando por los que llevó algún cliente elegido' : '')
+      + (filas.some((l) => l.conElegido) ? ', empezando por los que llevó algún ' + q.uno + ' elegido' : '')
       + '; y ' + plural(corte, 'lote', 'lotes') + ' más en la tabla.');
   }
   const leyenda = [
@@ -563,6 +709,7 @@ function dibujarLotes(d, W) {
 
 // ── CLIENTES: el índice de lote de cada uno, en barras desde 100 ────────────────────
 function dibujarClientes(d, W) {
+  const q = d.quien || QUIEN_CLIENTES;
   let lista = d.clientes;
   if (lista.length > MAX_CLIENTES_GRAFICO) {
     // Si no entran todos: los elegidos siempre, y después los de más bultos comparados.
@@ -595,7 +742,7 @@ function dibujarClientes(d, W) {
     const color = c.indice >= 100 ? COLOR.mas : COLOR.menos;
     const tip = tipCli(c);
     s += '<g class="cpr-m" data-tip="' + escTip(tip) + '" data-clave="' + esc(c.clave) + '">'
-      + texto(LW, yc + 4, cortarTexto(c.nombre, LW - 6), { tam: 11, color: COLOR.tinta, ancla: 'end', peso: c.seguido ? 700 : 400 })
+      + texto(LW, yc + 4, cortarTexto(c.nombre, (LW - 6) / (c.seguido ? NEGRITA : 1)), { tam: 11, color: COLOR.tinta, ancla: 'end', peso: c.seguido ? 700 : 400 })
       + '<rect x="0" y="' + top + '" width="' + (LW + 4) + '" height="' + RH + '" fill="transparent"/></g>';
     s += barraH(sx(100), xDe(c.indice), yc - BAR / 2, BAR, { color, tip, clave: c.clave, hueco: !c.solido });
     const xt = xDe(c.indice);
@@ -603,12 +750,12 @@ function dibujarClientes(d, W) {
       { tam: 11, color: COLOR.tinta, ancla: c.indice >= 100 ? 'start' : 'end', halo: true });
     if (conLotes) s += texto(W - 6, yc + 4, plural(c.nLotes, 'lote', 'lotes'), { tam: 10.5, color: COLOR.tinta2, ancla: 'end' });
   });
-  if (corte > 0) s += texto(6, Y1 + 60, 'y ' + plural(corte, 'cliente', 'clientes') + ' más en la tabla', { tam: 11, color: COLOR.tinta2 });
+  if (corte > 0) s += texto(6, Y1 + 60, 'y ' + plural(corte, q.uno, q.varios) + ' más en la tabla', { tam: 11, color: COLOR.tinta2 });
 
-  const svg = svgDoc({ ancho: W, alto: H, titulo: 'Índice de lote de ' + plural(lista.length, 'cliente', 'clientes'),
-    desc: 'Cada barra es un cliente: lo que pagó contra lo que pagaron los demás por los mismos lotes. 100 = lo mismo.', cuerpo: s });
+  const svg = svgDoc({ ancho: W, alto: H, titulo: 'Índice de lote de ' + plural(lista.length, q.uno, q.varios),
+    desc: 'Cada barra es un ' + q.uno + ': lo que pagó contra lo que pagaron los demás por los mismos lotes. 100 = lo mismo.', cuerpo: s });
   const notas = [];
-  if (corte > 0) notas.push('Se dibujan los ' + lista.length + ' clientes con más bultos comparados (los elegidos, siempre); y ' + plural(corte, 'cliente', 'clientes') + ' más en la tabla.');
+  if (corte > 0) notas.push('Se dibujan los ' + lista.length + ' ' + q.varios + ' con más bultos comparados (los elegidos, siempre); y ' + plural(corte, q.uno, q.varios) + ' más en la tabla.');
   return {
     svg, alto: H, notas, dibujados: lista.map((c) => c.clave), escala: [lo, hi],
     leyenda: [
@@ -622,23 +769,25 @@ function dibujarClientes(d, W) {
 // ── LAS FICHAS DE ARRIBA ────────────────────────────────────────────────────────────
 function armarKpis(d) {
   const r = d.resumen;
+  const q = d.quien || QUIEN_CLIENTES;
   const peor = d.peor ? d.clientes.find((c) => c.clave === d.peor) : null;
   return [
     kpi('Lotes compartidos', fmtNum(r.lotesCompartidos), 'de ' + plural(r.lotesConPrecio, 'lote', 'lotes') + ' con precio'
       + (d.dentro === 'lote' ? '' : ' (' + DENTRO_TXT[d.dentro] + ')')),
     kpi('Diferencia dentro de un lote', r.difTipica == null ? '—' : fmtPct(r.difTipica, 1),
       'típica (la mediana) entre el que más y el que menos pagó la misma fruta'),
-    kpi('Clientes con lotes compartidos', fmtNum(r.clientesComp), 'de ' + fmtNum(r.clientesConPrecio) + ' con precio'),
+    kpi(q.Varios + ' con lotes compartidos', fmtNum(r.clientesComp), 'de ' + fmtNum(r.clientesConPrecio) + ' con precio'),
     peor
       ? kpi('El que más paga de menos', corto(peor.nombre, 24), 'pagó ' + fmtPlata(-peor.plata) + ' menos que los demás por la misma fruta, en '
         + plural(peor.nLotes, 'lote', 'lotes') + (peor.pocaBase ? ' (poca base)' : peor.provisorio ? ' (provisorio)' : !peor.firme ? ' (puede ser casualidad)' : ''), 'menos')
-      : kpi('El que más paga de menos', 'Nadie', 'ningún cliente pagó menos que los demás por el mismo lote'),
+      : kpi('El que más paga de menos', 'Nadie', 'ningún ' + q.uno + ' pagó menos que los demás por el mismo lote'),
   ];
 }
 
 // ── LAS NOTAS ───────────────────────────────────────────────────────────────────────
 function armarNotas(d) {
   const r = d.resumen;
+  const q = d.quien || QUIEN_CLIENTES;
   const n = [];
   if (d.lotes.length) {
     n.push('**Por qué es la comparación más limpia:** el mismo lote es la misma fruta (misma calidad, mismo calibre, mismo origen), así que la diferencia de precio es el cliente y no la mercadería.');
@@ -649,18 +798,25 @@ function armarNotas(d) {
   const varios = r.lotesVarios - r.lotesCompartidos;
   if (d.dentro === 'lote' && r.lotesPartidos > 0) {
     const uno = r.lotesPartidos === 1;
-    n.push('**' + plural(r.lotesPartidos, 'lote', 'lotes') + '** con dos clientes o más ' + (uno ? 'se vendió' : 'se vendieron')
+    n.push('**' + plural(r.lotesPartidos, 'lote', 'lotes') + '** con dos ' + q.varios + ' o más ' + (uno ? 'se vendió' : 'se vendieron')
       + ' a lo largo de más de 7 días: ' + (uno ? 'se compara' : 'se comparan') + ' semana por semana, para que no gane el que compró cuando el mercado estaba más alto.'
       + (varios <= 0 ? ''
-        : varios >= r.lotesPartidos ? (uno ? ' No tuvo dos clientes con precio en la misma semana: queda sin comparar.' : ' Ninguno tuvo dos clientes con precio en la misma semana: quedan sin comparar.')
-          : ' ' + fmtNum(varios) + (varios === 1 ? ' de ellos no tuvo dos clientes con precio en la misma semana: queda sin comparar.' : ' de ellos no tuvieron dos clientes con precio en la misma semana: quedan sin comparar.')));
+        : varios >= r.lotesPartidos ? (uno ? ' No tuvo dos ' + q.varios + ' con precio en la misma semana: queda sin comparar.' : ' Ninguno tuvo dos ' + q.varios + ' con precio en la misma semana: quedan sin comparar.')
+          : ' ' + fmtNum(varios) + (varios === 1 ? ' de ellos no tuvo dos ' + q.varios + ' con precio en la misma semana: queda sin comparar.' : ' de ellos no tuvieron dos ' + q.varios + ' con precio en la misma semana: quedan sin comparar.')));
   } else if (varios > 0) {
-    n.push((varios === 1 ? 'Otro lote lo llevaron' : 'Otros ' + fmtNum(varios) + ' lotes los llevaron') + ' dos clientes o más, pero no ' + DENTRO_TXT[d.dentro] + ': no se ponen cara a cara.');
+    n.push((varios === 1 ? 'Otro lote lo llevaron' : 'Otros ' + fmtNum(varios) + ' lotes los llevaron') + ' dos ' + q.varios + ' o más, pero no ' + DENTRO_TXT[d.dentro] + ': no se ponen cara a cara.');
   }
   const solos = r.lotesConPrecio - r.lotesVarios;
   if (solos > 0 && d.lotes.length) {
-    n.push(solos === 1 ? '1 lote con precio fue a un solo cliente: no hay con quién compararlo.'
-      : fmtNum(solos) + ' lotes con precio fueron a un solo cliente cada uno: no hay con quién compararlos.');
+    // Con clusters: un lote que llevaron sólo clientes de un mismo cluster (uno que está en dos
+    // clusters no alcanza: la fruta es la de un solo cliente).
+    if (q.clusters) {
+      n.push(solos === 1 ? '1 lote con precio lo llevaron sólo clientes de un mismo cluster: no hay con quién compararlo.'
+        : fmtNum(solos) + ' lotes con precio los llevaron sólo clientes de un mismo cluster: no hay con quién compararlos.');
+    } else {
+      n.push(solos === 1 ? '1 lote con precio fue a un solo cliente: no hay con quién compararlo.'
+        : fmtNum(solos) + ' lotes con precio fueron a un solo cliente cada uno: no hay con quién compararlos.');
+    }
   }
   if (r.sinPartida.q > 0) n.push(plural(r.sinPartida.q, 'bulto vino', 'bultos vinieron') + ' sin número de partida: no entran acá (sí en las otras herramientas).');
   return n;
@@ -683,6 +839,7 @@ const linkCli = (clave, nombre) => '<a class="cpr-at-cli" data-clave="' + esc(cl
 // La partida, las fechas y el producto van juntos en la columna «Lote», como en el rótulo del
 // gráfico: en tres columnas sueltas no entraban a 720 px sin cortar los encabezados.
 function tablaLotes(d, ancho) {
+  const q = d.quien || QUIEN_CLIENTES;
   const angosta = ancho < TABLA_ANGOSTA;
   const filas = [];
   for (const l of d.lotes.slice(0, MAX_LOTES_TABLA)) {
@@ -707,7 +864,7 @@ function tablaLotes(d, ancho) {
   return tablaHtml({
     columnas: [
       { t: 'Lote', a: 'l', tip: 'Partida · fechas de las ventas con precio · producto' },
-      { t: 'Clientes (contra el promedio del lote)', a: 'l', w: angosta ? '50%' : '31%' },
+      { t: q.Varios + ' (contra el promedio del lote)', a: 'l', w: angosta ? '50%' : '31%' },
       { t: 'Bultos', a: 'r', w: '9%', chica: false, tip: 'Bultos con precio del lote' },
       { t: 'Mínimo', a: 'r', w: '12%', chica: false, tip: 'El que menos pagó, por bulto' },
       { t: 'Máximo', a: 'r', w: '12%', chica: false, tip: 'El que más pagó, por bulto' },
@@ -715,11 +872,12 @@ function tablaLotes(d, ancho) {
       { t: 'Dife\u00adrencia', a: 'r', w: angosta ? '22%' : '11%', tip: '(máximo − mínimo) / promedio del lote' },
     ],
     filas, ancho,
-    vacio: 'Ningún lote tiene dos clientes con precio para comparar',
+    vacio: 'Ningún lote tiene dos ' + q.varios + ' con precio para comparar',
   });
 }
 
 function tablaClientes(d, ancho) {
+  const q = d.quien || QUIEN_CLIENTES;
   const angosta = ancho < TABLA_ANGOSTA;
   const filas = [];
   for (const c of d.clientes) {
@@ -735,7 +893,7 @@ function tablaClientes(d, ancho) {
   }
   return tablaHtml({
     columnas: [
-      { t: 'Cliente', a: 'l' }, { t: 'Lotes', a: 'r', w: '7%', chica: false },
+      { t: q.Uno, a: 'l' }, { t: 'Lotes', a: 'r', w: '7%', chica: false },
       { t: 'Bultos comparados', a: 'r', w: '15%', chica: false },
       { t: 'Índice', a: 'r', w: angosta ? '18%' : '9%', tip: '100 = lo que pagaron los demás por los mismos lotes' },
       { t: 'Margen ' + fmtPct(NIVEL_MARGEN * 100), a: 'r', w: '15%', chica: false,
@@ -744,7 +902,7 @@ function tablaClientes(d, ancho) {
       { t: 'Confianza', a: 'l', w: angosta ? '26%' : '16%' },
     ],
     filas, ancho,
-    vacio: 'Ningún cliente compartió un lote con otro',
+    vacio: 'Ningún ' + q.uno + ' compartió un lote con otro',
   });
 }
 
@@ -752,6 +910,7 @@ function tablaClientes(d, ancho) {
 // de arriba eran seis rayas por renglón y el motivo, apretado en la última columna, ocupaba
 // tres líneas a 720 px.
 function tablaAfuera(d, ancho) {
+  const q = d.quien || QUIEN_CLIENTES;
   const filas = d.afuera.map((a) => ({ clave: a.clave, clase: 'cpr-at-afuera', celdas: [
     { h: linkCli(a.clave, a.nombre) },
     { t: fmtNum(a.q), tip: fmtNum(a.qP) + ' con precio' + (a.q > a.qP ? ' y ' + fmtNum(a.q - a.qP) + ' sin precio' : '') },
@@ -759,7 +918,7 @@ function tablaAfuera(d, ancho) {
   ] }));
   return tablaHtml({
     columnas: [
-      { t: 'Cliente', a: 'l' }, { t: 'Bultos', a: 'r', w: '14%', tip: 'Bultos remitidos en lo que se está mirando' },
+      { t: q.Uno, a: 'l' }, { t: 'Bultos', a: 'r', w: '14%', tip: 'Bultos remitidos en lo que se está mirando' },
       { t: 'Por qué no se compara', a: 'l', w: '50%' },
     ],
     filas, ancho,
@@ -769,7 +928,7 @@ function tablaAfuera(d, ancho) {
 function armarTabla(d, ancho) {
   const sub = (t) => '<div style="font-size:11px;font-weight:600;color:#64748b;text-transform:uppercase;letter-spacing:.02em;margin:12px 0 6px">' + esc(t) + '</div>';
   const porLote = sub('Por lote' + (d.dentro === 'lote' ? '' : ' (' + DENTRO_TXT[d.dentro] + ')')) + '<div class="cpr-lote-tl">' + tablaLotes(d, ancho) + '</div>';
-  const porCli = sub('Por cliente') + '<div class="cpr-lote-tc">' + tablaClientes(d, ancho) + '</div>';
+  const porCli = sub('Por ' + (d.quien || QUIEN_CLIENTES).uno) + '<div class="cpr-lote-tc">' + tablaClientes(d, ancho) + '</div>';
   const afuera = d.afuera.length ? sub('Sin comparar') + tablaAfuera(d, ancho) : '';
   return ESTILOS_TABLA + (d.vista === 'clientes' ? porCli + porLote : porLote + porCli) + afuera;
 }

@@ -75,6 +75,17 @@
 // casualidad que el embudo pueda medir.
 //
 // En pantalla no se dice «celda»: se dice «producto-semana» (unidadCelda de la base).
+//
+// CON «COMPARAR: CLUSTERS» (V1166, contrato en AN/specs/CLUSTERS_BASE.md) cada punto es un
+// cluster, contra los clientes de AFUERA de él (comparables por unidad: un cluster nunca se
+// compara contra sí mismo y un cliente compartido no se resta dos veces). La casualidad no puede
+// salir sólo de los clusters: con 2 o 3 hay muy pocos para medirla, y un cluster junta clientes
+// que se compensan y salta menos que cada uno sin negociar junto (ver «LA CASUALIDAD CON
+// CLUSTERS» en la base). Por eso, igual que la base:
+//   · σ es la de comparables(), que ya trae el piso de los clientes (pisoDeClientes);
+//   · el ajuste por semanas parecidas (φ) es el MAYOR entre el de los clusters y el de los
+//     clientes (ctx.comoClientes()), y lo mismo los grados de libertad con que se midió.
+// «Contra lo común» sigue siendo entre las unidades que se dibujan (es lo común entre ELLAS).
 
 import {
   comparables, porCliente, sumar, fmtNum, fmtPlata, fmtPlataCorta, fmtPct, fmtIndice, escalaLineal, escalaLog,
@@ -224,15 +235,24 @@ export function phiEntre(puntos, sigma) {
 }
 
 // El motivo tiene que ser LA razón. Con «sólo los elegidos», el que se queda sin con quién
-// compararse es porque ningún OTRO ELEGIDO llevó lo mismo (los demás quizá sí).
-function motivoAfuera(c, base) {
+// compararse es porque ningún OTRO ELEGIDO llevó lo mismo (los demás quizá sí). ctx.ningunOtroTxt
+// lo dice según la base y lo que se compara («nadie más», «ningún otro del cluster «X»», «nadie de
+// afuera del cluster»...).
+function motivoAfuera(c, ctx) {
   if (!(c.qP > 0)) return c.qRaro > 0 && !(c.qSin > 0) ? 'sus precios quedaron afuera por raros' : 'todo sin precio todavía';
-  return base === 'elegidos' ? 'ningún otro elegido llevó lo mismo en el mismo momento' : 'nadie más llevó lo mismo en el mismo momento';
+  return ctx.ningunOtroTxt + ' llevó lo mismo en el mismo momento';
 }
 
 const lleno = (p) => p.veredicto === 'mas' || p.veredicto === 'menos';
 const fmtSigma = (s) => '±' + fmtNum(s * 100, 1) + '%';
 const clientes = (n) => n + (n === 1 ? ' cliente' : ' clientes');
+// «cliente» o «cluster», según lo que se compara (d.unidad).
+const uTxt = (d, n) => (d.unidad === 'clusters' ? (n === 1 ? 'cluster' : 'clusters') : (n === 1 ? 'cliente' : 'clientes'));
+const uN = (d, n) => n + ' ' + uTxt(d, n);
+// Las celdas válidas de cada unidad que encontró la base.
+const gruposDe = (comp) => [...comp.values()].filter((o) => o.indice != null).map((o) => o.celdas.filter(celdaValida));
+// El mayor de dos φ (null si no se pudo medir).
+const mayor = (a, b) => (a.phi == null ? b : b.phi == null ? a : (b.phi > a.phi ? b : a));
 
 // ══ LA HERRAMIENTA ═══════════════════════════════════════════════════════════════════
 const embudo = {
@@ -253,6 +273,7 @@ const embudo = {
     'Un clic en un punto abre la ficha del cliente, producto por producto.',
   ],
   usa: ['momento', 'base'],
+  unidades: ['clientes', 'clusters'],
   controles: [
     { id: 'ajuste', t: 'Embudo', tipo: 'seg', def: 'si', opciones: [
       { v: 'si', t: 'Ajustado' }, { v: 'no', t: 'Sin ajustar' }, { v: 'comun', t: 'Contra lo común' }] },
@@ -262,14 +283,15 @@ const embudo = {
     const modo = MODOS.includes(op.ajuste) ? op.ajuste : 'si';
     const comp = comparables(ctx);
     const pc = porCliente(ctx);
+    const porClusters = ctx.unidad === 'clusters';
     const puntos = [], afuera = [], grupos = [];
     let noElegidos = 0;
     for (const c of pc.values()) {
       // Con «sólo los elegidos», los demás no se miden: se cuentan y se dice (no van de a uno).
-      if (ctx.base === 'elegidos' && !ctx.esSeguido(c.clave)) { noElegidos++; continue; }
+      if (ctx.baseRestringida && !ctx.esSeguido(c.clave)) { noElegidos++; continue; }
       const o = comp.get(c.clave);
       if (!o || o.indice == null) {
-        afuera.push({ clave: c.clave, nombre: c.nombre, q: c.q, qP: c.qP, qSin: c.qSin, motivo: motivoAfuera(c, ctx.base) });
+        afuera.push({ clave: c.clave, nombre: c.nombre, q: c.q, qP: c.qP, qSin: c.qSin, motivo: motivoAfuera(c, ctx) });
         continue;
       }
       const cs = o.celdas.filter(celdaValida);
@@ -278,15 +300,18 @@ const embudo = {
         clave: c.clave, nombre: c.nombre, q: c.q, qP: c.qP, qSin: c.qSin,
         indice: o.indice, brecha: o.brecha, qComp: o.qComp, nCeldas: cs.length, cobertura: o.cobertura,
         nef: baseEfectiva(cs), pocaBase: !!o.pocaBase, provisorio: !!o.provisorio, cobPrecio: o.cobPrecio,
-        seguido: ctx.esSeguido(c.clave), firmeMatriz: !!o.solido,
+        seguido: ctx.esSeguido(c.clave), firmeMatriz: !!o.solido, nClientes: c.nClientes,
       });
     }
 
-    // La casualidad es la de la base (la misma que el piso del margen de la matriz).
-    const gl = gradosDe(grupos);
+    // La casualidad es la de la base (la misma que el piso del margen de la matriz). Con clusters,
+    // también la de los clientes: los grados de libertad y el ajuste, los mayores de los dos.
+    const gruposCli = porClusters ? gruposDe(comparables(ctx.comoClientes())) : null;
+    const gl = porClusters ? Math.max(gradosDe(grupos), gradosDe(gruposCli)) : gradosDe(grupos);
     const s0 = comp.dispersion ? comp.dispersion.celdas : null;
     const disp = s0 != null && gl > 1e-9 ? { sigma: s0, gl } : { sigma: null, gl: 0 };
-    const ruido = disp.sigma > 0 ? phiRuido(grupos, disp.sigma) : { phi: null, k: 0 };
+    const ruido = !(disp.sigma > 0) ? { phi: null, k: 0 }
+      : porClusters ? mayor(phiRuido(grupos, disp.sigma), phiRuido(gruposCli, disp.sigma)) : phiRuido(grupos, disp.sigma);
     const sigmaAjustada = disp.sigma == null ? null : disp.sigma * Math.sqrt(Math.max(1, ruido.phi == null ? 1 : ruido.phi));
     // Contra lo común: σ·√φ = √(promedio recortado de ln²(índice/100)·n), que no depende de σ.
     // Se calcula así para que también ande si σ diera 0.
@@ -331,9 +356,25 @@ const embudo = {
     const resumido = (p) => ({ clave: p.clave, nombre: p.nombre, indice: p.indice, nef: p.nef, lim95: p.lim95 });
     const ejemplo = chico && grande ? { chico: resumido(chico), grande: resumido(grande) } : null;
 
+    // Los clientes que están en más de un cluster medido: su plata suma en cada uno.
+    const compartidos = new Set();
+    if (porClusters) {
+      const conRemitos = porCliente(ctx.comoClientes());
+      for (let i = 0; i < puntos.length; i++) {
+        for (let j = i + 1; j < puntos.length; j++) {
+          for (const k of ctx.comparten(puntos[i].clave, puntos[j].clave)) if (conRemitos.has(k)) compartidos.add(k);
+        }
+      }
+    }
+    // Con «Sólo los del cluster X» o con clusters, faltan si hay menos de dos con remitos.
+    const elegidosConRemitos = [...pc.keys()].filter((k) => ctx.esSeguido(k)).length;
     return {
       modo, momento: ctx.momento, base: ctx.base,
-      faltanElegidos: ctx.base === 'elegidos' && ctx.seguidos.length < 2,
+      faltanElegidos: ctx.baseRestringida && (porClusters || ctx.baseCluster ? elegidosConRemitos : ctx.seguidos.length) < 2,
+      // Lo que se compara y contra quién, para los textos (dibujar no recibe siempre el ctx).
+      unidad: ctx.unidad, baseRestringida: ctx.baseRestringida, baseTxt: ctx.baseTxt,
+      baseCluster: ctx.baseCluster ? ctx.baseCluster.nombre : null,
+      nUnidades: pc.size, compartidos: compartidos.size,
       sigma: disp.sigma, gl: disp.gl, phiRuido: ruido.phi, kRuido: ruido.k,
       sigmaAjustada, phiEntre: pe, sigmaComun, sigmaUsada,
       puntos, afuera, noElegidos, resumen, ejemplo,
@@ -347,10 +388,15 @@ const embudo = {
     const avisos = avisosDe(d);
     if (!d.puntos.length) {
       let t;
-      if (d.faltanElegidos) t = 'Con «Contra: sólo los clientes elegidos» hacen falta al menos dos clientes elegidos arriba. Elegí más, o compará contra todos los demás.';
-      else if (d.afuera.length) t = 'Hay ' + clientes(d.afuera.length) + ' con remitos, pero ninguno se puede comparar: o está todo sin precio todavía, o nadie más llevó lo mismo en el mismo momento. Probá con «el mismo mes» o con más fechas.';
-      else t = 'No hay remitos en lo que se está mirando. Probá con otras fechas u otra familia.';
-      return resultado({ vacio: { titulo: 'No hay clientes para poner en el embudo', texto: t }, tabla: d.afuera.length ? tabla : '', avisos });
+      if (d.unidad === 'clusters' && d.nUnidades < 2) t = 'Para comparar clusters hacen falta al menos dos clusters con remitos (los clientes que no están en ningún cluster cuentan como «Sin cluster»). Armá otro cluster, o probá con otras fechas.';
+      else if (d.faltanElegidos && d.baseCluster) t = 'El cluster «' + d.baseCluster + '» necesita al menos dos clientes con remitos en lo que se está mirando para comparar a sus clientes entre ellos.';
+      else if (d.faltanElegidos && d.unidad === 'clusters') t = 'Con «Contra: sólo los elegidos» hacen falta al menos dos clusters elegidos con remitos. Elegí más, o compará contra todos los demás.';
+      else if (d.faltanElegidos) t = 'Con «Contra: sólo los clientes elegidos» hacen falta al menos dos clientes elegidos arriba. Elegí más, o compará contra todos los demás.';
+      else if (d.afuera.length) {
+        t = 'Hay ' + uN(d, d.afuera.length) + ' con remitos, pero ninguno se puede comparar: o está todo sin precio todavía, o '
+          + (d.unidad === 'clusters' ? 'nadie de afuera del cluster' : 'nadie más') + ' llevó lo mismo en el mismo momento. Probá con «el mismo mes» o con más fechas.';
+      } else t = 'No hay remitos en lo que se está mirando. Probá con otras fechas u otra familia.';
+      return resultado({ vacio: { titulo: 'No hay ' + uTxt(d, 2) + ' para poner en el embudo', texto: t }, tabla: d.afuera.length ? tabla : '', avisos });
     }
     if (d.sigmaUsada == null) {
       return resultado({
@@ -518,8 +564,8 @@ const embudo = {
     for (const e of puestas) s += texto(e.x, e.y, e.texto, { tam: 11, color: COLOR.tinta, ancla: e.ancla, halo: true, clase: 'cpr-lbl-pt' });
     const sinNombre = [...importantes].filter((k) => !puestas.some((e) => e.clave === k)).length;
 
-    const svg = svgDoc({ ancho: W, alto: H, titulo: 'Embudo de confianza de ' + clientes(d.puntos.length),
-      desc: 'Cada punto es un cliente: hacia la derecha más base comparable, hacia arriba paga más que los demás por lo mismo. Las curvas marcan hasta dónde llega '
+    const svg = svgDoc({ ancho: W, alto: H, titulo: 'Embudo de confianza de ' + uN(d, d.puntos.length),
+      desc: 'Cada punto es un ' + uTxt(d, 1) + ': hacia la derecha más base comparable, hacia arriba paga más que los demás por lo mismo. Las curvas marcan hasta dónde llega '
         + (d.modo === 'comun' ? 'lo común entre clientes.' : 'la casualidad.'), cuerpo: s });
 
     return resultado({
@@ -540,6 +586,7 @@ const embudo = {
 // veredicto es el del embudo. Dos medidas en el mismo globito se contradirían.
 function tipEmbudo(p, V, fuera, momento) {
   const l = [p.nombre];
+  if (p.nClientes != null) l.push('Cluster de ' + fmtNum(p.nClientes) + (p.nClientes === 1 ? ' cliente' : ' clientes') + ' con remitos');
   l.push(fmtNum(p.q) + ' bultos remitidos' + (p.q > p.qP ? ' (' + fmtNum(p.qP) + ' con precio)' : ''));
   l.push('Precio comparable: ' + fmtIndice(p.indice) + ' (' + fmtPct(p.indice - 100, 1, true) + ' contra los demás)' + (fuera ? ', fuera de escala' : ''));
   l.push('Base: ' + fmtNum(p.nef, 1) + ' (' + fmtNum(p.qComp) + ' bultos en ' + fmtNum(p.nCeldas) + ' ' + unidadCelda(momento, p.nCeldas) + ' comparados)');
@@ -565,11 +612,11 @@ function kpisDe(d, V) {
   else if (d.modo === 'si' && d.phiRuido > 1) sub = 'lo que salta por casualidad el precio de un cliente ' + de1aOtro + ' (ajustado ×' + fmtNum(Math.sqrt(d.phiRuido), 2) + ')';
   else sub = 'lo que salta por casualidad el precio de un cliente ' + de1aOtro;
   return [
-    kpi(comun ? 'Pagan más que lo común' : 'Pagan más, de verdad', clientes(r.mas.n),
+    kpi(comun ? 'Pagan más que lo común' : 'Pagan más, de verdad', uN(d, r.mas.n),
       'afuera del embudo, por arriba' + (r.mas.brecha > 0 ? ': ' + fmtPlataCorta(r.mas.brecha) + ' de más' : ''), 'mas'),
-    kpi(comun ? 'Pagan menos que lo común' : 'Pagan menos, de verdad', clientes(r.menos.n),
-      r.menos.brecha < 0 ? 'pagaron ' + fmtPlataCorta(-r.menos.brecha) + ' menos que los demás por lo mismo' : 'afuera del embudo, por abajo', 'menos'),
-    kpi(V.adentro, clientes(r.adentro), 'adentro del embudo' + extra),
+    kpi(comun ? 'Pagan menos que lo común' : 'Pagan menos, de verdad', uN(d, r.menos.n),
+      r.menos.brecha < 0 ? (r.menos.n === 1 ? 'pagó ' : 'pagaron ') + fmtPlataCorta(-r.menos.brecha) + ' menos que los demás por lo mismo' : 'afuera del embudo, por abajo', 'menos'),
+    kpi(V.adentro, uN(d, r.adentro), 'adentro del embudo' + extra),
     kpi(comun ? 'Lo común entre clientes' : 'Dispersión típica', fmtSigma(d.sigmaUsada), sub),
   ];
 }
@@ -594,7 +641,7 @@ function notasDe(d, V, sinNombre) {
   const conVeredicto = d.puntos.filter((p) => !p.pocaBase && !p.provisorio).length;
   if (conVeredicto && !comun) {
     const e95 = conVeredicto * (1 - NIVEL_MARGEN);
-    notas.push('**Con muchos clientes, alguno cae afuera por casualidad:** con ' + clientes(conVeredicto) + ', al ' + P95 + ' pueden caer afuera '
+    notas.push('**Con muchos ' + uTxt(d, 2) + ', alguno cae afuera por casualidad:** con ' + uN(d, conVeredicto) + ', al ' + P95 + ' pueden caer afuera '
       + (e95 < 1.5 ? 'uno o ninguno' : 'unos ' + Math.round(e95)) + ' sin que signifique nada; afuera del ' + P998 + ', ninguno. '
       + (d.resumen.muyClaro === 1 ? 'Hay 1 afuera del ' + P998 + ': ése es de verdad sin duda.'
         : 'Hay ' + d.resumen.muyClaro + ' afuera del ' + P998 + (d.resumen.muyClaro ? ': ésos son de verdad sin duda.' : '.')));
@@ -635,7 +682,10 @@ function notasDe(d, V, sinNombre) {
   const dm = d.resumen.distintosMatriz || [];
   if (!comun && dm.length) {
     const nom = dm.slice(0, 3).map((x) => corto(x.nombre, 28)).join(', ') + (dm.length > 3 ? ' y ' + (dm.length - 3) + ' más' : '');
-    notas.push('**No coincide con la matriz en ' + dm.length + ' de ' + clientes(d.puntos.length) + '** (' + nom + '): ' + notaMatriz(m));
+    notas.push('**No coincide con la matriz en ' + dm.length + ' de ' + uN(d, d.puntos.length) + '** (' + nom + '): ' + notaMatriz(m));
+  }
+  if (d.unidad === 'clusters') {
+    notas.push('**Clusters:** cada punto es un cluster, contra los clientes de afuera de él. La casualidad nunca se toma más chica que la de los clientes: un cluster junta clientes que no negocian juntos.');
   }
   if (sinNombre > 0) notas.push(sinNombre === 1 ? '1 nombre no entró en el gráfico sin pisarse: está en el globito y en la tabla.'
     : sinNombre + ' nombres no entraron en el gráfico sin pisarse: están en el globito y en la tabla.');
@@ -662,8 +712,16 @@ function avisosDe(d) {
   // «Todo el período» y «el mismo mes» los avisa el catálogo (AVISO_MOMENTO), con el mismo texto
   // en todas las herramientas.
   if (d.sigma != null && d.gl < POCOS_GL) avisos.push('La casualidad se midió con **muy pocos ' + unidadCelda(d.momento, 2) + ' repetidos**: el embudo es aproximado. Con más fechas se afirma.');
-  if (d.puntos.length && d.resumen.poca > d.puntos.length / 2) avisos.push('Más de la mitad de los clientes tienen **poca base** (' + pocaTxt(d.momento) + '): van huecos y sin veredicto. Con más fechas, o con «el mismo mes», la comparación se afirma.');
-  if (d.noElegidos > 0 && !d.faltanElegidos) avisos.push('Se comparan sólo entre los clientes elegidos; ' + (d.noElegidos === 1 ? 'el otro cliente no entra' : 'los otros ' + d.noElegidos + ' clientes no entran') + '. Para verlos a todos, elegí «Contra: todos los demás clientes».');
+  if (d.puntos.length && d.resumen.poca > d.puntos.length / 2) avisos.push('Más de la mitad de los ' + uTxt(d, 2) + ' tienen **poca base** (' + pocaTxt(d.momento) + '): van huecos y sin veredicto. Con más fechas, o con «el mismo mes», la comparación se afirma.');
+  if (d.noElegidos > 0 && !d.faltanElegidos) {
+    const entre = d.unidad === 'clusters' ? 'Se comparan sólo entre los clusters elegidos, cada uno contra los clientes de los otros clusters elegidos'
+      : d.baseCluster ? 'Se comparan sólo entre ' + d.baseTxt : 'Se comparan sólo entre los clientes elegidos';
+    avisos.push(entre + '; ' + (d.noElegidos === 1 ? 'el otro ' + uTxt(d, 1) + ' no entra' : 'los otros ' + uN(d, d.noElegidos) + ' no entran') + '. Para verlos a todos, elegí «Contra: todos los demás clientes».');
+  }
+  if (d.unidad === 'clusters' && d.compartidos > 0) {
+    avisos.push((d.compartidos === 1 ? '**1 cliente está** en más de un cluster: su plata cuenta' : '**' + fmtNum(d.compartidos) + ' clientes están** en más de un cluster: la plata de cada uno cuenta')
+      + ' en todos sus clusters. En el precio, cada cluster se compara sólo contra los clientes de afuera de él.');
+  }
   return avisos;
 }
 
@@ -699,7 +757,7 @@ function tablaEmbudo(d, V, ancho) {
   return tablaHtml({
     ancho,
     columnas: [
-      { t: 'Cliente', a: 'l', partir: true },
+      { t: d.unidad === 'clusters' ? 'Cluster' : 'Cliente', a: 'l', partir: true },
       { t: 'Bultos', a: 'r', w: '9%', chica: false },
       { t: 'Índice', a: 'r', w: angosta ? '13%' : '8%', tip: '100 = lo que pagan los demás por lo mismo, en el mismo momento' },
       { t: 'Base', a: 'r', w: '7%', chica: false, tip: 'Cuántos ' + unidadCelda(d.momento, 2) + ' comparables tiene, contando cuánto pesa cada uno' },
@@ -709,7 +767,7 @@ function tablaEmbudo(d, V, ancho) {
       { t: 'De más / de menos', a: 'r', w: angosta ? '18%' : '14%', tip: 'Lo que pagó contra lo que habrían pagado los demás por lo mismo' },
     ],
     filas,
-    vacio: 'No hay clientes con remitos en lo que se está mirando',
+    vacio: 'No hay ' + uTxt(d, 2) + ' con remitos en lo que se está mirando',
   });
 }
 

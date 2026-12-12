@@ -194,17 +194,47 @@ export function margenCaida(rec, ant, { semilla = 1, sPool = null, todas = null 
 }
 
 const CUANDO_TXT = 'la misma semana';
-// Por qué un cliente con remitos no tiene línea. Tiene que ser LA razón (con «sólo los elegidos»,
-// «nadie más» sería falso; si los demás lo llevaron sin precio, también).
-function motivoAfuera(c, ctx, otrosSinPrecio) {
+
+// ── CLIENTES O CLUSTERS (V1166) ─────────────────────────────────────────────────────────────
+// Pablo, 12/12/2026: «agrupar los clientes en distintos clusters... poder comparar clientes dentro
+// de un cluster o comparar clusters entre sí». Con «Comparar: Clusters» cada línea es un CLUSTER
+// (la clave 'cl:3' o 'cl:sin'): comparables() de la base ya arma su índice semana por semana con
+// lo suyo (los renglones de sus clientes) contra los clientes que NO están en él (cada renglón de
+// ésos, una sola vez; un cluster nunca contra sí mismo). Lo que esta herramienta suma aparte de la
+// base (lo sin liquidar de cada semana, los remitos, contra cuántos se compara) se reparte con
+// ctx.unidadesDe; «contra cuántos» se cuenta en CLIENTES distintos de afuera. La casualidad de la
+// tendencia y de la caída usa la de comparables(), que con clusters ya tiene el piso de la de los
+// clientes (pisoDeClientes). Con «Sólo los del cluster X» (base 'c:<id>') la base llega como
+// «sólo los elegidos» con los clientes del cluster: las cuentas no cambian, sólo los textos.
+// Los textos que cambian según qué se compara (con clientes, los de siempre, letra por letra).
+function textosDe(ctx) {
+  const cl = ctx.unidad === 'clusters';
+  const restr = ctx.baseRestringida != null ? !!ctx.baseRestringida : ctx.base === 'elegidos';
+  const bc = !cl && restr && ctx.baseCluster ? ctx.baseCluster.nombre : null;
+  return {
+    clusters: cl, restringida: restr, baseCluster: bc,
+    uno: cl ? 'cluster' : 'cliente', varios: cl ? 'clusters' : 'clientes',
+    ningunOtro: ctx.ningunOtroTxt || (restr ? 'ningún otro elegido' : 'nadie más'),
+    // «nunca hubo 2 … con precio en lo mismo la misma semana»
+    masConPrecio: cl ? (restr ? ' clientes de los otros clusters elegidos' : ' clientes de afuera del cluster')
+      : bc ? ' clientes más del cluster «' + bc + '»' : restr ? ' elegidos más' : ' clientes más',
+    // «… que llevaron lo mismo la misma semana todavía no tienen precio»
+    losOtros: cl ? (restr ? 'los clientes de los otros clusters elegidos' : 'los clientes de afuera del cluster')
+      : bc ? 'los otros del cluster «' + bc + '»' : restr ? 'los otros elegidos' : 'los demás',
+  };
+}
+const unTxt = (tx, n) => fmtNum(n) + ' ' + (n === 1 ? tx.uno : tx.varios);
+
+// Por qué un cliente (o un cluster) con remitos no tiene línea. Tiene que ser LA razón (con «sólo
+// los elegidos», «nadie más» sería falso; si los demás lo llevaron sin precio, también).
+function motivoAfuera(c, tx, minOtros, otrosSinPrecio) {
   if (!(c.qP > 0)) {
     if (c.qRaro > 0) return c.qSin > 0 ? 'sin precio todavía, y lo que tiene precio parece error de carga' : 'sus precios parecen errores de carga';
     return 'todo sin precio todavía';
   }
-  const elegidos = ctx.base === 'elegidos';
-  if (ctx.minOtros > 1) return 'nunca hubo ' + ctx.minOtros + (elegidos ? ' elegidos' : ' clientes') + ' más con precio en lo mismo ' + CUANDO_TXT;
-  if (otrosSinPrecio.has(c.clave)) return (elegidos ? 'los otros elegidos' : 'los demás') + ' que llevaron lo mismo ' + CUANDO_TXT + ' todavía no tienen precio';
-  return (elegidos ? 'ningún otro elegido' : 'nadie más') + ' llevó lo mismo ' + CUANDO_TXT;
+  if (minOtros > 1) return 'nunca hubo ' + minOtros + tx.masConPrecio + ' con precio en lo mismo ' + CUANDO_TXT;
+  if (otrosSinPrecio.has(c.clave)) return tx.losOtros + ' que llevaron lo mismo ' + CUANDO_TXT + ' todavía no tienen precio';
+  return tx.ningunOtro + ' llevó lo mismo ' + CUANDO_TXT;
 }
 
 const ORDEN_ESTADO = ['llamar', 'sube', 'sinCambio', 'provisorio', 'pocas'];
@@ -218,25 +248,36 @@ function analizar(ctx, op = {}) {
   const lunes = lunesEntre(ctx.desde, ctx.hasta);
   const n = lunes.length;
   const pos = new Map(lunes.map((l, i) => [l, i]));
-  const soloElegidos = ctx.base === 'elegidos';
-  const cuenta = (k) => !soloElegidos || ctx.esSeguido(k);
+  const tx = textosDe(ctx);
+  const porUnidades = tx.clusters;
+  // La base mira al CLIENTE (enBase: ¿entra en «los demás»?); la elección es de la UNIDAD (un
+  // cliente o un cluster: ¿se la compara?). Con clientes, las dos son «elegido».
+  const enBase = ctx.enBase || ((k) => !tx.restringida || ctx.esSeguido(k));
+  const entra = (u) => !tx.restringida || ctx.esSeguido(u);
+  const unidadesDe = ctx.unidadesDe || ((k) => [k]);
+  const miembros = ctx.miembros || ((u) => new Set([u]));
   const corte = n - SEMANAS_JUNTAS;   // desde acá, «las últimas 4 semanas»
 
-  // Lo de cada cliente en cada semana del calendario (todo lo que se llevó, con precio o sin él)
-  // y los remitos con precio de cada celda: los renglones se leen una sola vez.
+  // Lo de cada unidad en cada semana del calendario (todo lo que se llevó, con precio o sin él)
+  // y los remitos con precio de cada celda: los renglones se leen una sola vez. Con clusters, el
+  // renglón de un cliente suma en cada cluster suyo, y un remito es del cliente (dos clientes con
+  // el mismo número son dos remitos, como en porCliente de la base).
   // «Sin liquidar» es lo que está en $0 (consignación), NO un precio raro: un error de carga ya
   // tiene precio y decir «falta liquidar» de él sería un motivo falso.
   const porSem = new Map(), remDe = new Map();
   for (const r of ctx.filas) {
     const l = ventanaDe(r.fecha, 'semana');
-    const k = r.clave + '|' + l;
-    const x = porSem.get(k) || { q: 0, qCon: 0, qSin: 0 };
-    x.q += r.q; if (r.conPrecio) x.qCon += r.q; else if (!r.raro) x.qSin += r.q;
-    porSem.set(k, x);
-    if (r.conPrecio) {
-      const kc = r.clave + '|' + r.item + '|' + r.env + '|' + l;
-      if (!remDe.has(kc)) remDe.set(kc, new Set());
-      remDe.get(kc).add(r.remito || 'sin número del ' + r.fecha);
+    const rem = r.remito || 'sin número del ' + r.fecha;
+    for (const u of unidadesDe(r.clave)) {
+      const k = u + '|' + l;
+      const x = porSem.get(k) || { q: 0, qCon: 0, qSin: 0 };
+      x.q += r.q; if (r.conPrecio) x.qCon += r.q; else if (!r.raro) x.qSin += r.q;
+      porSem.set(k, x);
+      if (r.conPrecio) {
+        const kc = u + '|' + r.item + '|' + r.env + '|' + l;
+        if (!remDe.has(kc)) remDe.set(kc, new Set());
+        remDe.get(kc).add(porUnidades ? r.clave + '|' + rem : rem);
+      }
     }
   }
   const cobDe = (clave, i0, i1) => {
@@ -254,12 +295,15 @@ function analizar(ctx, op = {}) {
     if (o.indice == null || !o.celdas.length) continue;
     // ── sus semanas ──
     const m = new Map();
+    // Contra quiénes: los CLIENTES con precio en la celda que no son de la unidad y están en la base.
+    const mios = miembros(o.clave);
     for (const c of o.celdas) {
       let u = m.get(c.ventana);
       if (!u) { u = { lunes: c.ventana, i: pos.get(c.ventana), imp: 0, aRef: 0, qComp: 0, nProd: 0, rem: new Set(), ref: new Set(), celdas: [] }; m.set(c.ventana, u); }
       u.imp += c.imp; u.aRef += c.aRef; u.qComp += c.qP; u.nProd++; u.celdas.push(c);
       for (const x of remDe.get(o.clave + '|' + c.key) || []) u.rem.add(x);
-      for (const [k2, x] of C.get(c.key).cli) if (k2 !== o.clave && x.qP > 0 && cuenta(k2)) u.ref.add(k2);
+      const cel = C.get(c.key);
+      for (const [k2, x] of cel.clientes || cel.cli) if (!mios.has(k2) && x.qP > 0 && enBase(k2)) u.ref.add(k2);
     }
     const sems = [...m.values()].sort((a, b) => a.i - b.i);
     let acc = 0;
@@ -336,9 +380,10 @@ function analizar(ctx, op = {}) {
     clientes.push({
       clave: o.clave, nombre: o.nombre, seguido: ctx.esSeguido(o.clave),
       // Lo de todo el período (el mismo índice de la matriz, comparando por semana), con la forma
-      // que pide tipCliente.
+      // que pide tipCliente (un cluster, con cuántos clientes junta).
       o: { nombre: o.nombre, q: o.q, qP: o.qP, indice: o.indice, ic: o.ic, brecha: o.brecha, qComp: o.qComp, nCeldas: o.celdas.length,
-        momento: 'semana', cobertura: o.cobertura, cobPrecio: o.cobPrecio, pocaBase: o.pocaBase, provisorio: o.provisorio, firme: o.firme },
+        momento: 'semana', cobertura: o.cobertura, cobPrecio: o.cobPrecio, pocaBase: o.pocaBase, provisorio: o.provisorio, firme: o.firme,
+        ...(porUnidades && s.nClientes != null ? { nClientes: s.nClientes } : {}) },
       vv: s.vv || 0,
       semanas: sems.map((u) => ({ i: u.i, lunes: u.lunes, indice: 100 * u.imp / u.aRef, imp: u.imp, aRef: u.aRef, qComp: u.qComp,
         nProd: u.nProd, nRem: u.rem.size, nRef: u.ref.size, brecha: u.brecha, acumulado: u.acumulado })),
@@ -376,26 +421,37 @@ function analizar(ctx, op = {}) {
 
   // ── los que no se pueden medir: a la tabla con LA razón ──
   const medidos = new Set(clientes.map((c) => c.clave));
+  // Los de afuera de la unidad que llevaron lo mismo sin precio: el total de la base menos la parte
+  // de la unidad que está en la base (con clusters, un cliente compartido no se resta dos veces).
   const otrosSinPrecio = new Set();
   for (const cel of C.values()) {
     for (const [k, x] of cel.cli) {
       if (!(x.qP > 0) || medidos.has(k)) continue;
-      if (cuenta(k) && cel.tot.q - x.q > 0) otrosSinPrecio.add(k);
+      if (entra(k) && cel.tot.q - (x.qB != null ? x.qB : x.q) > 0) otrosSinPrecio.add(k);
     }
   }
   const afuera = [];
   let noElegidos = 0;
   for (const c of pc.values()) {
     if (medidos.has(c.clave)) continue;
-    if (soloElegidos && !ctx.esSeguido(c.clave)) { noElegidos++; continue; }
+    if (!entra(c.clave)) { noElegidos++; continue; }
     afuera.push({ clave: c.clave, nombre: c.nombre, q: c.q, qP: c.qP, qSin: c.qSin, vv: c.vv, seguido: ctx.esSeguido(c.clave),
-      motivo: motivoAfuera(c, ctx, otrosSinPrecio) });
+      motivo: motivoAfuera(c, tx, ctx.minOtros, otrosSinPrecio) });
   }
   afuera.sort((a, b) => (b.vv - a.vv) || (b.q - a.q) || desempate(a, b));
   const elegidosAfuera = ctx.seguidos.filter((k) => !medidos.has(k)).map((k) => {
     const a = afuera.find((x) => x.clave === k);
     return { clave: k, nombre: a ? a.nombre : ctx.nombre(k), motivo: a ? a.motivo : 'no tiene remitos en lo que se está mirando' };
   });
+  // Con clusters: los clientes (con remitos) que están en más de un cluster. Cuentan en lo de cada
+  // uno, y en «los demás» de un tercero una sola vez.
+  let compartidos = 0;
+  if (porUnidades) {
+    const vistos = new Set();
+    // Sólo entre los clusters que tienen línea posible (con «sólo los elegidos», los elegidos): un
+    // cliente en un elegido y en uno que no se compara tiene UNA línea (revisión V1166).
+    for (const r of ctx.filas) if (!vistos.has(r.clave)) { vistos.add(r.clave); if (unidadesDe(r.clave).filter(entra).length > 1) compartidos++; }
+  }
 
   return {
     juntas, lunes, n, corte, desde: ctx.desde, hasta: ctx.hasta,
@@ -403,6 +459,11 @@ function analizar(ctx, op = {}) {
     elegidosSinColor: ctx.seguidos.slice(MAX_RESALTADOS).filter((k) => medidos.has(k)).length,
     resaltados, llamarSinDibujar, porSemana,
     base: ctx.base, minOtros: ctx.minOtros, hayRemitos: ctx.filas.length > 0,
+    // Qué se compara (V1166): los textos, cuántas unidades tienen remitos, cuántos elegidos tienen
+    // remitos (con «Sólo los del cluster X», los clientes del cluster) y los compartidos.
+    unidad: porUnidades ? 'clusters' : 'clientes', basePedida: ctx.basePedida || ctx.base, tx,
+    nUnidades: pc.size, nElegidosConRemitos: ctx.seguidos.filter((k) => pc.has(k)).length, compartidos,
+    casualidad: comp.dispersion || null,
   };
 }
 
@@ -488,20 +549,33 @@ function dibujar(d, { ancho = 900 } = {}) {
   const W = Math.max(320, Math.min(1800, Math.round(Number(ancho) || 900)));
   const tabla = tablas(d, W);
   const avisos = avisosDe(d);
+  const tx = d.tx || textosDe({ base: d.base });
   if (!d.clientes.length) {
     const sinElegidos = d.base === 'elegidos' && !d.afuera.length && d.noElegidos > 0;
+    // Con «sólo los elegidos», los de afuera son sólo elegidos: «Hay 1 cliente con remitos» sería
+    // falso si hay 40 (los no elegidos no entran, y lo dice el aviso).
+    const cuales = tx.clusters ? (tx.restringida ? (d.afuera.length === 1 ? ' elegido' : ' elegidos') : '')
+      : tx.baseCluster ? ' del cluster «' + tx.baseCluster + '»'
+        : d.base === 'elegidos' ? (d.afuera.length === 1 ? ' elegido' : ' elegidos') : '';
     return resultado({
       vacio: !d.hayRemitos
         ? { titulo: 'No hay remitos para mirar', texto: 'No hay remitos en lo que se está mirando. Probá con otras fechas u otra familia.' }
-        : sinElegidos
-          ? { titulo: 'No hay clientes elegidos para comparar',
-            texto: 'Con «Contra: sólo los clientes elegidos» se compara a los elegidos entre ellos, y en lo que se está mirando no hay ninguno elegido con remitos. Elegí clientes arriba, o compará contra todos los demás clientes.' }
-          : { titulo: 'No hay con qué comparar',
-            // Con «sólo los elegidos», los de afuera son sólo elegidos: «Hay 1 cliente con remitos»
-            // sería falso si hay 40 (los no elegidos no entran, y lo dice el aviso).
-            texto: 'Hay ' + clientesTxt(d.afuera.length) + (d.base === 'elegidos' ? (d.afuera.length === 1 ? ' elegido' : ' elegidos') : '') + ' con remitos, pero'
-              + (d.afuera.length === 1 ? ' no se puede comparar' : ' ninguno se puede comparar')
-              + ' semana a semana: en la tabla está cada uno con su motivo. Probá con más fechas.' },
+        : tx.clusters && d.nUnidades < 2
+          ? { titulo: 'Hacen falta al menos dos clusters',
+            texto: 'Para comparar clusters hacen falta al menos dos clusters con remitos en lo que se está mirando (los clientes que no están en ningún cluster cuentan como uno más: «Sin cluster»). Armá otro cluster, o poné «Comparar: Clientes».' }
+          : tx.baseCluster && d.nElegidosConRemitos < 2
+            ? { titulo: 'No hay con quién comparar adentro del cluster',
+              texto: 'El cluster «' + tx.baseCluster + '» necesita al menos dos clientes con remitos en lo que se está mirando, para comparar a cada uno contra los otros. Sumale clientes, o compará contra todos los demás clientes.' }
+            : sinElegidos
+              ? (tx.clusters
+                ? { titulo: 'No hay clusters elegidos para comparar',
+                  texto: 'Con «Contra: sólo los elegidos» se compara a los clusters elegidos entre ellos, y en lo que se está mirando ninguno elegido tiene remitos. Elegí otros clusters arriba, o compará contra todos los demás.' }
+                : { titulo: 'No hay clientes elegidos para comparar',
+                  texto: 'Con «Contra: sólo los clientes elegidos» se compara a los elegidos entre ellos, y en lo que se está mirando no hay ninguno elegido con remitos. Elegí clientes arriba, o compará contra todos los demás clientes.' })
+              : { titulo: 'No hay con qué comparar',
+                texto: 'Hay ' + unTxt(tx, d.afuera.length) + cuales + ' con remitos, pero'
+                  + (d.afuera.length === 1 ? ' no se puede comparar' : ' ninguno se puede comparar')
+                  + ' semana a semana: en la tabla está cada uno con su motivo. Probá con más fechas.' },
       tabla: d.afuera.length ? tabla : '',
       avisos,
     });
@@ -695,8 +769,8 @@ function dibujar(d, { ancho = 900 } = {}) {
 
   // Lo que no se ve en el dibujo, dicho en el dibujo.
   const pie = [];
-  if (nGrises) pie.push('en gris, ' + (nGrises === 1 ? 'otro cliente' : 'otros ' + clientesTxt(nGrises)));
-  if (d.llamarSinDibujar) pie.push(clientesTxt(d.llamarSinDibujar) + ' más para llamar, en la tabla');
+  if (nGrises) pie.push('en gris, ' + (nGrises === 1 ? 'otro ' + tx.uno : 'otros ' + unTxt(tx, nGrises)));
+  if (d.llamarSinDibujar) pie.push(unTxt(tx, d.llamarSinDibujar) + ' más para llamar, en la tabla');
   let H = yEje + 44;
   if (pie.length) {
     const txt = pie.join(' · ');
@@ -705,7 +779,8 @@ function dibujar(d, { ancho = 900 } = {}) {
     H = yEje + 58 + (ls.length - 1) * 15 + 10;
   }
   const svg = svgDoc({ ancho: W, alto: H, titulo: 'Evolución del precio comparable, semana a semana',
-    desc: 'Cada línea es un cliente: lo que pagó cada semana contra lo que pagaron los demás por lo mismo esa semana. 100 = como los demás.',
+    desc: tx.clusters ? 'Cada línea es un cluster: lo que pagaron sus clientes cada semana contra lo que pagaron los clientes de afuera de él por lo mismo esa semana. 100 = como los demás.'
+      : 'Cada línea es un cliente: lo que pagó cada semana contra lo que pagaron los demás por lo mismo esa semana. 100 = como los demás.',
     cuerpo: s });
 
   // ── Las fichas de arriba ──
@@ -716,11 +791,11 @@ function dibujar(d, { ancho = 900 } = {}) {
   const nombres = (cs) => cs.slice(0, 2).map((c) => c.nombre).join(cs.length > 2 ? ', ' : ' y ') + (cs.length > 2 ? ' y ' + (cs.length - 2) + ' más' : '');
   const conDato = d.porSemana.filter((x) => x.nClientes > 0);
   const kpis = [
-    kpi('Para llamar', clientesTxt(llamar.length), llamar.length ? nombres(llamar) + ': se ' + (llamar.length === 1 ? 'viene' : 'vienen') + ' quedando atrás' : 'nadie se viene quedando atrás (firme)', 'menos'),
-    kpi('Vienen subiendo', clientesTxt(suben.length), suben.length ? nombres(suben) + ' (firme)' : 'nadie sube firme', 'mas'),
-    kpi('Sin cambio firme', clientesTxt(sinCambio.length), 'de ' + clientesTxt(conTendencia) + ' con ' + MIN_SEMANAS_TENDENCIA + ' semanas o más'),
+    kpi('Para llamar', unTxt(tx, llamar.length), llamar.length ? nombres(llamar) + ': se ' + (llamar.length === 1 ? 'viene' : 'vienen') + ' quedando atrás' : 'nadie se viene quedando atrás (firme)', 'menos'),
+    kpi('Vienen subiendo', unTxt(tx, suben.length), suben.length ? nombres(suben) + ' (firme)' : 'nadie sube firme', 'mas'),
+    kpi('Sin cambio firme', unTxt(tx, sinCambio.length), 'de ' + unTxt(tx, conTendencia) + ' con ' + MIN_SEMANAS_TENDENCIA + ' semanas o más'),
     kpi('Semanas', fmtNum(conDato.length), 'del ' + fmtFecha(d.desde) + ' al ' + fmtFecha(d.hasta) + (conDato.length
-      ? ' · ' + fmtNum(mediana(conDato.map((x) => x.nClientes)), 0) + ' clientes comparados por semana (lo del medio)' : '')),
+      ? ' · ' + fmtNum(mediana(conDato.map((x) => x.nClientes)), 0) + ' ' + tx.varios + ' comparados por semana (lo del medio)' : '')),
   ];
 
   // ── Lo que dice ──
@@ -729,18 +804,24 @@ function dibujar(d, { ancho = 900 } = {}) {
     notas.push('**Para llamar, ' + c.nombre + ':** ' + porqueLlamar(c) + '. En las últimas ' + SEMANAS_JUNTAS + ' semanas, '
       + (c.plataReciente < 0 ? pegado(fmtPlata(-c.plataReciente)) + ' de menos que los demás por lo mismo.' : c.plataReciente > 0 ? pegado(fmtPlata(c.plataReciente)) + ' de más que los demás por lo mismo.' : 'sin plata de diferencia.'));
   }
-  if (llamar.length > 5) notas.push('**Y ' + clientesTxt(llamar.length - 5) + ' más para llamar**, en la tabla.');
+  if (llamar.length > 5) notas.push('**Y ' + unTxt(tx, llamar.length - 5) + ' más para llamar**, en la tabla.');
   if (llamar.length) notas.push('**Qué hacer con los que hay que llamar:** llamarlos y revisar la calidad de las partidas que reciben, las condiciones y las liquidaciones.');
   if (suben.length) notas.push('**Vienen subiendo:** ' + suben.slice(0, 6).map((c) => c.nombre + ' (' + pctSigno(c.tendencia.cambio) + ' cada ' + SEMANAS_JUNTAS + ' semanas)').join(', ')
     + (suben.length > 6 ? ' y ' + (suben.length - 6) + ' más' : '') + '. Sostener lo que se hizo.');
   const pocas = d.clientes.filter((c) => !c.tendencia).length;
-  if (pocas) notas.push('**' + clientesTxt(pocas) + (pocas === 1 ? ' tiene' : ' tienen') + ' menos de ' + MIN_SEMANAS_TENDENCIA + ' semanas con algo comparable:** no alcanza para ver hacia dónde va' + (pocas === 1 ? '' : 'n') + ' (está' + (pocas === 1 ? '' : 'n') + ' en la tabla).');
-  notas.push('**Base:** cada punto compara al cliente con los demás esa misma semana, por el mismo producto en el mismo envase. Una línea que baja es un cliente que se queda atrás de los demás, no un precio de temporada que baja.');
+  if (pocas) notas.push('**' + unTxt(tx, pocas) + (pocas === 1 ? ' tiene' : ' tienen') + ' menos de ' + MIN_SEMANAS_TENDENCIA + ' semanas con algo comparable:** no alcanza para ver hacia dónde va' + (pocas === 1 ? '' : 'n') + ' (está' + (pocas === 1 ? '' : 'n') + ' en la tabla).');
+  notas.push(tx.clusters
+    ? '**Base:** cada punto compara lo que pagaron los clientes del cluster con lo que pagaron los clientes de afuera de él esa misma semana, por el mismo producto en el mismo envase. Una línea que baja es un cluster que se queda atrás de los demás, no un precio de temporada que baja.'
+    : '**Base:** cada punto compara al cliente con los demás esa misma semana, por el mismo producto en el mismo envase. Una línea que baja es un cliente que se queda atrás de los demás, no un precio de temporada que baja.');
+  if (tx.clusters && d.compartidos > 0) {
+    notas.push('**' + clientesTxt(d.compartidos) + (d.compartidos === 1 ? ' está' : ' están') + ' en más de un cluster:** ' + (d.compartidos === 1 ? 'cuenta' : 'cuentan')
+      + ' en la línea de cada uno, nunca en la cuenta de «los demás» de un cluster suyo, y en la de los otros clusters una sola vez.');
+  }
 
   const leyenda = [];
   for (const r of RES) if (!rotulados.includes(r.clave)) leyenda.push({ color: r.color, linea: true, t: r.c.nombre });
   if (RES.some((r) => r.tipo === 'llamar')) leyenda.push({ color: COLOR.tinta, linea: true, t: RES.some((r) => r.tipo === 'elegido') ? 'Negro: para llamar (no elegido)' : 'Negro: para llamar' });
-  if (nGrises) leyenda.push({ color: GRIS, linea: true, t: 'Gris: el resto de los clientes' });
+  if (nGrises) leyenda.push({ color: GRIS, linea: true, t: 'Gris: el resto de los ' + tx.varios });
   leyenda.push({ color: FRANJA, t: 'Franja de ' + BANDA.lo + ' a ' + BANDA.hi + ': parecido a los demás' });
   if (RES.length) leyenda.push({ color: COLOR.tinta2, hueco: true, t: 'Hueco y punteado: poco dato, un solo remito o sin liquidar' });
   return resultado({ svg, alto: H, kpis, tabla, notas, avisos, leyenda,
@@ -750,17 +831,28 @@ function dibujar(d, { ancho = 900 } = {}) {
 // ── Los avisos: lo que hay que saber antes de decidir ────────────────────────────────
 function avisosDe(d) {
   const av = [];
+  const tx = d.tx || textosDe({ base: d.base });
   if (d.base === 'elegidos' && d.noElegidos > 0) {
-    av.push('Se compara **sólo contra los clientes elegidos**: cada elegido contra los otros elegidos. '
-      + (d.noElegidos === 1 ? 'El otro cliente no entra' : 'Los otros ' + clientesTxt(d.noElegidos) + ' no entran') + ' en la cuenta (para medirlos, elegí «Contra: todos los demás clientes»).');
+    const otros = d.noElegidos === 1 ? 'El otro ' + tx.uno + ' no entra' : 'Los otros ' + unTxt(tx, d.noElegidos) + ' no entran';
+    const medir = d.noElegidos === 1 ? 'medirlo' : 'medirlos';
+    av.push(tx.clusters
+      ? 'Se compara **sólo entre los clusters elegidos**: cada cluster elegido contra los clientes de los otros clusters elegidos. '
+        + otros + ' en la cuenta (para ' + medir + ', elegí «Contra: todos los demás»).'
+      : tx.baseCluster
+        ? 'Se compara **sólo entre los del cluster «' + tx.baseCluster + '»**: cada uno contra los otros del mismo cluster. '
+          + otros + ' en la cuenta (para ' + medir + ', elegí «Contra: todos los demás clientes»).'
+        : 'Se compara **sólo contra los clientes elegidos**: cada elegido contra los otros elegidos. '
+          + otros + ' en la cuenta (para ' + medir + ', elegí «Contra: todos los demás clientes»).');
   }
   if (d.elegidosAfuera.length) {
     const ea = d.elegidosAfuera;
-    av.push((ea.length === 1 ? 'Un cliente elegido no tiene línea' : ea.length + ' clientes elegidos no tienen línea') + ': '
-      + ea.map((a) => a.nombre + ' (' + a.motivo + ')').join('; ') + '.');
+    // Con «Sólo los del cluster X», los elegidos son los clientes del cluster.
+    const cuales = tx.baseCluster ? (ea.length === 1 ? 'Un cliente del cluster no tiene' : ea.length + ' clientes del cluster no tienen')
+      : ea.length === 1 ? 'Un ' + tx.uno + ' elegido no tiene' : ea.length + ' ' + tx.varios + ' elegidos no tienen';
+    av.push(cuales + ' línea: ' + ea.map((a) => a.nombre + ' (' + a.motivo + ')').join('; ') + '.');
   }
   if (d.elegidosSinColor > 0) {
-    av.push('Van en color los primeros ' + MAX_RESALTADOS + ' elegidos: ' + (d.elegidosSinColor === 1 ? 'el otro va' : 'los otros ' + d.elegidosSinColor + ' van') + ' en gris (y en la tabla).');
+    av.push('Van en color los primeros ' + MAX_RESALTADOS + (tx.clusters ? ' clusters' : tx.baseCluster ? ' clientes del cluster' : ' elegidos') + ': ' + (d.elegidosSinColor === 1 ? 'el otro va' : 'los otros ' + d.elegidosSinColor + ' van') + ' en gris (y en la tabla).');
   }
   if (d.clientes.length && d.n < MIN_SEMANAS_TENDENCIA) {
     av.push('Lo que se está mirando tiene **' + semanasTxt(d.n) + '**: para ver hacia dónde va cada uno hacen falta ' + MIN_SEMANAS_TENDENCIA + ' con algo comparable. Ampliá las fechas.');
@@ -784,9 +876,11 @@ function tablas(d, W) {
   const t1 = tablaClientes(d, W);
   const t2 = d.resaltados.length ? tablaSemanas(d, W) : '';
   if (!t2) return t1;
-  return titular('Cada cliente') + t1 + titular('Semana por semana, las líneas resaltadas') + t2;
+  return titular('Cada ' + (d.tx ? d.tx.uno : 'cliente')) + t1 + titular('Semana por semana, las líneas resaltadas') + t2;
 }
 function tablaClientes(d, W) {
+  const tx = d.tx || textosDe({ base: d.base });
+  const cab = tx.clusters ? 'Cluster' : 'Cliente';
   const modo = W >= 1000 ? 'ancha' : W >= 600 ? 'media' : 'angosta';
   const nivel = fmtPct(NIVEL_MARGEN * 100);
   const nombre = (x) => ({ h: '<a class="cpr-at-cli" data-clave="' + esc(x.clave) + '" title="' + esc(x.nombre) + '">' + esc(x.nombre) + '</a>' });
@@ -826,24 +920,25 @@ function tablaClientes(d, W) {
   const tPlata = 'Lo que pagó contra lo que habrían pagado los demás por lo mismo, sumado semana a semana (pesos de cada semana)';
   const cQue = (w) => ({ t: 'Qué pasa', a: 'l', w, partir: true });
   const columnas = modo === 'ancha'
-    ? [{ t: 'Cliente', a: 'l', w: '19%', partir: true }, { t: 'Semanas', a: 'r', w: '7%', tip: 'Semanas con algo comparable' },
+    ? [{ t: cab, a: 'l', w: '19%', partir: true }, { t: 'Semanas', a: 'r', w: '7%', tip: 'Semanas con algo comparable' },
       { t: 'Todo', a: 'r', w: '7%', tip: tTodo }, { t: 'Antes', a: 'r', w: '7%', tip: tAntes },
       { t: 'Últimas ' + SEMANAS_JUNTAS, a: 'r', w: '8%', tip: tRec }, { t: 'Cambio', a: 'r', w: '8%', tip: tCambio },
       { t: 'Ten' + GUION + 'den' + GUION + 'cia', a: 'r', w: '9%', tip: tTend }, { t: 'Plata', a: 'r', w: '12%', tip: tPlata }, cQue('23%')]
     : modo === 'media'
-      ? [{ t: 'Cliente', a: 'l', w: '22%', partir: true }, { t: 'Todo', a: 'r', w: '9%', tip: tTodo },
+      ? [{ t: cab, a: 'l', w: '22%', partir: true }, { t: 'Todo', a: 'r', w: '9%', tip: tTodo },
         { t: 'Últimas ' + SEMANAS_JUNTAS, a: 'r', w: '10%', tip: tRec }, { t: 'Cambio', a: 'r', w: '9%', tip: tCambio },
         { t: 'Ten' + GUION + 'den' + GUION + 'cia', a: 'r', w: '11%', tip: tTend }, { t: 'Plata', a: 'r', w: '12%', tip: tPlata }, cQue('27%')]
-      : [{ t: 'Cliente', a: 'l', w: '30%', partir: true }, { t: 'Últimas ' + SEMANAS_JUNTAS, a: 'r', w: '17%', tip: tRec },
+      : [{ t: cab, a: 'l', w: '30%', partir: true }, { t: 'Últimas ' + SEMANAS_JUNTAS, a: 'r', w: '17%', tip: tRec },
         { t: 'Ten' + GUION + 'den' + GUION + 'cia', a: 'r', w: '19%', tip: tTend }, cQue('34%')];
-  return tablaHtml({ columnas, filas, ancho: W, vacio: 'No hay clientes en lo que se está mirando' });
+  return tablaHtml({ columnas, filas, ancho: W, vacio: 'No hay ' + tx.varios + ' en lo que se está mirando' });
 }
 function tablaSemanas(d, W) {
+  const tx = d.tx || textosDe({ base: d.base });
   const RES = d.resaltados.map((r) => ({ ...r, c: d.clientes.find((x) => x.clave === r.clave) }));
   const wSem = W < 600 ? 22 : 16, wCli = W < 600 ? 14 : 11;
   const wRes = ((100 - wSem - wCli) / Math.max(1, RES.length)).toFixed(2) + '%';
   const columnas = [{ t: 'Semana', a: 'l', w: wSem + '%' },
-    { t: 'Clientes', a: 'r', w: wCli + '%', tip: 'Cuántos clientes tuvieron algo comparable esa semana' }]
+    { t: tx.clusters ? 'Clusters' : 'Clientes', a: 'r', w: wCli + '%', tip: 'Cuántos ' + tx.varios + ' tuvieron algo comparable esa semana' }]
     .concat(RES.map((r) => ({ t: corto(r.c.nombre, 14), a: 'r', w: wRes,
       tip: r.c.nombre + (d.juntas > 1 ? ': juntando esa semana y las ' + (d.juntas - 1) + ' anteriores' :': esa semana sola') + ' (100 = como los demás)' })));
   const filas = d.porSemana.map((x) => ({ celdas: [{ t: 'sem. ' + fmtDia(x.lunes), tip: ventanaTxt(x.lunes, 'semana') }, fmtNum(x.nClientes)]
@@ -879,6 +974,8 @@ const evolucion = {
     'Lo que está **sin precio** todavía no entra en ningún punto. Un clic en una línea o en un punto abre la ficha del cliente, producto por producto.',
   ],
   usa: ['base'],
+  // V1166: compara clientes o clusters (cada cluster, una línea contra los clientes de afuera de él).
+  unidades: ['clientes', 'clusters'],
   controles: [
     { id: 'puntos', t: 'Cada punto', tipo: 'seg', def: '4', opciones: [{ v: '4', t: 'Junta ' + SEMANAS_JUNTAS + ' semanas' }, { v: '1', t: 'Una semana sola' }] },
   ],

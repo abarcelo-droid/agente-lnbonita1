@@ -68,7 +68,7 @@
 // barra de «todos sus productos». El resto está en la tabla, y el dibujo dice cuántos son.
 
 import {
-  comparables, celdas, porCliente, margenIndice, dispersion, hashTexto, porVentana, ventanaDe, ventanaTxt, itemTxt,
+  comparables, celdas, porCliente, margenIndice, dispersion, pisoDeClientes, hashTexto, porVentana, ventanaDe, ventanaTxt, itemTxt,
   MIN_BULTOS_COMPARABLES, MIN_CELDAS, COBERTURA_MINIMA, NIVEL_MARGEN, nivelTxt,
   fmtNum, fmtPlata, fmtPlataCorta, fmtPct, fmtIndice, fmtDia,
   escalaLineal, ticksLindos, ejeX, ejeY, lineaRef, barraH, punto, texto, anchoTexto, cortarTexto, svgDoc,
@@ -140,18 +140,44 @@ function razonDe(x, d) {
 }
 function motivoDe(razon, d) {
   const cuando = CUANDO[d.momento] || 'en el mismo momento';
-  const eleg = d.base === 'elegidos';
+  const T = d.txt || textosDe(null, d.base);
   switch (razon) {
-    case 'noElegido': return 'no se compara: no está entre los elegidos';
+    case 'noElegido': return T.noElegido;
     case 'sinPrecioYRaro': return 'sin precio todavía o con un precio raro';
     case 'raro': return 'su precio quedó afuera por raro';
     case 'sinPrecio': return 'todo sin precio todavía';
     case 'sinBultos': return 'sin bultos con precio';
-    case 'pocos': return 'nunca hubo ' + d.minOtros + (eleg ? ' elegidos' : ' clientes') + ' más con precio en lo mismo ' + cuando;
-    case 'otrosSinPrecio': return (eleg ? 'los otros elegidos' : 'los demás') + ' que llevaron lo mismo ' + cuando + ' todavía no tienen precio';
-    case 'otrosSinPrecioORaro': return (eleg ? 'los otros elegidos' : 'los demás') + ' que llevaron lo mismo ' + cuando + ' no tienen precio todavía, o el suyo quedó afuera por raro';
-    default: return (eleg ? 'ningún otro elegido' : 'nadie más') + ' llevó lo mismo ' + cuando;
+    case 'pocos': return 'nunca hubo ' + d.minOtros + T.pocos + ' con precio en lo mismo ' + cuando;
+    case 'otrosSinPrecio': return T.otros + ' que llevaron lo mismo ' + cuando + ' todavía no tienen precio';
+    case 'otrosSinPrecioORaro': return T.otros + ' que llevaron lo mismo ' + cuando + ' no tienen precio todavía, o el suyo quedó afuera por raro';
+    default: return T.ningun + ' llevó lo mismo ' + cuando;
   }
+}
+
+// ── UN CLIENTE O UN CLUSTER: LAS PALABRAS ────────────────────────────────────────────
+// La ficha de un cluster (&unidad=clusters&cliente=cl:3) es la misma cuenta con el cluster como
+// unidad: lo suyo son los renglones de sus clientes, y «los demás» los clientes que NO están en
+// él (y están en la base). Adentro de un cluster («Sólo los del cluster X», base 'c:<id>') la
+// cuenta es la de «sólo los elegidos»: cambian sólo las palabras. Con clientes, las de siempre.
+function textosDe(ctx, base) {
+  const cl = !!ctx && ctx.unidad === 'clusters';
+  const bc = ctx && ctx.baseCluster ? ctx.baseCluster.nombre : null;
+  const eleg = (ctx ? ctx.base : base) === 'elegidos';
+  if (cl) {
+    return { cl, bc, eleg,
+      otros: eleg ? 'los clientes de los otros clusters elegidos' : 'los clientes de afuera del cluster',
+      ningun: eleg ? 'nadie de los otros clusters elegidos' : 'nadie de afuera del cluster',
+      pocos: eleg ? ' clientes de los otros clusters elegidos' : ' clientes de afuera del cluster',
+      noElegido: 'no se compara: no es uno de los clusters elegidos' };
+  }
+  if (bc) {
+    return { cl, bc, eleg,
+      otros: 'los otros clientes del cluster «' + bc + '»', ningun: 'ningún otro cliente del cluster «' + bc + '»',
+      pocos: ' clientes más del cluster «' + bc + '»', noElegido: 'no se compara: no está en el cluster «' + bc + '»' };
+  }
+  return { cl, bc, eleg,
+    otros: eleg ? 'los otros elegidos' : 'los demás', ningun: eleg ? 'ningún otro elegido' : 'nadie más',
+    pocos: eleg ? ' elegidos más' : ' clientes más', noElegido: 'no se compara: no está entre los elegidos' };
 }
 const OTROS_SIN_PRECIO = new Set(['otrosSinPrecio', 'otrosSinPrecioORaro']);
 
@@ -192,6 +218,42 @@ function dispersionPorProducto(comp) {
   return dispersion(grupos);
 }
 
+// El detalle de un cluster: cada uno de sus clientes con remitos, cuánto pesa en el volumen del
+// cluster (valorizado: cada bulto a lo que valía esa semana) y cuánto pone en la plata de más o de
+// menos. La plata de cada cliente es la de SUS bultos en LAS celdas comparadas del cluster, contra
+// el MISMO precio de los demás (los clientes de afuera del cluster): así la de todos suma EXACTO la
+// del cluster, y su índice dice si tira el cluster para arriba o para abajo. No es su índice de
+// cliente (ése es contra todos los demás, también los de su cluster): para eso, su propia ficha.
+export function clientesDelCluster(ctx, clave, suyos, pcUna, o, C) {
+  const xs = new Map();
+  for (const k of suyos) {
+    const s = pcUna.get(k);
+    if (!s) continue;
+    xs.set(k, { clave: k, nombre: ctx.nombreCliente(k), q: s.q, qP: s.qP, qSin: s.qSin, vv: s.vv,
+      pagado: 0, aRef: 0, qComp: 0, otrosClusters: ctx.unidadesDe(k).filter((u) => u !== clave && u !== SIN).length });
+  }
+  for (const cel of (o ? o.celdas : [])) {
+    const cc = C.get(cel.key);
+    for (const [k, x] of cc.clientes || cc.cli) {
+      const y = xs.get(k);
+      if (!y || !(x.qP > 0)) continue;
+      y.pagado += x.imp; y.aRef += cel.ref * x.qP; y.qComp += x.qP;
+    }
+  }
+  const lista = [...xs.values()];
+  const vvCl = sumar(lista, (y) => y.vv);
+  for (const y of lista) {
+    y.parte = vvCl > 0 ? y.vv / vvCl : null;
+    y.indice = y.aRef > 0 ? y.pagado / y.aRef * 100 : null;
+    y.brecha = y.aRef > 0 ? y.pagado - y.aRef : null;
+    y.pocaBase = y.qComp < MIN_BULTOS_COMPARABLES;
+  }
+  lista.sort((a, b) => (b.vv - a.vv) || (b.q - a.q) || cmpTxt(a.clave, b.clave));
+  return { sin: clave === SIN, n: suyos.size, nConRemitos: lista.length, clientes: lista,
+    compartidos: lista.filter((y) => y.otrosClusters > 0).length };
+}
+const SIN = 'cl:sin';
+
 const ficha = {
   id: 'ficha',
   titulo: 'Ficha del cliente',
@@ -210,6 +272,8 @@ const ficha = {
     'Mira lo mismo que la pantalla: las fechas, la familia y el producto elegidos, el momento y contra quién se compara.',
   ],
   usa: ['momento', 'base'],
+  // La ficha de un cliente o de un cluster (AN/specs/CLUSTERS_BASE.md, punto 9).
+  unidades: ['clientes', 'clusters'],
   // Los precios raros los cuenta ella (sólo los del cliente): el catálogo no agrega el suyo.
   avisaRaros: true,
   // El panel no muestra controles para la ficha: «cliente» está para que la clave llegue a `op`.
@@ -220,7 +284,7 @@ const ficha = {
   analizar(ctx, op = {}) {
     const clave = String(op.cliente == null ? '' : op.cliente);
     const d = { clave, momento: ctx.momento, base: ctx.base, minOtros: ctx.minOtros,
-      familia: (ctx.opc && ctx.opc.familia) || '', nElegidos: 0 };
+      familia: (ctx.opc && ctx.opc.familia) || '', nElegidos: 0, txt: textosDe(ctx) };
     if (!clave) return { ...d, estado: 'sinCliente' };
     const pc = porCliente(ctx);
     // Los elegidos que cuentan son los que tienen remitos en lo que se mira: uno elegido que no
@@ -234,6 +298,12 @@ const ficha = {
     d.nombre = ctx.nombre(clave);
     d.elegido = ctx.esSeguido(clave);
     d.seCompara = ctx.base !== 'elegidos' || d.elegido;
+    // Con clusters, lo suyo son los renglones de SUS clientes (ctx.miembros), no los de una clave.
+    const esCluster = ctx.unidad === 'clusters';
+    const suyos = esCluster ? ctx.miembros(clave) : new Set([clave]);
+    // Lo de cada cliente UNA vez (con clientes es el mismo porCliente): para la parte del total y
+    // para el detalle de los clientes del cluster.
+    const pcUna = esCluster ? porCliente(ctx.comoClientes()) : pc;
 
     // 1. Sus productos (item|env) y sus ventanas, desde los renglones: lo remitido, con precio,
     //    sin precio y con precio raro, y el envase como vino escrito (el más usado). De paso, los
@@ -242,8 +312,10 @@ const ficha = {
     const prods = new Map(), vents = new Map(), fams = new Set();
     const conRemitos = ctx.momento === 'dia' ? new Set() : null;
     const rarosOtros = new Set();
-    // «Los demás»: nunca él; con «sólo los elegidos», sólo los elegidos.
-    const esOtro = (k) => k !== clave && (ctx.base !== 'elegidos' || ctx.esSeguido(k));
+    // «Los demás»: nunca él (ni ninguno de sus clientes, si es un cluster); con una base
+    // restringida, sólo los clientes que están en la base (enBase mira el CLIENTE).
+    const enBase = ctx.enBase || ((k) => ctx.base !== 'elegidos' || ctx.esSeguido(k));
+    const esOtro = (k) => !suyos.has(k) && enBase(k);
     const sumarA = (x, r) => {
       x.q += r.q;
       if (r.conPrecio) x.qP += r.q; else if (r.raro) x.qRaro += r.q; else x.qSin += r.q;
@@ -251,7 +323,7 @@ const ficha = {
     const sinRef = () => ({ otros: 0, conPrecio: 0, raro: false });
     for (const r of ctx.filas) {
       if (conRemitos) conRemitos.add(r.fecha);
-      if (r.clave !== clave) {
+      if (!suyos.has(r.clave)) {
         if (r.raro && esOtro(r.clave)) rarosOtros.add(r.item + '|' + r.env + '|' + ventanaDe(r.fecha, ctx.momento));
         continue;
       }
@@ -280,7 +352,8 @@ const ficha = {
       const p = prods.get(cel.item + '|' + cel.env);
       if (!p) continue;
       p._celdas.push(cel);
-      for (const [k, x] of C.get(cel.key).cli) {
+      const cc = C.get(cel.key);
+      for (const [k, x] of cc.clientes || cc.cli) {
         if (!esOtro(k) || !(x.qP > 0)) continue;
         p._otros.add(k); otrosTodos.add(k);
       }
@@ -293,7 +366,7 @@ const ficha = {
         const yo = cel.cli.get(clave);
         if (!yo || !(yo.qP > 0) || comparadas.has(cel.key)) continue;
         let otros = 0, conPrecio = 0;
-        for (const [k, x] of cel.cli) {
+        for (const [k, x] of cel.clientes || cel.cli) {
           if (!esOtro(k) || !(x.q > 0)) continue;
           otros++;
           if (x.qP > 0) conPrecio++;
@@ -311,7 +384,12 @@ const ficha = {
     // 3. Cada producto: su índice, su plata, su precio y el de los demás, y cuánto creerle.
     const porItem = new Map();
     for (const p of prods.values()) porItem.set(p.item, (porItem.get(p.item) || 0) + 1);
-    const disp = dispersionPorProducto(comp);
+    // Con clusters, el piso de la casualidad es la MAYOR entre la de los clusters y la de los
+    // clientes (pisoDeClientes de la base): un cluster no queda más firme que lo que permite el
+    // vaivén de sus clientes, que no negocian juntos.
+    const disp = esCluster
+      ? pisoDeClientes(dispersionPorProducto(comp), dispersionPorProducto(comparables(ctx.comoClientes())))
+      : dispersionPorProducto(comp);
     const productos = [...prods.values()].map((p) => {
       const envase = [...p._envases.entries()].sort((a, b) => (b[1] - a[1]) || cmpTxt(a[0], b[0]))[0][0];
       const cs = p._celdas;
@@ -374,15 +452,17 @@ const ficha = {
       nombre: d.nombre, indice: o.indice, ic: o.ic, brecha: o.brecha, pagado: o.pagado, aRef: o.aRef, qComp: o.qComp,
       q: o.q, qP: o.qP, nCeldas: o.celdas.length, ventanas: o.ventanas, momento: o.momento,
       pocaBase: o.pocaBase, provisorio: o.provisorio, firme: o.firme, solido: o.solido,
-      cobertura: o.cobertura, cobPrecio: o.cobPrecio, otros: otrosTodos.size,
+      cobertura: o.cobertura, cobPrecio: o.cobPrecio, otros: otrosTodos.size, nClientes: o.nClientes,
     } : null;
-    const vvTot = sumar([...pc.values()], (x) => x.vv);
+    const vvTot = sumar([...pcUna.values()], (x) => x.vv);
+    // 6. Si es un cluster: sus clientes, cuánto pesa cada uno y cuánto pone en la plata.
+    d.cluster = esCluster ? clientesDelCluster(ctx, clave, suyos, pcUna, o, C) : null;
     return {
       ...d,
       estado: general ? 'ok' : 'sinComparar',
       cli: { q: c.q, qP: c.qP, qSin: c.qSin, qRaro: c.qRaro, vv: c.vv, qSinValor: c.qSinValor, cobPrecio: c.cobPrecio,
         provisorio: c.cobPrecio < COBERTURA_MINIMA, familias: fams.size, parte: vvTot > 0 ? c.vv / vvTot : null,
-        nClientes: pc.size },
+        nClientes: pcUna.size },
       general, productos, ventanas,
     };
   },
@@ -390,6 +470,10 @@ const ficha = {
   dibujar(d, { ancho = 900 } = {}) {
     if (d.estado === 'sinCliente') {
       return sinDatos('Falta elegir el cliente', 'La ficha se abre con un clic en un cliente, en cualquier herramienta del análisis.');
+    }
+    if (d.estado === 'sinRemitos' && d.txt && d.txt.cl) {
+      return sinDatos('Sin remitos de este cluster',
+        'Ninguno de sus clientes tiene remitos en lo que se está mirando (las fechas, la familia o el producto elegidos, o lo escondido). Probá con otras fechas u otra familia.');
     }
     if (d.estado === 'sinRemitos') {
       return sinDatos('Sin remitos de este cliente',
@@ -409,7 +493,7 @@ const ficha = {
     if (ge) { s += ge.s; H = ge.y; }
     H = Math.ceil(H + 4);
     const svg = svgDoc({ ancho: W, alto: H,
-      titulo: 'Ficha de ' + d.nombre + ': producto por producto, contra los demás',
+      titulo: (d.cluster ? (d.cluster.sin ? 'Ficha de los clientes sin cluster' : 'Ficha del cluster ' + d.nombre) + ' (' + clientesTxt(d.cluster.n) + ')' : 'Ficha de ' + d.nombre) + ': producto por producto, contra los demás',
       desc: 'Cada barra es un producto: sale de 100, lo que pagaron los demás por lo mismo en el mismo momento; hacia la derecha paga más, hacia la izquierda paga menos.',
       cuerpo: s });
     return resultado({ svg, alto: H, kpis, tabla, avisos, notas });
@@ -432,8 +516,11 @@ function kpisDe(d) {
       'contra lo que habrían pagado los demás por lo mismo, en ' + fmtNum(g.qComp) + ' bultos comparados', tonoDe(g)));
   }
   const c = d.cli;
-  ks.push(kpi('Volumen valorizado', fmtPlataCorta(c.vv),
-    fmtNum(c.q) + ' bultos' + (c.familias > 1 ? ' de ' + c.familias + ' familias' : '') + ', cada uno a lo que valía esa semana'
+  // La ficha de un cluster lo dice arriba de todo: que es un cluster y cuántos clientes tiene.
+  const cl = d.cluster;
+  ks.push(kpi(cl ? (cl.sin ? 'Sin cluster: ' + clientesTxt(cl.n) : 'Cluster de ' + clientesTxt(cl.n)) : 'Volumen valorizado', fmtPlataCorta(c.vv),
+    (cl ? (cl.nConRemitos < cl.n ? fmtNum(cl.nConRemitos) + ' con remitos en lo que se mira; ' : '') + 'volumen valorizado: ' : '')
+    + fmtNum(c.q) + ' bultos' + (c.familias > 1 ? ' de ' + c.familias + ' familias' : '') + ', cada uno a lo que valía esa semana'
     + (c.parte != null && c.nClientes > 1 ? ': el ' + fmtPct(c.parte * 100, c.parte < 0.1 ? 1 : 0) + ' de lo de todos los clientes' : '')
     + (c.qSinValor > 0 ? ' (' + fmtNum(c.qSinValor) + ' bultos sin valorizar)' : '')));
   // Lo provisorio lo dice el aviso (es la misma cuenta): acá, sólo cuánto falta y qué se hace con eso.
@@ -463,7 +550,7 @@ function avisosDe(d) {
   if (g.pocaBase) {
     av.push('**Poca base:** se compararon sólo ' + fmtNum(g.qComp) + ' bultos en ' + fmtNum(g.nCeldas) + ' ' + unidadCelda(d.momento, g.nCeldas)
       + '. Tomarlo con pinzas: ' + (d.momento === 'dia' || d.momento === 'semana' ? 'con más fechas, o con «el mismo mes», la comparación se afirma' : 'con más fechas, la comparación se afirma')
-      + (d.base === 'elegidos' ? '; también sumando clientes a los elegidos.' : '.'));
+      + (d.base !== 'elegidos' ? '.' : d.txt.cl ? '; también eligiendo más clusters.' : d.txt.bc ? '; también comparando contra todos.' : '; también sumando clientes a los elegidos.'));
   }
   return av;
 }
@@ -488,15 +575,42 @@ function notasDe(d) {
       + (d.cli.qSin > 0 ? ' Los ' + fmtNum(d.cli.qSin) + ' bultos sin precio todavía cuentan en el volumen y no en el precio.' : ''));
     if (d.base === 'elegidos') {
       const otros = Math.max(0, d.nElegidos - 1);
-      notas.push('**Contra sólo los elegidos:** se lo compara con ' + (otros === 1 ? 'el otro cliente elegido' : 'los otros ' + fmtNum(otros) + ' clientes elegidos') + '; los demás no cuentan.');
+      if (d.txt.cl) {
+        notas.push('**Contra sólo los clusters elegidos:** se lo compara con los clientes de ' + (otros === 1 ? 'el otro cluster elegido' : 'los otros ' + fmtNum(otros) + ' clusters elegidos') + ' que no están en él; los demás no cuentan.');
+      } else if (d.txt.bc) {
+        notas.push('**Adentro del cluster «' + d.txt.bc + '»:** se lo compara con ' + (otros === 1 ? 'el otro cliente del cluster' : 'los otros ' + fmtNum(otros) + ' clientes del cluster') + '; los de afuera no cuentan.');
+      } else {
+        notas.push('**Contra sólo los elegidos:** se lo compara con ' + (otros === 1 ? 'el otro cliente elegido' : 'los otros ' + fmtNum(otros) + ' clientes elegidos') + '; los demás no cuentan.');
+      }
     }
+    if (d.cluster) notas.push(notaCluster(d));
     if (d.momento === 'periodo') notas.push('Con «todo el período junto» no hay evolución en el tiempo: para verla, compará «la misma semana».');
   }
   return notas;
 }
 
+// La ficha de un cluster dice qué clientes pesan más adentro: los de más volumen valorizado, con
+// cuánto ponen en la plata de más o de menos (contra los mismos de afuera: suman la del cluster).
+function notaCluster(d) {
+  const cl = d.cluster;
+  const uno = (y) => y.nombre + ' (' + fmtPct((y.parte || 0) * 100) + ' del volumen'
+    + (y.brecha != null ? '; ' + pegado(plataSigno(y.brecha)) : '; sin comparar') + ')';
+  return (cl.sin ? '**Los que más pesan entre los clientes sin cluster:** ' : '**Los que más pesan en el cluster:** ') + cl.clientes.slice(0, 3).map(uno).join(', ')
+    + (cl.nConRemitos > 3 ? ' y ' + fmtNum(cl.nConRemitos - 3) + ' más' : '') + '. La plata de cada uno es contra los mismos clientes de afuera'
+    + (cl.nConRemitos > 1 ? ', y entre todos suman la ' + (cl.sin ? 'de todos los sin cluster.' : 'del cluster.') : '.')
+    + (cl.compartidos ? ' ' + (cl.compartidos === 1 ? 'Uno de sus clientes está' : fmtNum(cl.compartidos) + ' de sus clientes están') + ' también en otro cluster: cuenta' + (cl.compartidos === 1 ? '' : 'n') + ' en los dos, pero nunca contra sí mismo' + (cl.compartidos === 1 ? '' : 's') + '.' : '');
+}
+
 function vacioDe(d) {
   if (!d.seCompara) {
+    if (d.txt.cl) {
+      return { titulo: 'No se lo compara',
+        texto: 'Se está comparando sólo entre los clusters elegidos, y este cluster no está entre ellos. Para verlo, elegilo arriba o elegí «Contra: todos los demás».' };
+    }
+    if (d.txt.bc) {
+      return { titulo: 'No se lo compara',
+        texto: 'Se está comparando sólo adentro del cluster «' + d.txt.bc + '», y este cliente no está en él. Para verlo contra los demás, elegí «Contra: todos los demás clientes».' };
+    }
     return { titulo: 'No se lo compara',
       texto: 'Se está comparando sólo contra los clientes elegidos, y este cliente no está entre ellos. Para verlo contra los demás, elegí «Contra: todos los demás clientes» o sumalo a los elegidos.' };
   }
@@ -522,11 +636,21 @@ function vacioDe(d) {
   const conPrecio = d.productos.filter((p) => p.qP > 0);
   if (conPrecio.length && conPrecio.every((p) => OTROS_SIN_PRECIO.has(p.razon))) {
     return { titulo: 'Los demás todavía no tienen precio',
-      texto: (d.base === 'elegidos' ? 'Los otros clientes elegidos' : 'Los clientes') + ' que llevaron lo mismo que él en el mismo momento todavía no tienen precio (consignación sin liquidar)'
+      texto: (d.txt.cl ? mayuscula(d.txt.otros) : d.txt.bc ? 'Los otros clientes del cluster «' + d.txt.bc + '»' : d.base === 'elegidos' ? 'Los otros clientes elegidos' : 'Los clientes') + ' que llevaron lo mismo que él en el mismo momento todavía no tienen precio (consignación sin liquidar)'
         + (conPrecio.some((p) => p.razon === 'otrosSinPrecioORaro') ? ', o lo tienen raro' : '')
         + ': cuando se liquide, se va a poder comparar. En la tabla está cada producto con su motivo.' };
   }
   // Contra sólo los elegidos, lo que falta son elegidos, no fechas.
+  if (d.base === 'elegidos' && (d.txt.cl || d.txt.bc)) {
+    const nadie = conPrecio.length && conPrecio.every((p) => p.razon === 'nadie');
+    return { titulo: 'No hay con qué comparar',
+      texto: (d.txt.cl
+        ? (nadie ? 'Ningún cliente de los otros clusters elegidos llevó lo mismo en el mismo momento.' : 'Ninguno de sus productos se pudo poner al lado de lo que pagaron los clientes de los otros clusters elegidos por lo mismo en el mismo momento.')
+          + ' Elegí más clusters arriba o elegí «Contra: todos los demás».'
+        : (nadie ? 'Ningún otro cliente del cluster «' + d.txt.bc + '» llevó lo mismo en el mismo momento.' : 'Ninguno de sus productos se pudo poner al lado de lo que pagaron los otros clientes del cluster «' + d.txt.bc + '» por lo mismo en el mismo momento.')
+          + ' Elegí «Contra: todos los demás clientes» para verlo contra todos.')
+        + ' En la tabla está cada producto con su motivo.' };
+  }
   if (d.base === 'elegidos') {
     return { titulo: 'No hay con qué comparar',
       texto: (conPrecio.length && conPrecio.every((p) => p.razon === 'nadie')
@@ -535,7 +659,7 @@ function vacioDe(d) {
         + ' Sumá más clientes a los elegidos o elegí «Contra: todos los demás clientes». En la tabla está cada producto con su motivo.' };
   }
   return { titulo: 'No hay con qué comparar',
-    texto: 'Ninguno de sus productos se pudo poner al lado de lo que pagaron los demás por lo mismo en el mismo momento'
+    texto: 'Ninguno de sus productos se pudo poner al lado de lo que pagaron ' + (d.txt.cl ? 'los clientes de afuera del cluster' : 'los demás') + ' por lo mismo en el mismo momento'
       + (d.momento === 'dia' || d.momento === 'semana' ? '. Probá con «el mismo mes» o con más fechas' : '. Probá con más fechas')
       + '. En la tabla está cada producto con su motivo.' };
 }
@@ -945,8 +1069,39 @@ function tablaDe(d, W) {
   let html = tablaHtml({ columnas: partible(columnas), filas, pie, ancho: W, vacio: 'No hay productos en lo que se está mirando' });
   const sem = tablaVentanas(d, W);
   if (sem) html = titular('Producto por producto') + html + titular(POR_VENTANA[d.momento]) + sem;
+  if (d.cluster) html = (sem ? '' : titular('Producto por producto')) + html + titular('Sus clientes') + tablaClientesCluster(d, W);
   return html;
 }
+// Los clientes de un cluster: cuánto pesa cada uno y cuánto pone en la plata, contra los de
+// afuera. Sin data-clave: adentro de una ficha no se abre otra.
+function tablaClientesCluster(d, W) {
+  const cl = d.cluster, g = d.general;
+  const angosta = W < ANCHO_ANGOSTO;
+  const idx = (y) => (y.indice == null ? { t: '—', tip: 'Sin comparar: lo suyo no tuvo con quién compararse afuera del cluster' }
+    : y.pocaBase ? { h: '<i style="color:#64748b">' + esc(fmtIndice(y.indice)) + '</i>', tip: 'Poca base: ' + fmtNum(y.qComp) + ' bultos comparados (menos de ' + MIN_BULTOS_COMPARABLES + ')' }
+      : { t: fmtIndice(y.indice), tip: fmtNum(y.qComp) + ' bultos comparados contra los clientes de afuera del cluster' });
+  const plata = (b) => (b == null ? '—' : { h: '<span style="color:' + (b >= 0 ? COLOR.mas : COLOR.menos) + '">' + esc(plataSigno(b)) + '</span>',
+    tip: (b >= 0 ? 'Pone de más: ' : 'Pone de menos: ') + fmtPlata(Math.abs(b)) });
+  const nota = (y) => (y.otrosClusters > 0 ? 'también en ' + (y.otrosClusters === 1 ? 'otro cluster' : fmtNum(y.otrosClusters) + ' clusters más') : '');
+  const parte = (y) => (y.parte == null ? '—' : fmtPct(y.parte * 100, y.parte < 0.1 ? 1 : 0));
+  const tIdx = '100 = lo que pagaron los clientes de afuera del cluster por lo mismo, en el mismo momento';
+  const tPla = 'Lo que pagó contra lo que habrían pagado los de afuera por lo mismo: la de todos suma la del cluster';
+  const columnas = angosta
+    ? [{ t: 'Cliente', a: 'l', w: '40%', partir: true }, { t: 'Volumen', a: 'r', w: '18%', tip: 'Parte del volumen valorizado del cluster' },
+      { t: 'Índice', a: 'r', w: '18%', tip: tIdx }, { t: 'Plata', a: 'r', w: '24%', tip: tPla }]
+    : [{ t: 'Cliente', a: 'l', w: '30%', partir: true }, { t: 'Bultos', a: 'r', w: '10%', tip: 'Remitidos, con precio o sin él' },
+      { t: 'Volumen', a: 'r', w: '12%', tip: 'Parte del volumen valorizado del cluster (cada bulto a lo que valía esa semana)' },
+      { t: 'Índice', a: 'r', w: '11%', tip: tIdx }, { t: 'De más / de menos', a: 'r', w: '15%', tip: tPla },
+      { t: 'Nota', a: 'l', w: '22%', partir: true }];
+  const filas = cl.clientes.map((y) => ({ clase: y.indice == null ? 'cpr-at-afuera' : y.pocaBase ? 'cpr-at-dudoso' : '',
+    celdas: angosta ? [{ t: y.nombre, tip: y.nombre }, parte(y), idx(y), plata(y.brecha)]
+      : [{ t: y.nombre, tip: y.nombre }, fmtNum(y.q), parte(y), idx(y), plata(y.brecha), nota(y)] }));
+  const pie = angosta
+    ? [(cl.sin ? 'Todos' : 'Todo el cluster'), '100%', g ? fmtIndice(g.indice) : '—', g ? plata(g.brecha) : '—']
+    : [(cl.sin ? 'Todos' : 'Todo el cluster'), fmtNum(d.cli.q), '100%', g ? fmtIndice(g.indice) : '—', g ? plata(g.brecha) : '—', ''];
+  return tablaHtml({ columnas, filas, pie, ancho: W, vacio: 'Ninguno de sus clientes tiene remitos en lo que se está mirando' });
+}
+
 const titular = (t) => '<div style="font-size:12px;font-weight:700;color:#0a2744;margin:14px 0 6px">' + esc(t) + '</div>';
 // Los encabezados de una sola palabra larga llevan guiones invisibles: el panel los pone en mayúscula
 // y espaciados, y la base no los parte. Los anchos están medidos para que entren enteros; el guion

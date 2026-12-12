@@ -737,3 +737,112 @@ test('«Cómo se lee» dice lo que el código hace', () => {
   // «hueca: poca base, provisorio o casualidad» → tests del hueco y del provisorio: el hueco es !solido de comparables().
   assert.match(lee, /\*\*hueca\*\* tiene poca base, más de la mitad de sus bultos sin precio todavía \(provisorio\) o una diferencia que puede ser casualidad/);
 });
+
+// ══ CLUSTERS (V1166) ═══════════════════════════════════════════════════════════════
+// Pablo, 12/12/2026: «agrupar los clientes en distintos clusters... comparar clientes dentro de
+// un cluster o comparar clusters entre sí». El contrato: AN/specs/CLUSTERS_BASE.md.
+// Hecho a mano. Una semana, dos productos, 10 bultos por renglón:
+//   A: DAMASCO a 120.   B: DAMASCO a 100 y MELON a 200.   C: MELON a 180.   D: DAMASCO a 100 y MELON a 200.
+//   Cluster 1 «Uno» = {A, B}; cluster 2 «Dos» = {B, C}; D en ninguno. Todos: 60 bultos, $ 9.000 ($ 150).
+//   Uno: lo suyo, A y B: 30 bultos, $ 4.200 → 140 por bulto. Los demás, C y D (B NO, es suyo):
+//        30 bultos, $ 4.800 → 160. Diferencia −20.
+//        Su mezcla a precio de los demás: DAMASCO a 100 (D) × 20 + MELON a 190 (C y D) × 10 =
+//        3.900 → 130: mezcla 130 − 160 = −30; momento 0 (una sola semana); precio 140 − 130 = +10.
+//   Dos: lo suyo, B y C: 30 bultos, $ 4.800 → 160. Los demás, A y D: $ 4.200 → 140. Diferencia +20.
+//        Mezcla: DAMASCO a 110 (A y D) × 10 + MELON a 200 (D) × 20 = 5.100 → 170: mezcla +30;
+//        precio 160 − 170 = −10.
+//   Sin cluster (D): 20 bultos, $ 3.000 → 150; los demás (A, B y C): $ 6.000 en 40 → 150. Todo 0.
+const CLU = [{ id: 1, nombre: 'Uno', claves: ['A', 'B'] }, { id: 2, nombre: 'Dos', claves: ['B', 'C'] }];
+const MEL = { familia: 'MELON', producto: 'JAULA', envase: 'JAULA' };
+const FCL = [
+  R({ cliente: 'A', precio: 120 }),
+  R({ cliente: 'B', precio: 100 }), R({ cliente: 'B', ...MEL, precio: 200 }),
+  R({ cliente: 'C', ...MEL, precio: 180 }),
+  R({ cliente: 'D', precio: 100 }), R({ cliente: 'D', ...MEL, precio: 200 }),
+];
+const conClu = (opc = {}) => ({ unidad: 'clusters', clusters: CLU, ...opc });
+
+test('clusters: cada renglón es un cluster, y su diferencia por bulto se parte contra los clientes de afuera', () => {
+  const { d, por } = correr(FCL, conClu());
+  const ver = (k, pc, pd, mezcla, precio) => {
+    const c = por[k];
+    cerca(c.pc, pc); cerca(c.pd, pd); cerca(c.dif, pc - pd);
+    cerca(c.mezcla, mezcla); cerca(c.momento, 0); cerca(c.precio, precio);
+    cerca(c.mezcla + c.momento + c.precio, c.dif);
+  };
+  ver('cl:1', 140, 160, -30, 10);
+  ver('cl:2', 160, 140, 30, -10);
+  ver('cl:sin', 150, 150, 0, 0);
+  cerca(por['cl:1'].indice, 4200 / 3900 * 100);
+  cerca(por['cl:2'].indice, 4800 / 5100 * 100);
+  assert.equal(por['cl:1'].nombre, 'Uno');
+  assert.equal(por['cl:sin'].nombre, 'Sin cluster');
+  // Lo dibujado: el clic lleva a la ficha del cluster, y las palabras son de clusters.
+  const r = dibujo(d);
+  assert.match(r.svg, /data-clave="cl:2"/);
+  assert.match(r.svg, /<title>[^<]*de 3 clusters<\/title>/);
+  assert.equal(r.kpis[0].s, 'de las diferencias por bulto entre clusters: llevan otros productos');
+  assert.match(r.svg, /Cluster de 2 clientes con remitos; los demás son los clientes de afuera/);
+  assert.match(dibujo(d, 1000).tabla, /title="Lo que pagaron por bulto los clientes de afuera del cluster">Los demás</);
+});
+
+test('clusters: dos clusters que comparten un cliente, ninguno se compara contra sí mismo y cada renglón cuenta una vez', () => {
+  const { d, por } = correr(FCL, conClu());
+  // B suma en lo suyo de los dos: 30 bultos con precio cada uno (A 10 + B 20; B 20 + C 10).
+  assert.equal(por['cl:1'].qP, 30);
+  assert.equal(por['cl:2'].qP, 30);
+  // Pero en el total de todos, B cuenta UNA vez: 60 bultos, no 80.
+  assert.equal(d.general.qP, 60);
+  cerca(d.general.precio, 150);
+  // «Los demás» de Uno son C y D (160): si B, que es suyo, contara, darían (9.000 − 1.200) / 50 = 156.
+  cerca(por['cl:1'].pd, 160);
+  cerca(por['cl:2'].pd, 140);
+  // El peso del DAMASCO en los demás de Uno: D, 10 de sus 30 bultos (B no está).
+  const dam = por['cl:1'].aportes.find((a) => a.item.startsWith('DAMASCO'));
+  cerca(dam.wo, 10 / 30);
+  assert.equal(d.compartidos, 1);
+  assert.ok(dibujo(d).notas.includes('**Los demás de un cluster** son los clientes que no están en él: un cliente que está en dos clusters suma en lo de los dos, pero nunca se compara contra sí mismo y en «los demás» cuenta una sola vez. Acá hay 1 cliente que está en más de un cluster.'));
+});
+
+test('«Sólo los del cluster X» no cambia esta herramienta: compara siempre contra todos', () => {
+  // No usa «Contra» (usa: ['momento']): el panel lo esconde, y lo escondido no cambia la cuenta.
+  const conX = CAT.correrHerramienta('explica', FCL, { base: 'c:2' }, { clusters: CLU });
+  const sinX = CAT.correrHerramienta('explica', FCL, {}, { clusters: CLU });
+  assert.equal(conX.base, 'todos');
+  assert.deepEqual(conX.datos.filas.slice().sort(), ['A', 'B', 'C', 'D']);
+  assert.deepEqual(conX.datos.filas, sinX.datos.filas);
+  assert.equal(conX.tabla, sinX.tabla);
+  assert.ok(!H.usa.includes('base'));
+});
+
+test('clusters: sin clusters armados lo dice, y con un solo cluster que junta a todos pide otro', () => {
+  const r0 = CAT.correrHerramienta('explica', FCL, { unidad: 'clusters' }, { clusters: [] });
+  assert.equal(r0.sinClusters, 'ninguno');
+  assert.equal(r0.vacio.titulo, 'Todavía no hay clusters');
+  const r1 = CAT.correrHerramienta('explica', FCL, { unidad: 'clusters' }, { clusters: CLU });
+  assert.equal(r1.sinClusters, undefined);
+  assert.deepEqual(CAT.unidadesDe(H), ['clientes', 'clusters']);
+  assert.match(r1.svg, /data-clave="cl:1"/);
+  // Todos en un mismo cluster: no hay nadie afuera con quién compararlo.
+  const { d } = correr(FCL, { unidad: 'clusters', clusters: [{ id: 1, nombre: 'Todos', claves: ['A', 'B', 'C', 'D'] }] });
+  assert.equal(d.afuera[0].motivo, 'ningún cliente de afuera del cluster tiene precio para comparar');
+  const v = dibujo(d).vacio;
+  assert.equal(v.titulo, 'Hacen falta al menos dos clusters con precio');
+  assert.match(v.texto, /Armá otro cluster, o dejá algún cliente afuera \(va a aparecer «Sin cluster»\)/);
+});
+
+test('clusters: de 320 a 1.800 px nada se sale, con nombres de cluster largos y raros', () => {
+  const malo = '<img src=x onerror=alert(1)> "&';
+  const cls = [{ id: 1, nombre: 'SUPERMERCADOS DEL GRAN BUENOS AIRES Y ALREDEDORES', claves: ['A', 'B'] }, { id: 2, nombre: malo, claves: ['B', 'C'] }];
+  const { d } = correr(FCL, { unidad: 'clusters', clusters: cls });
+  const des = (s) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
+  for (const W of [320, 360, 640, 1400, 1800]) {
+    const r = dibujo(d, W);
+    assert.ok(!r.svg.includes('<img') && !r.tabla.includes('<img'));
+    for (const m of r.svg.matchAll(/<text x="(-?[\d.]+)" y="[-\d.]+" font-size="([\d.]+)" fill="[^"]*"(?: text-anchor="(\w+)")?([^>]*)>([^<]*)<\/text>/g)) {
+      const x = Number(m[1]), w = A.anchoTexto(des(m[5]), Number(m[2])) * (/font-weight="700"/.test(m[4]) ? 1.05 : 1);
+      const x0 = m[3] === 'middle' ? x - w / 2 : m[3] === 'end' ? x - w : x;
+      assert.ok(x0 >= -1 && x0 + w <= W + 1, W + ' px: se sale «' + des(m[5]) + '»');
+    }
+  }
+});

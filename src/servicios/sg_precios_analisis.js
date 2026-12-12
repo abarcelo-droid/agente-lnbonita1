@@ -89,6 +89,32 @@ export const BASES = [
   { v: 'elegidos', t: 'Sólo los clientes elegidos' },
 ];
 
+// ── QUÉ SE COMPARA: CLIENTES O CLUSTERS (V1166) ─────────────────────────────────────
+// Pablo, 12/12/2026: «agrupar los clientes en distintos clusters y que queden guardados... cada
+// cliente puede estar en más de un cluster... comparar clientes dentro de un cluster o comparar
+// clusters entre sí».
+// Un CLUSTER es un grupo de clientes con nombre (sg_precios_clusters.js lo guarda). Con
+// «Comparar: Clusters», cada cluster es una UNIDAD que se compara como si fuera un cliente:
+//   · LO SUYO son los renglones de sus clientes;
+//   · LOS DEMÁS son los renglones de los clientes que NO están en él (y, con una base restringida,
+//     que además están en la base). Un cliente que está en dos clusters cuenta en lo suyo de los
+//     dos, pero en «los demás» cuenta UNA sola vez, y nunca un cluster se compara contra sí mismo;
+//   · «Sin cluster» junta a los clientes que no están en ninguno (si hay alguno): así «los
+//     supermercados contra el resto» sale armando un solo cluster.
+// Las claves de las unidades son 'cl:<id>' y 'cl:sin'. No chocan con la de un cliente, que es
+// todo mayúsculas, números y espacios (claveCliente en sg_precios.js).
+export const UNIDADES = [
+  { v: 'clientes', t: 'Clientes' },
+  { v: 'clusters', t: 'Clusters' },
+];
+export const SIN_CLUSTER = 'cl:sin';
+export const SIN_CLUSTER_TXT = 'Sin cluster';
+export function claveCluster(id) { return 'cl:' + id; }
+export function esClaveCluster(k) { return /^cl:(\d+|sin)$/.test(String(k)); }
+// «Sólo los del cluster X»: la base de comparar clientes DENTRO de un cluster.
+export function baseDeCluster(id) { return 'c:' + id; }
+const BASE_CLUSTER = /^c:(\d+)$/;
+
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 
 // ══ FORMATO (es-AR, a mano: el mismo resultado con o sin ICU) ═════════════════════
@@ -231,16 +257,30 @@ export function unidadCelda(momento, n = 2) {
 
 // ── EL CONTEXTO: lo que se está mirando ─────────────────────────────────────────────
 // opc: { desde, hasta, familia, producto, ocultos[], seguidos[], soloElegidos, momento,
-//        base, minOtros }
+//        base, minOtros, unidad, clusters[], clustersSel[] }
+//   unidad: 'clientes' (de oficio) | 'clusters'. clusters: [{ id, nombre, claves[] }], los no
+//   borrados (lo manda el servidor). clustersSel: los ids elegidos en pantalla ('sin' = «Sin
+//   cluster»); sin ninguno válido, todos. base: 'todos' | 'elegidos' | 'c:<id>'.
+// Con 'c:<id>' (sólo comparando clientes, y si el cluster existe) ctx.base queda 'elegidos' y los
+// elegidos SON los clientes del cluster: toda herramienta que ya respeta «sólo los elegidos»
+// compara adentro del cluster sin cambiar una línea. ctx.basePedida guarda el 'c:<id>'.
 // Lo escondido no entra (la misma regla que el mapa: «esto no lo miro»). Las listas de
 // familias y productos se arman ANTES de filtrar por familia, para poder cambiar de una a
 // otra.
 export function armarContexto(filasCrudas, opc = {}) {
   const ocultos = new Set((opc.ocultos || []).map(String));
-  const seguidos = [...new Set((opc.seguidos || []).map(String).filter(Boolean))];
-  const segSet = new Set(seguidos);
+  const unidad = opc.unidad === 'clusters' ? 'clusters' : 'clientes';
+  const clusters = normalizarClusters(opc.clusters);
+  const clusterPorId = new Map(clusters.map((c) => [String(c.id), c]));
   const momento = MOMENTOS.some((m) => m.v === opc.momento) ? opc.momento : 'semana';
-  const base = BASES.some((b) => b.v === opc.base) ? opc.base : 'todos';
+  let base = BASES.some((b) => b.v === opc.base) ? opc.base : 'todos';
+  // «Sólo los del cluster X» (base 'c:<id>'): funciona como «sólo los elegidos», con los clientes
+  // del cluster como elegidos. Sólo comparando clientes, y si el cluster existe; si no, contra todos.
+  const mBase = BASE_CLUSTER.exec(String(opc.base || ''));
+  const baseCluster = mBase && unidad === 'clientes' && clusterPorId.has(mBase[1]) ? clusterPorId.get(mBase[1]) : null;
+  if (baseCluster) base = 'elegidos';
+  const seguidos0 = baseCluster ? baseCluster.claves : [...new Set((opc.seguidos || []).map(String).filter(Boolean))];
+  const segSet = new Set(seguidos0);
   const minOtros = Math.max(1, Math.min(10, Math.floor(Number(opc.minOtros) || 1)));
   const nombres = new Map(), ultimaVez = new Map();
   const fam = new Map(), prod = new Map();
@@ -267,20 +307,144 @@ export function armarContexto(filasCrudas, opc = {}) {
   const lista = (m) => [...m.entries()].sort((a, b) => (b[1] - a[1]) || a[0].localeCompare(b[0]))
     .map(([v, n]) => ({ v, n }));
   const raros = opc.raros === 'dejar' ? [] : apartarRaros(filas);
-  return {
+  const nombreCliente = (k) => nombres.get(k) || k;
+
+  // ── LAS UNIDADES ──────────────────────────────────────────────────────────────────
+  // De qué clusters es cada cliente (en el orden de los clusters), y quiénes no son de ninguno.
+  const deCliente = new Map();
+  for (const c of clusters) for (const k of c.claves) {
+    if (!deCliente.has(k)) deCliente.set(k, []);
+    deCliente.get(k).push(c.clave);
+  }
+  const sinCluster = new Set([...nombres.keys()].filter((k) => !deCliente.has(k)));
+  const SOLO_SIN = [SIN_CLUSTER];
+  const unidades = unidad === 'clusters'
+    ? clusters.map((c) => c.clave).concat(sinCluster.size ? [SIN_CLUSTER] : []) : null;
+  const miembrosDe = new Map(clusters.map((c) => [c.clave, new Set(c.claves)]));
+  miembrosDe.set(SIN_CLUSTER, sinCluster);
+  const miembros = (u) => miembrosDe.get(u) || new Set([u]);
+  const unidadesDe = unidad === 'clusters' ? (k) => deCliente.get(k) || SOLO_SIN : (k) => [k];
+  const nombre = (u) => {
+    if (u === SIN_CLUSTER) return SIN_CLUSTER_TXT;
+    const m = /^cl:(\d+)$/.exec(String(u));
+    if (m && clusterPorId.has(m[1])) return clusterPorId.get(m[1]).nombre;
+    return nombreCliente(u);
+  };
+
+  // ── LOS ELEGIDOS Y LA BASE ────────────────────────────────────────────────────────
+  // Con clientes: los elegidos son los de la pantalla, o los del cluster de «Sólo los del cluster X».
+  // Con clusters: los clusters elegidos (por defecto todos, «Sin cluster» incluido), y la base
+  // restringida son los clientes de esos clusters.
+  let seguidos, esSeguido, enElegidos;
+  if (unidad === 'clusters') {
+    const pedidos = Array.isArray(opc.clustersSel) ? opc.clustersSel.map((x) => String(x).trim()) : [];
+    const validos = new Set(pedidos.map((x) => (x === 'sin' ? SIN_CLUSTER : clusterPorId.has(x) ? claveCluster(x) : null))
+      .filter((u) => u && unidades.includes(u)));
+    const sel = validos.size ? validos : new Set(unidades);
+    seguidos = unidades.filter((u) => sel.has(u));
+    esSeguido = (u) => sel.has(u);
+    enElegidos = (k) => unidadesDe(k).some((u) => sel.has(u));
+  } else {
+    seguidos = seguidos0;
+    esSeguido = (k) => segSet.has(k);
+    enElegidos = esSeguido;
+  }
+  const enBase = base === 'todos' ? () => true : enElegidos;
+  const baseTxt = base === 'todos' ? 'todos los demás'
+    : baseCluster ? 'los del cluster «' + baseCluster.nombre + '»'
+      : unidad === 'clusters' ? 'los clusters elegidos' : 'los elegidos';
+  const ningunOtroTxt = unidad === 'clusters'
+    ? (base === 'todos' ? 'nadie de afuera del cluster' : 'nadie de los otros clusters elegidos')
+    : (base === 'todos' ? 'nadie más' : baseCluster ? 'ningún otro del cluster «' + baseCluster.nombre + '»' : 'ningún otro elegido');
+  const unidadTxt = (n = 2) => (unidad === 'clusters' ? (n === 1 ? 'cluster' : 'clusters') : (n === 1 ? 'cliente' : 'clientes'));
+  const comparten = (u1, u2) => {
+    const a = miembros(u1), b = miembros(u2);
+    return new Set([...a].filter((k) => b.has(k)));
+  };
+  const basePedida = baseCluster ? baseDeCluster(baseCluster.id) : base;
+  // «Los otros» de la base, para un texto como «… que los otros elegidos» (el pedido de evolución y
+  // corredor, que se lo armaban cada una).
+  const otrosTxt = unidad === 'clusters'
+    ? (base === 'todos' ? 'los clientes de afuera del cluster' : 'los clientes de los otros clusters elegidos')
+    : (base === 'todos' ? 'los demás' : baseCluster ? 'los otros del cluster «' + baseCluster.nombre + '»' : 'los otros elegidos');
+  // Los clientes CON RENGLONES en lo que se mira que están en dos o más de las unidades de la lista
+  // (el doble for con comparten() que tenía cada herramienta). Con clientes, vacío.
+  const conFilas = new Set(filas.map((r) => r.clave));
+  const compartidosEntre = (us) => {
+    const veces = new Map();
+    for (const u of new Set(us || [])) {
+      for (const k of miembros(u)) if (conFilas.has(k)) veces.set(k, (veces.get(k) || 0) + 1);
+    }
+    return new Set([...veces].filter(([, n]) => n > 1).map(([k]) => k));
+  };
+  // Con clusters: cuántos clientes con renglones están en más de un cluster (para la nota «N clientes
+  // están en más de un cluster»). Con clientes, 0.
+  const compartidos = unidad === 'clusters' ? [...conFilas].filter((k) => (deCliente.get(k) || []).length > 1).length : 0;
+  // Con clusters, ¿están elegidos todos (lo de oficio)? Entonces «elegido» no distingue a nadie: no
+  // se marca ninguno en negrita ni entra «por elegido». Con clientes, false.
+  const todosElegidos = unidad === 'clusters' && seguidos.length === unidades.length;
+
+  const ctx = {
     filas,
     raros,
-    opc: { ...opc, momento, base, minOtros, seguidos },
+    opc: { ...opc, momento, base, minOtros, seguidos, unidad, basePedida },
     momento, base, minOtros,
     desde, hasta,
     familias: lista(fam),
     productos: opc.familia ? lista(prod) : [],
     seguidos,
-    esSeguido: (k) => segSet.has(k),
-    nombre: (k) => nombres.get(k) || k,
+    esSeguido,
+    nombre,
+    nombreCliente,
     fuentes: opc.fuentes || {},
+    // Las unidades (ver UNIDADES y el contrato en AN/specs/CLUSTERS_BASE.md).
+    unidad, unidades, clusters, baseCluster, basePedida,
+    baseRestringida: base !== 'todos',
+    unidadesDe, miembros, enBase, comparten, compartidosEntre, compartidos, todosElegidos,
+    baseTxt, ningunOtroTxt, otrosTxt, unidadTxt,
+    _enElegidos: enElegidos,
     _cache: new Map(),
   };
+  // La misma mirada, de a un cliente: para el piso de la casualidad con clusters (comparables) y
+  // para la herramienta que quiera medir algo «de los clientes» adentro de los clusters. La base
+  // restringida sigue siendo la misma: los clientes de los clusters elegidos.
+  ctx.comoClientes = () => (unidad === 'clientes' ? ctx : memo(ctx, 'comoClientes', () => {
+    const cc = {
+      ...ctx,
+      opc: { ...ctx.opc, unidad: 'clientes' },
+      unidad: 'clientes', unidades: null,
+      seguidos: [...nombres.keys()].filter(enElegidos),
+      esSeguido: enElegidos,
+      nombre: nombreCliente,
+      unidadesDe: (k) => [k],
+      miembros: (k) => new Set([k]),
+      baseTxt: base === 'todos' ? baseTxt : 'los clientes de los clusters elegidos',
+      ningunOtroTxt: base === 'todos' ? 'nadie más' : 'ningún otro cliente de los clusters elegidos',
+      otrosTxt: base === 'todos' ? 'los demás' : 'los otros clientes de los clusters elegidos',
+      unidadTxt: (n = 2) => (n === 1 ? 'cliente' : 'clientes'),
+      comparten: (a, b) => new Set(a === b ? [a] : []),
+      compartidosEntre: () => new Set(),
+      compartidos: 0,
+      _cache: new Map(),
+    };
+    cc.comoClientes = () => cc;
+    return cc;
+  }));
+  return ctx;
+}
+
+// Los clusters que manda el servidor ([{ id, nombre, claves }]), limpios: id entero positivo,
+// sin repetidos; las claves como texto y sin repetir.
+function normalizarClusters(lista) {
+  const out = [], vistos = new Set();
+  for (const c of Array.isArray(lista) ? lista : []) {
+    const id = Number(c && c.id);
+    if (!Number.isInteger(id) || id <= 0 || vistos.has(id)) continue;
+    vistos.add(id);
+    const claves = [...new Set((Array.isArray(c.claves) ? c.claves : []).map((k) => String(k)).filter(Boolean))];
+    out.push({ id, clave: claveCluster(id), nombre: String((c && c.nombre) || ('Cluster ' + id)), claves });
+  }
+  return out;
 }
 
 // ── LOS PRECIOS RAROS ───────────────────────────────────────────────────────────────
@@ -354,37 +518,50 @@ export function valorDeBulto(ctx) {
 //   qRaro: con un precio raro (afuera del precio) · imp: lo cobrado · vv: volumen valorizado
 //   qSinValor: bultos que no se pudieron valuar · cobPrecio: qP / q, la parte con un precio que sirve
 //   (lo sin liquidar y lo raro, no: con la mayoría afuera, el índice se apoya en una parte chica)
+// Con «Comparar: Clusters» es lo mismo POR UNIDAD: lo de cada cluster es la suma de sus clientes
+// (un cliente que está en dos clusters suma en los dos), con `nClientes` (cuántos de sus clientes
+// tienen renglones en lo que se mira). Las claves son las de la unidad ('cl:3', 'cl:sin').
 export function porCliente(ctx) {
   return memo(ctx, 'porCliente', () => {
     const m = new Map();
     const valor = valorDeBulto(ctx);
     const kgDe = kgDeFila(ctx);
-    for (const r of ctx.filas) {
-      let c = m.get(r.clave);
+    const porUnidades = ctx.unidad === 'clusters';
+    const sumarA = (u, r, v, kg) => {
+      let c = m.get(u);
       if (!c) {
-        c = { clave: r.clave, nombre: ctx.nombre(r.clave), q: 0, qP: 0, qSin: 0, qRaro: 0, imp: 0, vv: 0, qSinValor: 0,
+        c = { clave: u, nombre: ctx.nombre(u), q: 0, qP: 0, qSin: 0, qRaro: 0, imp: 0, vv: 0, qSinValor: 0,
           kg: 0, qSinKg: 0, _rem: new Set(), _dias: new Set(), _items: new Set(), primero: r.fecha, ultimo: r.fecha };
-        m.set(r.clave, c);
+        if (porUnidades) c._cli = new Set();
+        m.set(u, c);
       }
       c.q += r.q;
       if (r.conPrecio) { c.qP += r.q; c.imp += r.imp; } else if (r.raro) c.qRaro += r.q; else c.qSin += r.q;
-      const v = valor(r);
       if (v != null) c.vv += r.q * v; else c.qSinValor += r.q;
-      const kg = kgDe(r);
       if (kg != null) c.kg += r.q * kg; else c.qSinKg += r.q;
-      c._rem.add(r.remito); c._dias.add(r.fecha); c._items.add(r.item);
+      // Un remito es del cliente: con clusters, dos clientes con el mismo número son dos remitos.
+      c._rem.add(porUnidades ? r.clave + '|' + r.remito : r.remito); c._dias.add(r.fecha); c._items.add(r.item);
+      if (porUnidades) c._cli.add(r.clave);
       if (r.fecha < c.primero) c.primero = r.fecha;
       if (r.fecha > c.ultimo) c.ultimo = r.fecha;
+    };
+    for (const r of ctx.filas) {
+      const v = valor(r), kg = kgDe(r);
+      if (!porUnidades) sumarA(r.clave, r, v, kg);
+      else for (const u of ctx.unidadesDe(r.clave)) sumarA(u, r, v, kg);
     }
     for (const c of m.values()) {
       c.remitos = c._rem.size; c.dias = c._dias.size; c.items = c._items.size;
       c.precioMedio = c.qP > 0 ? c.imp / c.qP : null;
       c.cobPrecio = c.q > 0 ? c.qP / c.q : 0;
+      if (porUnidades) { c.nClientes = c._cli.size; delete c._cli; }
       delete c._rem; delete c._dias; delete c._items;
     }
     return m;
   });
 }
+// El mismo, con el nombre que corresponde cuando se habla de unidades.
+export const porUnidad = porCliente;
 
 // ── LOS KILOS DE UN RENGLÓN ─────────────────────────────────────────────────────────
 // Para medir el volumen en kilos, o para ponerse al lado del Mercado Central (que publica por
@@ -428,20 +605,54 @@ export function celdas(ctx, momento = ctx.momento, base = ctx.base) {
       x.q += r.q;
       if (r.conPrecio) { x.qP += r.q; x.imp += r.imp; }
     }
+    // El total suma cada CLIENTE de la base una sola vez (nP: cuántos clientes distintos con
+    // precio). Y cada cliente sabe cuánto de lo suyo está en la base (qB, qPB, impB, nPB): eso es
+    // lo que se le resta al total para tener «los demás».
+    const enB = base === 'elegidos' ? ctx._enElegidos || ctx.esSeguido : () => true;
+    const porUnidades = ctx.unidad === 'clusters';
     for (const c of m.values()) {
       for (const [k, x] of c.cli) {
-        if (base === 'elegidos' && !ctx.esSeguido(k)) continue;
+        const b = enB(k);
+        x.qB = b ? x.q : 0; x.qPB = b ? x.qP : 0; x.impB = b ? x.imp : 0; x.nPB = b && x.qP > 0 ? 1 : 0;
+        if (!b) continue;
         c.tot.q += x.q;
         if (x.qP > 0) { c.tot.qP += x.qP; c.tot.imp += x.imp; c.tot.nP++; }
+      }
+      // Lo de cada cliente queda en `clientes`. Con clusters, `cli` pasa a ser POR UNIDAD: la suma
+      // de sus clientes (n: cuántos de sus clientes hay en la celda). El total no cambia: un
+      // cliente de dos clusters está dos veces en `cli` y una sola en `tot`.
+      c.clientes = c.cli;
+      if (porUnidades) {
+        const uni = new Map();
+        for (const [k, x] of c.clientes) {
+          for (const u of ctx.unidadesDe(k)) {
+            let y = uni.get(u);
+            if (!y) { y = { q: 0, qP: 0, imp: 0, qB: 0, qPB: 0, impB: 0, nPB: 0, n: 0 }; uni.set(u, y); }
+            y.q += x.q; y.qP += x.qP; y.imp += x.imp;
+            y.qB += x.qB; y.qPB += x.qPB; y.impB += x.impB; y.nPB += x.nPB; y.n++;
+          }
+        }
+        c.cli = uni;
       }
     }
     return m;
   });
 }
 
-// La referencia de UN cliente en UNA celda: los demás, sin él.
+// La referencia de UNA unidad (un cliente o un cluster) en UNA celda: los demás, sin ella.
+// «Los demás» = el total de la base menos la parte de la unidad que está en la base. Como el total
+// cuenta cada cliente una vez, a un cluster se le restan sus clientes una vez, y un cliente que
+// también está en otro cluster no se resta dos veces. Con las celdas de celdas() se usa lo que la
+// celda ya sabe (qPB, impB, nPB); con celdas armadas a mano (la de lote, la del Mercado Central),
+// se mira la base como siempre.
 export function referenciaEnCelda(celda, clave, { base = 'todos', esSeguido = () => true, minOtros = 1 } = {}) {
   const x = celda.cli.get(clave);
+  if (x && x.qPB !== undefined) {
+    const nOtros = celda.tot.nP - x.nPB;
+    const qOtros = celda.tot.qP - x.qPB;
+    if (nOtros < minOtros || !(qOtros > 0)) return null;
+    return { precio: (celda.tot.imp - x.impB) / qOtros, qOtros, nOtros };
+  }
   const cuenta = base !== 'elegidos' || esSeguido(clave);
   const yoQP = cuenta && x ? x.qP : 0;
   const yoImp = cuenta && x ? x.imp : 0;
@@ -470,10 +681,16 @@ export function comparables(ctx, momento = ctx.momento, base = ctx.base, minOtro
           precio: x.imp / x.qP, ref: ref.precio, aRef: ref.precio * x.qP, nOtros: ref.nOtros });
       }
     }
-    const disp = dispersion([...out.values()].map((o) => o.celdas));
+    let disp = dispersion([...out.values()].map((o) => o.celdas));
+    // Con clusters, la casualidad de la cartera tiene como PISO la de los clientes (ver «LA
+    // CASUALIDAD CON CLUSTERS», en pisoDeClientes).
+    if (ctx.unidad === 'clusters' && ctx.comoClientes) {
+      disp = pisoDeClientes(disp, comparables(ctx.comoClientes(), momento, base, minOtros).dispersion);
+    }
     for (const o of out.values()) {
       const s = pc.get(o.clave) || { qP: 0, q: 0, qSin: 0, qRaro: 0 };
       o.qP = s.qP; o.q = s.q; o.qSin = s.qSin; o.qRaro = s.qRaro;
+      if (s.nClientes != null) o.nClientes = s.nClientes;
       o.momento = momento;
       o.indice = o.aRef > 0 ? o.pagado / o.aRef * 100 : null;
       o.brecha = o.aRef > 0 ? o.pagado - o.aRef : null;
@@ -517,6 +734,28 @@ export function dispersion(porCli) {
   const sanas = (porCli || []).map((cs) => (cs || []).filter((c) => c.imp > 0 && c.aRef > 0));
   return { celdas: medir(sanas), ventanas: medir(sanas.map(porVentana)) };
 }
+// ── LA CASUALIDAD CON CLUSTERS ──────────────────────────────────────────────────────
+// La de arriba se mide sobre las UNIDADES que se comparan. Con clusters eso tiene dos problemas:
+//   · con 2 o 3 clusters con base hay muy pocos grupos para medirla: puede salir chica de casualidad;
+//   · un cluster junta varios clientes y su precio semana a semana se mueve menos que el de cada
+//     uno (los saltos de uno se compensan con los de otro), pero esos clientes NO negocian juntos:
+//     si en una semana se cruza el que paga caro con el que paga barato, el cluster salta igual.
+// Por eso, con clusters, cada medida (por ventanas y por celdas) es la MAYOR entre la de los
+// clusters y la de los clientes (ctx.comoClientes(), con la misma base). Es lo conservador: el
+// margen de un cluster nunca queda más angosto que lo que permite la casualidad de los clientes, a
+// costa de declarar firme un poco menos. Los números (simulación, 150 carteras por caso, con un
+// vaivén semanal del 8% por cliente; detalle en AN/specs/CLUSTERS_BASE.md): SIN ninguna diferencia
+// de verdad entre clusters, con 2 o 3 clusters y 3 a 8 semanas salían «firmes» entre 9 y 17 de
+// cada 100 con la medida de los clusters sola (al 95% tendrían que ser 5 o menos); con el piso,
+// menos de 2. Con 6 clusters y 12 semanas, 4,8 sin el piso y 1,1 con él: ahí el piso cuesta algo
+// (un cluster que paga 4% más sale firme 55 de cada 100 veces en vez de 71). Se eligió no dar
+// nunca una diferencia falsa.
+export function pisoDeClientes(dUnidades, dClientes) {
+  const mx = (a, b) => (a == null ? (b ?? null) : b == null ? a : Math.max(a, b));
+  const u = dUnidades || {}, k = dClientes || {};
+  return { celdas: mx(u.celdas, k.celdas), ventanas: mx(u.ventanas, k.ventanas), deUnidades: u, deClientes: k };
+}
+
 // Lo de un cliente en cada ventana (semana, día o mes): sus celdas sumadas.
 export function porVentana(cs) {
   const m = new Map();
@@ -947,6 +1186,8 @@ export function sinDatos(titulo, textoLargo) {
 // o.celdas.length o de o.nCeldas; o.momento dice cómo llamarlas («productos-semana»).
 export function tipCliente(o, extra = []) {
   const l = [o.nombre];
+  // Un cluster (comparables/porUnidad con clusters traen nClientes): cuántos clientes junta.
+  if (o.nClientes != null) l.push('Cluster de ' + fmtNum(o.nClientes) + (o.nClientes === 1 ? ' cliente' : ' clientes') + ' con remitos');
   if (o.q != null) l.push(fmtNum(o.q) + ' bultos remitidos' + (o.qP != null && o.q > o.qP ? ' (' + fmtNum(o.qP) + ' con precio)' : ''));
   if (o.indice != null) {
     l.push('Precio comparable: ' + fmtIndice(o.indice) + ' (' + fmtPct(o.indice - 100, 1, true) + ' contra los demás)');

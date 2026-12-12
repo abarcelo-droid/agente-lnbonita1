@@ -24,6 +24,7 @@
 import express from 'express';
 import db from '../servicios/db.js';
 import { validarCargaPrecios, RENGLONES_MAX } from '../servicios/sg_precios.js';
+import { crearTablasClusters } from '../servicios/sg_precios_clusters.js';
 
 const router = express.Router();
 
@@ -84,6 +85,8 @@ db.exec(`
     PRIMARY KEY (usuario_id, clave)
   );
 `);
+// Los clusters (V1166) los guarda el análisis; /datos los lee, así que existen también acá.
+crearTablasClusters(db);
 
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 const SEGUIDOS_MAX = 12;
@@ -128,13 +131,26 @@ router.get('/', requireAuth, (req, res) => {
 // ── LOS RENGLONES DE LOS CLIENTES ELEGIDOS ─────────────────────────────────────
 // El panel arma el mapa (familia → producto → semana → día) con esto. Son los renglones
 // tal cual, para que el número de cada casillero se pueda abrir hasta el remito.
+// V1166: con clusters=<ids> trae además los de TODOS los clientes de esos clusters (los no
+// borrados), sin el tope de 40: el mapa de precios por cluster es el grupo entero. Hasta 50 ids
+// (CLUSTERS_MAX de sg_precios_clusters.js: no hay más clusters vivos que eso).
 router.get('/datos', requireAuth, (req, res) => {
   try {
     const q = req.query || {};
     const claves = String(q.clientes || '').split(',').map((s) => s.trim()).filter(Boolean).slice(0, 40);
-    if (!claves.length) return res.json({ ok: true, data: [] });
-    const where = ['clave IN (' + claves.map(() => '?').join(',') + ')'];
-    const args = [...claves];
+    const ids = [...new Set(String(q.clusters || '').split(',').map((s) => Number(s.trim()))
+      .filter((n) => Number.isInteger(n) && n > 0))].slice(0, 50);
+    if (!claves.length && !ids.length) return res.json({ ok: true, data: [] });
+    const quienes = [];
+    const args = [];
+    if (claves.length) { quienes.push('clave IN (' + claves.map(() => '?').join(',') + ')'); args.push(...claves); }
+    if (ids.length) {
+      quienes.push(`clave IN (SELECT cc.clave FROM sg_precios_cluster_clientes cc
+          JOIN sg_precios_clusters c ON c.id = cc.cluster_id
+         WHERE c.eliminado_en IS NULL AND c.id IN (${ids.map(() => '?').join(',')}))`);
+      args.push(...ids);
+    }
+    const where = ['(' + quienes.join(' OR ') + ')'];
     if (q.desde) {
       if (!FECHA.test(String(q.desde))) return res.status(400).json({ ok: false, error: 'Fecha desde inválida' });
       where.push('fecha >= ?'); args.push(String(q.desde));

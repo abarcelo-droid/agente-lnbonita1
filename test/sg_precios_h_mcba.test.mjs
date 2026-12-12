@@ -502,7 +502,7 @@ test('contra «los elegidos»: se comparan entre ellos, la cartera son ellos, y 
   cerca(d.cartera.nivel, 100);
   assert.equal(d.noElegidos, 1);
   assert.ok(r.avisos.includes('Se mira **sólo a los clientes elegidos**: la cartera son ellos, y cada uno se compara contra los otros elegidos. El otro cliente no entra en ninguna cuenta.'));
-  assert.match(r.kpis[1].s, /1 no elegidos, sin medir/);
+  assert.match(r.kpis[1].s, /\b1 no elegido, sin medir/, 'uno solo va en singular: ' + r.kpis[1].s);
   // Un elegido que no se puede ubicar se avisa con LA razón.
   const g = correr(f.concat([R({ cliente: 'P', familia: 'PALTA', producto: 'HASS', envase: 'CAJA 4 KG', precio: 9000 })]), mercado([400]), { seguidos: ['A', 'P'] });
   assert.ok(g.r.avisos.includes('No se puede ubicar un cliente elegido: P (su fruta no tiene precios del Mercado Central esas semanas). Están en la tabla.'));
@@ -1124,4 +1124,148 @@ test('analizar es pura y repetible, sin reloj ni azar, y rápida con una tempora
   const ms = performance.now() - t0;
   assert.ok(r.svg && r.tabla);
   assert.ok(ms < 1000, 'tardó ' + ms.toFixed(0) + ' ms');
+});
+
+// ══ CON CLUSTERS (V1166) ════════════════════════════════════════════════════════════
+// Pablo, 12/12/2026: «agrupar los clientes en distintos clusters... comparar clientes dentro de un
+// cluster o comparar clusters entre sí».
+// A paga 4.800 la caja de 10 kg, B 4.000, C 3.200 y D 4.000 (10 cajas cada uno, la semana del
+// 5/10); la moda del Mercado Central es 400 el kilo (4.000 la caja). «Uno» = {A, B} y «Dos» = {B, C}:
+// comparten B. D, «Sin cluster».
+const CUATRO_MC = [R({ cliente: 'A', precio: 4800 }), R({ cliente: 'B', precio: 4000 }), R({ cliente: 'C', precio: 3200 }), R({ cliente: 'D', precio: 4000 })];
+const UNO_DOS = [{ id: 1, nombre: 'Uno', claves: ['A', 'B'] }, { id: 2, nombre: 'Dos', claves: ['B', 'C'] }];
+
+test('con clusters: el punto es lo de sus clientes y la rayita gris lo que cobraron los clientes de afuera del cluster; ninguno contra sí mismo y cada renglón una vez', () => {
+  // Uno: sus clientes pagaron 48.000 + 40.000 = 88.000 por 200 kg = 110% de la moda (80.000).
+  //   Los de afuera (C y D): 72.000 por 200 kg = 90% de la moda. Contra el resto: 110 ÷ 90 = 122,2;
+  //   de más: 88.000 − 80.000 × 0,9 = $ 16.000. Los demás son 2 clientes: B no es «otro» de Uno.
+  // Dos: 72.000 → 90%; afuera (A y D) 88.000 → 110%. 81,8; $ 16.000 de menos.
+  // Sin cluster (D): 100%; afuera A, B y C: 120.000 por 300 kg = 100%. 100, contra 3 clientes.
+  // La cartera cuenta a B UNA vez: 160.000 por 400 kg = 100% de la moda (no 200.000 por 500).
+  const { d, r } = correr(CUATRO_MC, mercado([400]), { unidad: 'clusters', clusters: UNO_DOS });
+  assert.deepEqual(d.medidos.map((m) => m.clave), ['cl:1', 'cl:sin', 'cl:2']);
+  const uno = por(d, 'cl:1'), dos = por(d, 'cl:2'), sin = por(d, 'cl:sin');
+  cerca(uno.dot, 110); cerca(uno.tick, 90); cerca(uno.indice, 110 / 90 * 100); cerca(uno.brecha, 16000);
+  cerca(dos.dot, 90); cerca(dos.tick, 110); cerca(dos.indice, 90 / 110 * 100); cerca(dos.brecha, -16000);
+  cerca(sin.indice, 100);
+  assert.deepEqual([uno, dos, sin].map((m) => m.celdas[0].nOtros), [2, 2, 3]);
+  assert.equal(uno.nClientes, 2);
+  cerca(d.cartera.P, 160000); cerca(d.cartera.V, 160000); cerca(d.cartera.nivel, 100);
+  assert.equal(d.compartidos, 1);
+  // El dibujo: el punto de Uno a la derecha de su rayita, el de Dos a la izquierda.
+  const pU = puntoDe(r.svg, 'cl:1'), pD = puntoDe(r.svg, 'cl:2');
+  // (Una sola semana: van huecos, con el color en el borde.)
+  assert.ok(rayitaEn(r.svg, pU.y) < pU.x && pU.stroke === A.COLOR.mas);
+  assert.ok(rayitaEn(r.svg, pD.y) > pD.x && pD.stroke === A.COLOR.menos);
+  const tip = tipDe(r.svg, 'cl:1');
+  assert.ok(tip.startsWith('Uno\nCluster de 2 clientes con remitos'));
+  assert.ok(tip.includes('Contra el Mercado Central: sus clientes pagaron el 110% de la moda; los clientes de afuera del cluster, por lo mismo, el 90%'));
+  assert.ok(r.leyenda.some((l) => l.t === 'Rayita gris: lo que cobraron los clientes de afuera del cluster por lo mismo'));
+  assert.ok(r.notas.includes('**Con clusters, el resto de cada uno son los clientes de afuera del cluster.** 1 cliente está en más de un cluster: cuenta en lo de cada uno de sus clusters y nunca en el resto de ellos, así que esos clusters se parecen más entre sí.'));
+  assert.match(r.svg, /Contra el Mercado Central: 3 clusters/);
+  assert.equal(r.kpis[1].t, 'Clusters medidos');
+  assert.deepEqual(columnas(r.tabla).slice(0, 2), ['#', 'Cluster']);
+  // Contra «sólo los elegidos» (Uno y Dos): los demás de Uno son sólo C (80%) → 137,5; los de Dos,
+  // sólo A (120%) → 75. D no entra en la cartera: 120.000 por 300 kg.
+  const e = correr(CUATRO_MC, mercado([400]), { unidad: 'clusters', clusters: UNO_DOS, base: 'elegidos', clustersSel: ['1', '2'] });
+  assert.deepEqual(e.d.medidos.map((m) => m.clave).sort(), ['cl:1', 'cl:2']);
+  cerca(por(e.d, 'cl:1').indice, 110 / 80 * 100);
+  cerca(por(e.d, 'cl:2').indice, 90 / 120 * 100);
+  cerca(e.d.cartera.P, 120000);
+  assert.ok(e.r.avisos.includes('Se mira **sólo a los clusters elegidos**: la cartera son sus clientes, y cada cluster se compara contra los clientes de los otros clusters elegidos. El otro cluster no se compara.'));
+  // Nada se sale, de 320 a 1.800.
+  for (const ancho of [320, 360, 720, 1400, 1800]) {
+    const { r: rr } = correr(CUATRO_MC, mercado([400]), { unidad: 'clusters', clusters: UNO_DOS }, {}, ancho);
+    for (const t of textos(rr.svg)) {
+      const w = A.anchoTexto(t.t, t.tam) * (t.peso === '700' ? 1.05 : 1);
+      const izq = t.ancla === 'end' ? t.x - w : t.ancla === 'middle' ? t.x - w / 2 : t.x;
+      assert.ok(izq >= -1 && izq + w <= ancho + 1, '«' + t.t + '» se sale a ' + ancho);
+    }
+  }
+});
+
+test('con clusters, el margen de error lleva el piso de la casualidad de los clientes', () => {
+  // Uno = {A, B}: A y B se turnan, una semana A paga 4.400 y B 3.600, la otra al revés. El cluster
+  // paga siempre 4.000 (lo mismo que C y D): por cluster no se mueve nada, pero sus clientes sí.
+  // El margen de Uno se mide con la casualidad MAYOR entre la de los clusters y la de los clientes.
+  const f = [], modas = [];
+  for (let w = 0; w < 6; w++) {
+    modas.push(400);
+    const [pa, pb] = w % 2 ? [3600, 4400] : [4400, 3600];
+    for (const [c, p] of [['A', pa], ['B', pb], ['C', 4000], ['D', 4100]]) f.push(R({ cliente: c, fecha: dia(w), precio: p, remito: c + w }));
+  }
+  const cl = [{ id: 1, nombre: 'Uno', claves: ['A', 'B'] }, { id: 2, nombre: 'Dos', claves: ['C'] }];
+  const { d } = correr(f, mercado(modas), { unidad: 'clusters', clusters: cl });
+  const dCli = correr(f, mercado(modas)).d;
+  const dU = A.dispersion(d.medidos.map((m) => m.celdas));
+  const dC = A.dispersion(dCli.medidos.map((m) => m.celdas));
+  assert.ok(dC.ventanas > dU.ventanas * 2, 'los clientes se mueven más que los clusters');
+  const uno = por(d, 'cl:1');
+  const conPiso = A.margenIndice(uno.celdas, { semilla: A.hashTexto('cl:1'), sigma: A.pisoDeClientes(dU, dC) });
+  const sinPiso = A.margenIndice(uno.celdas, { semilla: A.hashTexto('cl:1'), sigma: dU });
+  cerca(uno.ic.lo, conPiso.lo); cerca(uno.ic.hi, conPiso.hi);
+  assert.ok(uno.ic.hi - uno.ic.lo > (sinPiso.hi - sinPiso.lo) + 1, 'con el piso, el margen es más ancho');
+});
+
+test('con «Sólo los del cluster X»: la cartera son sus clientes y cada uno va contra los otros del cluster', () => {
+  // Uno = {A, B}: A 4.800 contra B 4.000 → 120; B 4.000 contra 4.800 → 83,3. C y D no cuentan.
+  const { d, r } = correr(CUATRO_MC, mercado([400]), { base: 'c:1', clusters: UNO_DOS });
+  assert.deepEqual(d.medidos.map((m) => m.clave), ['A', 'B']);
+  cerca(por(d, 'A').indice, 120);
+  cerca(por(d, 'B').indice, 4000 / 4800 * 100);
+  cerca(d.cartera.P, 88000);
+  assert.ok(r.avisos.includes('Se mira **sólo el cluster «Uno»**: la cartera son sus clientes, y cada uno se compara contra los otros del cluster. Los otros 2 clientes no entran en ninguna cuenta.'));
+  assert.ok(!r.avisos.some((t) => /elegido/.test(t)), 'no se habla de elegidos');
+  assert.equal(r.kpis[1].s, 'todos en el gráfico · 2 de afuera del cluster, sin medir');
+  // E lleva la caja de 5 kg, que en el cluster no lleva nadie más (D sí, pero no cuenta): el motivo verdadero.
+  const conE = CUATRO_MC.concat([R({ cliente: 'E', producto: 'CAJA 5', envase: 'CAJA 5 KG', precio: 2000 }), R({ cliente: 'D', producto: 'CAJA 5', envase: 'CAJA 5 KG', precio: 2000, remito: 'R2' })]);
+  const e = correr(conE, mercado([400]), { base: 'c:1', clusters: [{ id: 1, nombre: 'Uno', claves: ['A', 'B', 'E'] }] });
+  assert.equal(e.d.afuera.find((a) => a.clave === 'E').motivo, 'ningún otro del cluster «Uno» llevó lo mismo la misma semana');
+  // Un cluster con un solo cliente con remitos: se dice que necesita dos.
+  const u = correr(CUATRO_MC, mercado([400]), { base: 'c:5', clusters: [{ id: 5, nombre: 'Solito', claves: ['C', 'NADIE'] }] });
+  assert.ok(u.r.vacio.texto.startsWith('El cluster «Solito» necesita al menos dos clientes con remitos en estas fechas para comparar a uno contra otro.'));
+});
+
+test('con clusters y ninguno armado, se dice que todavía no hay clusters; con clusters armados, la herramienta los sabe comparar', async () => {
+  const CAT = await catalogo();
+  const fuentes = { mcba: mercado([400]), kg: new Map() };
+  const sinCl = CAT.correrHerramienta('mcba', CUATRO_MC, { unidad: 'clusters', ver: 'clientes' }, { ancho: 900, fuentes, clusters: [] });
+  assert.equal(sinCl.sinClusters, 'ninguno');
+  assert.equal(sinCl.vacio.titulo, 'Todavía no hay clusters');
+  assert.ok(!sinCl.svg);
+  assert.deepEqual(MCBA.unidades, ['clientes', 'clusters']);
+  assert.deepEqual(CAT.catalogo().herramientas.find((h) => h.id === 'mcba').unidades, ['clientes', 'clusters']);
+  const con = CAT.correrHerramienta('mcba', CUATRO_MC, { unidad: 'clusters', ver: 'clientes' }, { ancho: 900, fuentes, clusters: UNO_DOS });
+  assert.equal(con.sinClusters, undefined);
+  assert.deepEqual(con.unidades.map((x) => x.clave + ' ' + x.clientes), ['cl:1 2', 'cl:2 2', 'cl:sin 1']);
+  assert.match(con.svg, /data-clave="cl:2"/);
+});
+
+// ── REVISIÓN ADVERSARIA DE CLUSTERS (V1166) ─────────────────────────────────────────
+// Con CUATRO_MC (A 4.800, B 4.000, C 3.200, D 4.000; moda 4.000 la caja):
+//   · «Todos» = {A, B, C, D} y «Chico» = {A}; elegido sólo Todos (Contra: todos). Todos no tiene a
+//     nadie afuera: no se lo puede ubicar, y el aviso habla de UN CLUSTER elegido, no de un cliente.
+//     Chico (A, 120%) contra B, C y D (4.000 + 3.200 + 4.000 = 11.200 por 300 kg = 93,3%): 128,6.
+//   · Uno = {A, B}, Dos = {B, C}, contra «sólo los elegidos» con Uno y Sin cluster (D): B está en Uno
+//     y en Dos, pero Dos no se compara. Entre los que se comparan nadie está en dos: la nota de los
+//     compartidos no va (decía «1 cliente está en más de un cluster... esos clusters se parecen más
+//     entre sí», y no hay dos clusters comparados que lo compartan).
+test('con clusters, los avisos hablan de clusters, y los compartidos son los de los clusters que se comparan', () => {
+  const T = [{ id: 1, nombre: 'Todos', claves: ['A', 'B', 'C', 'D'] }, { id: 2, nombre: 'Chico', claves: ['A'] }];
+  const { d, r } = correr(CUATRO_MC, mercado([400]), { unidad: 'clusters', clusters: T, clustersSel: ['1'] });
+  cerca(por(d, 'cl:2').indice, 4800 / (11200 / 3) * 100);
+  assert.deepEqual(d.afuera.map((a) => a.clave), ['cl:1']);
+  const av = r.avisos.find((a) => a.startsWith('No se '));
+  assert.ok(av, r.avisos.join(' | '));
+  assert.ok(av.startsWith('No se puede ubicar un cluster elegido: Todos (nadie de afuera del cluster llevó lo mismo la misma semana).'), av);
+  // Con clientes, el mismo aviso sigue hablando de clientes.
+  const c = correr(CUATRO_MC.concat([R({ cliente: 'E', producto: 'OTRA', precio: 4000 })]), mercado([400]), { seguidos: ['E'] });
+  assert.ok(c.r.avisos.some((a) => a.startsWith('No se puede ubicar un cliente elegido: E (')), c.r.avisos.join(' | '));
+  // Los compartidos: sólo entre los clusters que se comparan.
+  const e = correr(CUATRO_MC, mercado([400]), { unidad: 'clusters', clusters: UNO_DOS, base: 'elegidos', clustersSel: ['1', 'sin'] });
+  assert.equal(e.d.compartidos, 0);
+  assert.ok(!e.r.notas.some((n) => /en más de un cluster/.test(n)), e.r.notas.join(' | '));
+  // Con los dos elegidos, B sí está en dos clusters que se comparan.
+  const e2 = correr(CUATRO_MC, mercado([400]), { unidad: 'clusters', clusters: UNO_DOS, base: 'elegidos', clustersSel: ['1', '2'] });
+  assert.equal(e2.d.compartidos, 1);
 });

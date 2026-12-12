@@ -41,6 +41,20 @@
 // Un punto HUECO no se puede dar por cierto todavía: poca base, más de la mitad de lo suyo
 // sin precio, o una diferencia que cabe en el margen. Está ahí para no esconderlo, no para
 // decidir con él.
+//
+// CON «COMPARAR: CLUSTERS» (V1166, contrato en AN/specs/CLUSTERS_BASE.md) cada punto es un
+// cluster: su volumen es la suma del de sus clientes y su precio, el índice de la base contra los
+// clientes de AFUERA de él (porUnidad y comparables ya lo dan por unidad; un cluster nunca se
+// compara contra sí mismo y un cliente compartido no se resta dos veces). Cambian dos cosas:
+//   · LA LÍNEA DEL VOLUMEN se calcula entre los clusters que se dibujan, no entre todos los
+//     clientes: con clientes, el cuadrante de uno no tiene que cambiar por mirar sólo a los
+//     elegidos; con clusters, la pregunta es cuál de ESTOS grupos es grande, y un cluster no se
+//     puede poner en la misma vara que un cliente suelto.
+//   · Un cliente que está en dos clusters suma su volumen en los dos: los volúmenes de los
+//     clusters no suman el total, y se avisa. Por eso la parte del volumen de cada cuadrante se
+//     cuenta en CLIENTES DISTINTOS (cada cliente una vez), sobre el volumen de todos los clientes.
+// «Sólo los del cluster X» (base 'c:<id>') llega como «sólo los elegidos» con los clientes del
+// cluster como elegidos: las cuentas son las mismas, cambian los textos (ctx.baseTxt).
 
 import {
   comparables, porCliente, mediana, sumar, fmtNum, fmtPlata, fmtPlataCorta, fmtPct, fmtIndice,
@@ -105,17 +119,25 @@ export function tendencia(puntos) {
 
 const CUANDO = { dia: 'el mismo día', semana: 'la misma semana', mes: 'el mismo mes', periodo: 'en todo el período' };
 
-// Por qué un cliente con remitos no tiene punto. Lo que se dice tiene que ser LA razón: con
-// «comparar sólo contra los elegidos», decir «nadie más llevó lo mismo» sería falso.
+// «cliente» o «cluster», según lo que se compara (d.unidad).
+const uTxt = (d, n) => (d.unidad === 'clusters' ? (n === 1 ? 'cluster' : 'clusters') : (n === 1 ? 'cliente' : 'clientes'));
+const uN = (d, n) => n + ' ' + uTxt(d, n);
+
+// Por qué un cliente (o un cluster) con remitos no tiene punto. Lo que se dice tiene que ser LA
+// razón: con «comparar sólo contra los elegidos», decir «nadie más llevó lo mismo» sería falso.
+// ctx.ningunOtroTxt lo dice según la base: «nadie más», «ningún otro elegido», «ningún otro del
+// cluster «X»», «nadie de afuera del cluster»...
 function motivoAfuera(c, o, x, ctx, eje) {
   if (!(c.qP > 0)) {
     return c.qRaro > 0 && !(c.qSin > 0) ? 'su precio quedó afuera por raro (ver el aviso)' : 'todo sin precio todavía';
   }
   if (!o || o.indice == null) {
     const cuando = CUANDO[ctx.momento] || 'en el mismo momento';
-    if (ctx.base === 'elegidos') return 'ningún otro elegido llevó lo mismo ' + cuando;
-    if (ctx.minOtros > 1) return 'nunca hubo ' + ctx.minOtros + ' clientes más con lo mismo ' + cuando;
-    return 'nadie más llevó lo mismo ' + cuando;
+    if (ctx.baseRestringida) return ctx.ningunOtroTxt + ' llevó lo mismo ' + cuando;
+    if (ctx.minOtros > 1) {
+      return 'nunca hubo ' + ctx.minOtros + (ctx.unidad === 'clusters' ? ' clientes de afuera del cluster' : ' clientes más') + ' con lo mismo ' + cuando;
+    }
+    return ctx.ningunOtroTxt + ' llevó lo mismo ' + cuando;
   }
   if (eje === 'kg') return 'sus bultos no tienen los kilos cargados';
   return 'sus bultos no se pueden valorizar';
@@ -138,6 +160,7 @@ const matriz = {
     'Un clic en un punto abre la ficha del cliente, producto por producto.',
   ],
   usa: ['momento', 'base'],
+  unidades: ['clientes', 'clusters'],
   necesita: ['kg'],
   controles: [
     { id: 'ejeX', t: 'Volumen en', tipo: 'seg', def: 'valor', opciones: [{ v: 'valor', t: 'Valorizado' }, { v: 'kg', t: 'Kilos' }, { v: 'bultos', t: 'Bultos' }] },
@@ -155,7 +178,8 @@ const matriz = {
     const corte = op.corte === 'pareto' ? 'pareto' : 'mediana';
     // Con «comparar sólo contra los elegidos» los demás no tienen índice: no son puntos, y
     // tampoco van a la tabla como «afuera» con una razón que no es la de ellos.
-    const soloElegidos = op.quienes === 'elegidos' || ctx.base === 'elegidos';
+    const soloElegidos = op.quienes === 'elegidos' || ctx.baseRestringida;
+    const porClusters = ctx.unidad === 'clusters';
     const puntos = [], afuera = [];
     let noElegidos = 0;
     const todos = [...pc.values()];
@@ -172,35 +196,75 @@ const matriz = {
       puntos.push({ ...o, x, q: c.q, qP: c.qP, qSin: c.qSin, imp: c.imp, vv: c.vv, kg: c.kg, qSinKg: c.qSinKg,
         remitos: c.remitos, seguido });
     }
-    // La línea del volumen, entre TODOS (ver arriba).
-    const xsTodos = todos.map((c) => E.de(c)).filter((x) => x > 0);
+    // La línea del volumen: con clientes, entre TODOS; con clusters, entre los que se dibujan
+    // (ver arriba).
+    const xsTodos = porClusters ? puntos.map((p) => p.x) : todos.map((c) => E.de(c)).filter((x) => x > 0);
     const corteX = corteVolumen(xsTodos, corte);
     for (const p of puntos) p.cuadrante = cuadranteDe(p.x, p.indice, corteX);
+    // Con clusters, la parte del volumen de un cuadrante se cuenta en clientes DISTINTOS: un
+    // cliente de dos clusters del mismo cuadrante cuenta una vez. Y el total es el de todos los
+    // clientes, como con clientes.
+    const volCli = porClusters ? porCliente(ctx.comoClientes()) : null;
+    const volDeClientes = (ks) => sumar([...ks], (k) => { const c = volCli.get(k); const v = c ? E.de(c) : 0; return v > 0 ? v : 0; });
+    const volDeUnidades = (us) => { const ks = new Set(); for (const u of us) for (const k of ctx.miembros(u)) ks.add(k); return volDeClientes(ks); };
     const por = {};
     for (const k of ORDEN) {
       const ps = puntos.filter((p) => p.cuadrante === k);
-      por[k] = { n: ps.length, x: sumar(ps, (p) => p.x), brecha: sumar(ps, (p) => p.brecha), firmes: ps.filter((p) => p.solido).length };
+      por[k] = { n: ps.length, x: porClusters ? volDeUnidades(ps.map((p) => p.clave)) : sumar(ps, (p) => p.x),
+        brecha: sumar(ps, (p) => p.brecha), firmes: ps.filter((p) => p.solido).length };
+    }
+    // Los clientes que están en más de un cluster del dibujo: su volumen cuenta en cada uno.
+    const compartidos = new Set();
+    if (porClusters) {
+      const us = puntos.map((p) => p.clave);
+      for (let i = 0; i < us.length; i++) {
+        for (let j = i + 1; j < us.length; j++) for (const k of ctx.comparten(us[i], us[j])) if (volCli.has(k)) compartidos.add(k);
+      }
     }
     const mirados = soloElegidos ? todos.filter((c) => ctx.esSeguido(c.clave)) : todos;
     const qPMirados = sumar(mirados, (c) => c.qP);
+    // Los bultos remitidos, sin kilos o sin valor se dicen en bultos de VERDAD: con clusters, de los
+    // clientes de los clusters mirados, cada uno una vez (sumar los clusters contaría dos veces los
+    // bultos de un cliente que está en dos).
+    let miradosVol = mirados;
+    if (porClusters) {
+      const ks = new Set();
+      for (const c of mirados) for (const k of ctx.miembros(c.clave)) if (volCli.has(k)) ks.add(k);
+      miradosVol = [...ks].map((k) => volCli.get(k));
+    }
     const familias = new Set(ctx.filas.map((r) => r.familia)).size;
     return {
       eje, corte, corteX, puntos, afuera, por,
-      totX: sumar(xsTodos),
+      totX: porClusters ? volDeClientes(volCli.keys()) : sumar(xsTodos),
       nClientes: xsTodos.length,
       cobertura: qPMirados > 0 ? sumar(puntos, (p) => p.qComp) / qPMirados : 0,
       tendencia: tendencia(puntos),
       momento: ctx.momento, base: ctx.base, soloElegidos, noElegidos, nElegidos: ctx.seguidos.length,
+      // Lo que se compara y contra quién, para los textos (dibujar no recibe siempre el ctx).
+      unidad: ctx.unidad, baseRestringida: ctx.baseRestringida, baseTxt: ctx.baseTxt,
+      baseCluster: ctx.baseCluster ? ctx.baseCluster.nombre : null,
+      nUnidades: todos.length,
+      nElegidosConRemitos: todos.filter((c) => ctx.esSeguido(c.clave)).length,
+      compartidos: compartidos.size,
       familias,
-      qTot: sumar(mirados, (c) => c.q),
-      qSinKg: sumar(mirados, (c) => c.qSinKg),
-      qSinValor: sumar(mirados, (c) => c.qSinValor),
+      qTot: sumar(miradosVol, (c) => c.q),
+      qSinKg: sumar(miradosVol, (c) => c.qSinKg),
+      qSinValor: sumar(miradosVol, (c) => c.qSinValor),
     };
   },
 
   dibujar(d, { ancho = 900, op = {} } = {}) {
     const E = EJES[d.eje] || EJES.valor;
     if (!d.puntos.length) {
+      if (d.unidad === 'clusters') {
+        return sinDatos('No hay clusters para ubicar', d.nUnidades < 2
+          ? 'Para comparar clusters hacen falta al menos dos clusters con remitos (los clientes que no están en ningún cluster cuentan como «Sin cluster»). Armá otro cluster, o probá con otras fechas.'
+          : 'Hay ' + uN(d, d.afuera.length) + ' con remitos, pero ninguno se puede comparar: o está todo sin precio todavía, o nadie de afuera del cluster llevó lo mismo en el mismo momento. Probá con «el mismo mes» o con más fechas.');
+      }
+      if (d.baseCluster && d.nElegidosConRemitos < 2) {
+        return sinDatos('No hay con quién comparar adentro del cluster',
+          'El cluster «' + d.baseCluster + '» necesita al menos dos clientes con remitos en lo que se está mirando para comparar a sus clientes entre ellos.');
+      }
       if (d.soloElegidos && !d.nElegidos) {
         return sinDatos('No hay clientes elegidos',
           'Para mirar sólo a los elegidos, primero hay que elegir algunos clientes arriba, en «Clientes elegidos».');
@@ -265,7 +329,7 @@ const matriz = {
     const cajasEsquina = [];
     const esquina = (k, x, y, ancla, paso) => {
       const q = d.por[k];
-      const t1 = CUADRANTES[k].t.toUpperCase(), t2 = q.n + (q.n === 1 ? ' cliente' : ' clientes');
+      const t1 = CUADRANTES[k].t.toUpperCase(), t2 = uN(d, q.n);
       const w = Math.max(anchoTexto(t1, 11.5) * 1.06, anchoTexto(t2, 11));
       const bx = ancla === 'end' ? x - w : x;
       const libre = (yy) => !pts.some((p) => p.x > bx - 7 && p.x < bx + w + 7 && p.y > yy - 18 && p.y < yy + 24);
@@ -344,16 +408,16 @@ const matriz = {
       s += texto(e.x, e.y, e.texto, { tam: 11, color: COLOR.tinta, ancla: e.ancla, halo: true, clase: 'cpr-lbl-pt' });
     }
 
-    const svg = svgDoc({ ancho: W, alto: H, titulo: 'Matriz volumen × precio de ' + d.puntos.length + ' clientes',
-      desc: 'Cada punto es un cliente: hacia la derecha más volumen, hacia arriba paga más que los demás por lo mismo.', cuerpo: s });
+    const svg = svgDoc({ ancho: W, alto: H, titulo: 'Matriz volumen × precio de ' + uN(d, d.puntos.length),
+      desc: 'Cada punto es un ' + uTxt(d, 1) + ': hacia la derecha más volumen, hacia arriba paga más que los demás por lo mismo.', cuerpo: s });
 
     // ── Las fichas de arriba ──
     const neg = d.por.negociar, cui = d.por.cuidar;
     const kpis = [
-      kpi('Clientes en la matriz', fmtNum(d.puntos.length), d.afuera.length ? d.afuera.length + ' sin con quién comparar (abajo, en la tabla)' : 'todos los que tienen precio'),
+      kpi(d.unidad === 'clusters' ? 'Clusters en la matriz' : 'Clientes en la matriz', fmtNum(d.puntos.length), d.afuera.length ? d.afuera.length + ' sin con quién comparar (abajo, en la tabla)' : 'todos los que tienen precio'),
       kpi('Bultos comparables', fmtPct(d.cobertura * 100), 'de los bultos con precio encontraron con quién compararse'),
-      kpi('Cuidar', cui.n + (cui.n === 1 ? ' cliente' : ' clientes'), (d.totX > 0 ? fmtPct(cui.x / d.totX * 100) : '—') + ' del volumen de todos los clientes', 'mas'),
-      kpi('Negociar', neg.n + (neg.n === 1 ? ' cliente' : ' clientes'), neg.brecha < 0 ? 'pagaron ' + fmtPlata(-neg.brecha) + ' menos que los demás por lo mismo' : 'sin plata de menos', 'menos'),
+      kpi('Cuidar', uN(d, cui.n), (d.totX > 0 ? fmtPct(cui.x / d.totX * 100) : '—') + ' del volumen de todos los clientes', 'mas'),
+      kpi('Negociar', uN(d, neg.n), neg.brecha < 0 ? (neg.n === 1 ? 'pagó ' : 'pagaron ') + fmtPlata(-neg.brecha) + ' menos que los demás por lo mismo' : 'sin plata de menos', 'menos'),
     ];
 
     // ── La tabla ──
@@ -386,7 +450,7 @@ const matriz = {
     const tabla = tablaHtml({
       ancho,
       columnas: [
-        { t: 'Cliente', a: 'l', w: '22%' },
+        { t: d.unidad === 'clusters' ? 'Cluster' : 'Cliente', a: 'l', w: '22%' },
         { t: 'Cuadrante', a: 'l', w: '12%' },
         { t: E.col, a: 'r', w: '12%', tip: d.eje === 'valor' ? 'Cada bulto a lo que se pagó por lo mismo esa semana, entre todos los clientes' : '' },
         { t: 'Índice', a: 'r', w: '8%', tip: '100 = lo que pagan los demás por lo mismo, en el mismo momento' },
@@ -401,9 +465,21 @@ const matriz = {
     // ── Lo que hay que saber ──
     const avisos = [];
     if (d.soloElegidos && d.noElegidos > 0) {
-      avisos.push(d.base === 'elegidos'
-        ? 'Se compara **sólo contra los clientes elegidos**: en la matriz están ellos solos, cada uno contra los otros elegidos. Los otros ' + fmtNum(d.noElegidos) + ' clientes no entran; la línea del volumen igual los cuenta, para que el cuadrante no cambie.'
-        : 'Se muestran **sólo los elegidos**, cada uno contra todos los demás clientes. La línea del volumen se calcula con todos (' + fmtNum(d.nClientes) + ' clientes), para que el cuadrante de cada uno no cambie.');
+      if (d.unidad === 'clusters') {
+        avisos.push(d.baseRestringida
+          ? 'Se compara **sólo contra los clusters elegidos**: en la matriz están ellos solos, cada uno contra los clientes de los otros clusters elegidos. ' + (d.noElegidos === 1 ? 'El otro cluster no entra.' : 'Los otros ' + fmtNum(d.noElegidos) + ' clusters no entran.')
+          : 'Se muestran **sólo los clusters elegidos**, cada uno contra todos los clientes de afuera de él.');
+      } else if (d.baseCluster) {
+        avisos.push('Se compara **sólo contra ' + d.baseTxt + '**: en la matriz están sus clientes solos, cada uno contra los otros del cluster. ' + (d.noElegidos === 1 ? 'El otro cliente no entra' : 'Los otros ' + fmtNum(d.noElegidos) + ' clientes no entran') + '; la línea del volumen igual los cuenta, para que el cuadrante no cambie.');
+      } else {
+        avisos.push(d.baseRestringida
+          ? 'Se compara **sólo contra los clientes elegidos**: en la matriz están ellos solos, cada uno contra los otros elegidos. Los otros ' + fmtNum(d.noElegidos) + ' clientes no entran; la línea del volumen igual los cuenta, para que el cuadrante no cambie.'
+          : 'Se muestran **sólo los elegidos**, cada uno contra todos los demás clientes. La línea del volumen se calcula con todos (' + fmtNum(d.nClientes) + ' clientes), para que el cuadrante de cada uno no cambie.');
+      }
+    }
+    if (d.unidad === 'clusters' && d.compartidos > 0) {
+      avisos.push((d.compartidos === 1 ? '**1 cliente está** en más de un cluster del dibujo: su volumen cuenta' : '**' + fmtNum(d.compartidos) + ' clientes están** en más de un cluster del dibujo: el volumen de cada uno cuenta')
+        + ' en todos sus clusters, así que los volúmenes de los clusters no suman el total. En el precio, cada cluster se compara sólo contra los clientes de afuera de él.');
     }
     if ((d.eje === 'bultos' || d.eje === 'kg') && d.familias > 1) {
       avisos.push('Se están sumando **' + (d.eje === 'kg' ? 'kilos' : 'bultos') + ' de ' + d.familias + ' familias distintas**: '
@@ -421,8 +497,11 @@ const matriz = {
     const notas = [];
     if (op.tendencia === 'si' && d.tendencia) {
       const b = d.tendencia.b;
-      notas.push('**Tendencia:** cuando un cliente lleva diez veces más, paga en promedio ' + fmtNum(Math.abs(b), 1)
+      notas.push('**Tendencia:** cuando un ' + uTxt(d, 1) + ' lleva diez veces más, paga en promedio ' + fmtNum(Math.abs(b), 1)
         + ' puntos ' + (b < 0 ? 'menos' : 'más') + '. ' + (b < -1 ? 'Hay un descuento por volumen, aunque nadie lo haya escrito.' : b > 1 ? 'Los grandes pagan MÁS: el volumen no está comprando descuento.' : 'El volumen casi no cambia el precio.'));
+    }
+    if (d.unidad === 'clusters') {
+      notas.push('**Clusters:** cada punto es un cluster. Su volumen es el de sus clientes juntos y su precio se compara contra los clientes de afuera de él. La línea del volumen parte a los ' + uN(d, d.nClientes) + ' del dibujo.');
     }
     for (const k of ORDEN) if (d.por[k].n) notas.push('**' + CUADRANTES[k].t + ':** ' + CUADRANTES[k].d);
     const leyenda = [
