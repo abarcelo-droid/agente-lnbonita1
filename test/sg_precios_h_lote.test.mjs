@@ -1,0 +1,493 @@
+// ══ COMPARADOR · ANÁLISIS DE CLIENTES: MISMO LOTE, DISTINTO CLIENTE (V1165) ══════════
+//
+// Pablo, 12/12/2026: «opciones para comparar de manera valedera clientes con otros...
+// producto por producto».
+//
+// Lo que se clava acá, con números hechos a mano, es lo que hace valedera la comparación por
+// lote y lo que el manual («Cómo se lee») afirma de ella:
+//   · el lote es la partida + el producto: otra partida u otro envase no es la misma fruta;
+//   · el punto va contra el promedio del lote, el índice contra los DEMÁS sin él;
+//   · un lote vendido en más de 7 días se compara semana por semana;
+//   · lo sin precio cuenta en los bultos y nunca en el precio;
+//   · lo dudoso va hueco, nada desaparece sin decirlo, y lo que trae el Excel no se cuela.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const RAIZ = process.env.LNB_RAIZ
+  || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const imp = (rel) => import(pathToFileURL(path.join(RAIZ, rel)).href);
+const A = await imp('src/servicios/sg_precios_analisis.js');
+const L = await imp('src/servicios/sg_precios_h_lote.js');
+const LOTE = L.default;
+const CAT = await imp('src/servicios/sg_precios_herramientas.js');
+
+// Un renglón del informe. precio por bulto; total = precio × bultos salvo que se diga.
+const R = (o) => {
+  const r = Object.assign({ cliente: 'A', remito: 'R1', fecha: '2026-11-03', partida: 'P1', familia: 'DAMASCO',
+    producto: 'CAJA 5', envase: 'CAJA 5 KG.', cantidad: 10, precio: 100 }, o);
+  r.clave = r.clave || r.cliente;
+  if (r.total == null) r.total = r.precio * r.cantidad;
+  return r;
+};
+const correr = (filas, op = {}, opc = {}) => {
+  const ctx = A.armarContexto(filas, opc);
+  const o = CAT.opcionesDe(LOTE, op);
+  const d = LOTE.analizar(ctx, o);
+  return { ctx, d, op: o, r: (ancho = 900) => LOTE.dibujar(d, { ancho, op: o, ctx }) };
+};
+const cerca = (a, b, eps = 1e-6) => assert.ok(Math.abs(a - b) < eps, a + ' no es ' + b);
+const cli = (d, k) => d.clientes.find((c) => c.clave === k);
+const enLote = (l, k) => l.clientes.find((c) => c.clave === k);
+
+// ── Leer el dibujo: los puntos, las barras, la línea de referencia, los textos ──────
+const desEsc = (s) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
+function puntos(svg) {
+  const re = /<g class="cpr-m" data-tip="[^"]*" data-clave="([^"]*)"><circle cx="([\d.-]+)" cy="([\d.-]+)" r="7" fill="#fff"\/><circle cx="[\d.-]+" cy="[\d.-]+" r="(\d+)" fill="([^"]+)"/g;
+  return [...svg.matchAll(re)].map((m) => ({ clave: desEsc(m[1]), x: Number(m[2]), y: Number(m[3]), r: Number(m[4]), fill: m[5] }));
+}
+function barras(svg) {
+  const re = /<g class="cpr-m" data-tip="[^"]*" data-clave="([^"]*)"><path d="([^"]+)" fill="([^"]+)"(?: stroke="([^"]+)")?/g;
+  return [...svg.matchAll(re)].map((m) => {
+    const xs = [];
+    for (const t of m[2].match(/[MHVQ][^MHVQZ]*/g)) {
+      const n = t.slice(1).split(/[ ,]/).filter(Boolean).map(Number);
+      if (t[0] === 'M') xs.push(n[0]); else if (t[0] === 'H') xs.push(n[0]); else if (t[0] === 'Q') xs.push(n[0], n[2]);
+    }
+    return { clave: desEsc(m[1]), x0: Math.min(...xs), x1: Math.max(...xs), fill: m[3], stroke: m[4] || null };
+  });
+}
+const xRef = (svg) => Number(/<line x1="([\d.-]+)" y1="[\d.-]+" x2="[\d.-]+" y2="[\d.-]+" stroke="#666666" stroke-width="1.5" stroke-dasharray="6 4"\/>/.exec(svg)[1]);
+function textos(svg) {
+  const re = /<text x="([\d.-]+)" y="([\d.-]+)" font-size="([\d.]+)"([^>]*)>([^<]*)<\/text>/g;
+  return [...svg.matchAll(re)].map((m) => ({ x: Number(m[1]), y: Number(m[2]), tam: Number(m[3]),
+    ancla: (/ text-anchor="(\w+)"/.exec(m[4]) || [])[1] || 'start', peso: Number((/ font-weight="(\d+)"/.exec(m[4]) || [])[1] || 400), s: desEsc(m[5]) }));
+}
+// Lotes P1..Pn, cada uno con los clientes que se pidan (q y precio por cliente).
+function lotes(n, f) {
+  const out = [];
+  for (let i = 0; i < n; i++) for (const r of f(i)) out.push(R({ partida: 'P' + (i + 1), remito: 'R' + i + r.cliente, ...r }));
+  return out;
+}
+
+// ── LA REGLA: LA MISMA FRUTA, CONTRA LOS DEMÁS ─────────────────────────────────────
+test('cada renglón es un lote y cada punto un cliente: el punto contra el promedio del lote, el índice contra los demás sin él', () => {
+  // Partida P1, el mismo día: A 10 bultos a 110, B 10 a 100, C 20 a 90.
+  // Promedio del lote: (1.100 + 1.000 + 1.800) / 40 = 97,5.
+  const { d, r } = correr([R({ cliente: 'A', precio: 110 }), R({ cliente: 'B', precio: 100 }), R({ cliente: 'C', cantidad: 20, precio: 90 })]);
+  assert.equal(d.lotes.length, 1);
+  const l = d.lotes[0];
+  assert.equal(l.partida, 'P1');
+  assert.equal(l.nP, 3);
+  cerca(l.promedio, 97.5);
+  assert.equal(l.min, 90);
+  assert.equal(l.max, 110);
+  cerca(l.dif, 20 / 97.5 * 100);                       // (máximo − mínimo) / promedio
+  cerca(enLote(l, 'A').pos, (110 / 97.5 - 1) * 100);   // +12,8% contra el promedio del lote
+  cerca(enLote(l, 'C').pos, (90 / 97.5 - 1) * 100);    // -7,7%
+  // El índice: contra los DEMÁS, sin él. Para A, los demás son B y C: (1.000 + 1.800) / 30.
+  cerca(cli(d, 'A').indice, 1100 / (2800 / 30 * 10) * 100);
+  cerca(cli(d, 'B').indice, 1000 / (2900 / 30 * 10) * 100);
+  cerca(cli(d, 'C').indice, 1800 / (2100 / 20 * 20) * 100);   // 85,7: los demás pagaron 105
+  cerca(cli(d, 'C').plata, 1800 - 2100);
+  // El dibujo: un renglón, tres puntos, cada uno con su globito y su ficha.
+  const g = r();
+  assert.equal((g.svg.match(/<g data-tip="[^"]*"><rect x="0"/g) || []).length, 1, 'un renglón por lote');
+  assert.deepEqual(puntos(g.svg).map((p) => p.clave).sort(), ['A', 'B', 'C']);
+});
+
+test('la partida manda: el mismo producto, el mismo día, de otra partida no se pone cara a cara', () => {
+  const filas = [R({ cliente: 'A', partida: 'P1', precio: 110 }), R({ cliente: 'B', partida: 'P2', precio: 100 })];
+  const { ctx, d, r } = correr(filas);
+  assert.equal(d.lotes.length, 0);
+  // La base (el mismo producto en la misma semana) sí los compara: acá no, no es la misma fruta.
+  cerca(A.comparables(ctx).get('A').indice, 110);
+  assert.match(d.vacio.titulo, /Cada partida se vendió a un solo cliente/);
+  const g = r();
+  assert.match(g.vacio.texto, /^Hay 2 lotes con precio y cada uno lo llevó un solo cliente: no hay con quién ponerlo cara a cara\./);
+  // Nada desaparece: los dos van a la tabla con su motivo.
+  assert.equal((g.tabla.match(/nadie más llevó sus lotes con precio/g) || []).length, 2);
+});
+
+test('el producto también: la misma partida en otro envase es otro lote', () => {
+  const { d } = correr([R({ cliente: 'A', producto: 'CAJA 5', precio: 100 }), R({ cliente: 'B', producto: 'CAJA 10', precio: 200 })]);
+  assert.equal(d.lotes.length, 0);
+  assert.equal(d.resumen.lotesConPrecio, 2);
+});
+
+test('lo sin precio todavía cuenta en los bultos del lote y nunca en su precio', () => {
+  // A: 10 a 110 y 30 sin precio; B: 10 a 100; C: sólo 5 sin precio.
+  const { d, r } = correr([R({ cliente: 'A', precio: 110 }), R({ cliente: 'A', remito: 'R2', cantidad: 30, precio: 0, total: 0 }),
+    R({ cliente: 'B', precio: 100 }), R({ cliente: 'C', cantidad: 5, precio: 0, total: 0 })]);
+  const l = d.lotes[0];
+  assert.equal(l.q, 55, 'los bultos del lote cuentan todo');
+  assert.equal(l.qP, 20, 'el precio, sólo lo que tiene precio');
+  assert.equal(enLote(l, 'A').precio, 110, 'los 30 bultos en $0 no le bajan el precio');
+  assert.equal(enLote(l, 'A').qSin, 30);
+  cerca(cli(d, 'A').indice, 110);
+  assert.equal(enLote(l, 'C'), undefined, 'sin precio no hay punto');
+  assert.deepEqual(l.sinPrecio.map((x) => x.clave), ['C']);
+  assert.equal(d.afuera.find((x) => x.clave === 'C').motivo, 'todo sin precio todavía');
+  const g = r();
+  assert.equal(puntos(g.svg).filter((p) => p.clave === 'C').length, 0);
+  assert.match(g.tabla, /title="20 bultos con precio y 35 sin precio"/);
+  assert.match(g.tabla, /<span>C<\/span>sin precio/);
+  // Y en «Sin comparar», con sus bultos y el motivo.
+  assert.match(g.tabla, /Sin comparar<\/div><table class="cpr-at">[\s\S]*data-clave="C">C<\/a><\/td><td style="text-align:right" title="0 con precio y 5 sin precio">5<\/td><td style="text-align:left"><div class="cpr-lote-l">todo sin precio todavía<\/div>/);
+});
+
+// ── EL MOMENTO ADENTRO DEL LOTE ────────────────────────────────────────────────────
+test('con «todo el lote», un lote vendido en más de 7 días se compara semana por semana', () => {
+  // P1: A el lunes 2/11 a 120, B el martes 3/11 a 100, C el viernes 20/11 a 60. Del 2 al 20
+  // son 18 días: si se comparara todo junto, C «pagaría menos» por comprar en el pico.
+  const { d, r } = correr([R({ cliente: 'A', fecha: '2026-11-02', precio: 120 }), R({ cliente: 'B', fecha: '2026-11-03', precio: 100 }),
+    R({ cliente: 'C', fecha: '2026-11-20', precio: 60 })]);
+  assert.equal(d.lotes.length, 1);
+  assert.equal(d.lotes[0].partido, true);
+  assert.equal(d.lotes[0].ventana, '2026-11-02');
+  cerca(cli(d, 'A').indice, 120);
+  cerca(cli(d, 'B').indice, 100 / 120 * 100);
+  assert.equal(cli(d, 'C'), undefined);
+  assert.equal(d.afuera.find((x) => x.clave === 'C').motivo, 'otros llevaron sus lotes, pero no en la misma semana');
+  assert.equal(d.resumen.lotesPartidos, 1);
+  assert.ok(r().notas.includes('**1 lote** con dos clientes o más se vendió a lo largo de más de 7 días: se compara semana por semana, para que no gane el que compró cuando el mercado estaba más alto.'));
+  // El corte: del día 0 al 6 (7 días) se compara entero; del 0 al 7 (8 días) ya se parte.
+  const entero = correr([R({ cliente: 'A', fecha: '2026-11-02', precio: 120 }), R({ cliente: 'B', fecha: '2026-11-08', precio: 100 })]).d;
+  assert.equal(entero.lotes[0].partido, false);
+  const partido = correr([R({ cliente: 'A', fecha: '2026-11-02', precio: 120 }), R({ cliente: 'B', fecha: '2026-11-09', precio: 100 })]).d;
+  assert.equal(partido.lotes.length, 0, '2/11 y 9/11 son 8 días y dos semanas distintas');
+  assert.equal(L.DIAS_LOTE, 7);
+});
+
+test('un lote vendido en pocos días se compara entero aunque cruce un lunes; «misma semana» y «mismo día» lo parten', () => {
+  // Viernes 6/11 y martes 10/11: 5 días, pero dos semanas distintas.
+  const filas = [R({ cliente: 'A', fecha: '2026-11-06', precio: 110 }), R({ cliente: 'B', fecha: '2026-11-10', precio: 100 })];
+  const lote = correr(filas).d;
+  assert.equal(lote.lotes.length, 1);
+  cerca(cli(lote, 'A').indice, 110);
+  const sem = correr(filas, { dentro: 'semana' });
+  assert.equal(sem.d.lotes.length, 0);
+  assert.match(sem.d.vacio.titulo, /Ningún lote se vendió a dos clientes en la misma semana/);
+  assert.match(sem.d.vacio.texto, /Probá con «todo el lote»/);
+  // El mismo día es lo más estricto: dos días distintos de la misma semana no se comparan.
+  const mismaSemana = [R({ cliente: 'A', fecha: '2026-11-03', precio: 110 }), R({ cliente: 'B', fecha: '2026-11-04', precio: 100 })];
+  assert.equal(correr(mismaSemana, { dentro: 'semana' }).d.lotes.length, 1);
+  assert.equal(correr(mismaSemana, { dentro: 'dia' }).d.lotes.length, 0);
+  assert.equal(correr([...mismaSemana, R({ cliente: 'C', fecha: '2026-11-04', precio: 90 })], { dentro: 'dia' }).d.lotes.length, 1);
+});
+
+// ── EL ÍNDICE DE LOTE ──────────────────────────────────────────────────────────────
+test('el índice de lote suma la canasta del cliente: lo que pagó contra lo que habrían pagado los demás', () => {
+  // A en P1: 10 a 110 (B pagó 100). A en P2: 30 a 90 (C pagó 100).
+  // Pagó 1.100 + 2.700 = 3.800; a precio de los demás, 1.000 + 3.000 = 4.000 → 95.
+  const { d } = correr([R({ cliente: 'A', partida: 'P1', precio: 110 }), R({ cliente: 'B', partida: 'P1', precio: 100 }),
+    R({ cliente: 'A', partida: 'P2', remito: 'R2', cantidad: 30, precio: 90 }), R({ cliente: 'C', partida: 'P2', precio: 100 })]);
+  const a = cli(d, 'A');
+  cerca(a.indice, 95);
+  cerca(a.plata, -200);
+  assert.equal(a.nLotes, 2);
+  assert.equal(a.qComp, 40);
+});
+
+test('el grande no se esconde: su índice va contra los demás aunque el lote sea casi todo suyo', () => {
+  // A se lleva 1.000 bultos a 90; B y C, 10 cada uno a 100. El promedio del lote es casi el de A
+  // (90,2), así que su punto queda pegado al cero; su índice dice la verdad: 10% menos.
+  const { d } = correr([R({ cliente: 'A', cantidad: 1000, precio: 90 }), R({ cliente: 'B', precio: 100 }), R({ cliente: 'C', precio: 100 })]);
+  cerca(cli(d, 'A').indice, 90);
+  const pos = enLote(d.lotes[0], 'A').pos;
+  assert.ok(pos < 0 && pos > -0.3, 'en el gráfico queda cerca del promedio: ' + pos);
+  cerca(enLote(d.lotes[0], 'A').vsOtros, -10);
+  cerca(cli(d, 'B').indice, 100 / ((90000 + 1000) / 1010) * 100);
+});
+
+// ── CUÁNTO CREERLE ─────────────────────────────────────────────────────────────────
+test('cuánto creerle: firme si el margen no toca el 100, poca base con menos de 3 lotes o 20 bultos, y la barra va hueca', () => {
+  // A, en 6 lotes de 10 bultos, paga 108 a 110 contra B a 100. D, en sólo 2 lotes, paga 120.
+  const filas = lotes(6, (i) => [{ cliente: 'A', precio: 108 + (i % 3) }, { cliente: 'B', precio: 100 }])
+    .concat(lotes(2, (i) => [{ cliente: 'D', precio: 120 }, { cliente: 'E', precio: 100 }]).map((r) => ({ ...r, partida: 'Q' + r.partida })));
+  const { d, r } = correr(filas, { vista: 'clientes' });
+  const a = cli(d, 'A');
+  assert.ok(a.ic && a.ic.lo > 100, 'paga más en todos sus lotes: el margen no toca el 100');
+  assert.equal(a.firme, true);
+  assert.equal(a.pocaBase, false);
+  assert.equal(a.solido, true);
+  const dd = cli(d, 'D');
+  assert.equal(dd.nLotes, 2);
+  assert.equal(dd.pocaBase, true, 'dos lotes no alcanzan');
+  assert.equal(dd.ic, null, 'con dos lotes no hay margen');
+  assert.equal(dd.solido, false);
+  // Con 3 lotes pero 15 bultos también es poca base.
+  const chico = correr(lotes(3, () => [{ cliente: 'F', cantidad: 5, precio: 110 }, { cliente: 'G', precio: 100 }])).d;
+  assert.equal(cli(chico, 'F').qComp, 15);
+  assert.equal(cli(chico, 'F').pocaBase, true);
+  assert.equal(A.MIN_CELDAS, 3);
+  assert.equal(A.MIN_BULTOS_COMPARABLES, 20);
+  // Repetible: el mismo dato, el mismo margen.
+  assert.deepEqual(correr(filas).d.clientes.find((c) => c.clave === 'A').ic, a.ic);
+  // La barra: llena si es firme, hueca si es dudosa.
+  const b = Object.fromEntries(barras(r().svg).map((x) => [x.clave, x]));
+  assert.equal(b.A.fill, A.COLOR.mas);
+  assert.equal(b.A.stroke, null);
+  assert.equal(b.D.fill, '#fff');
+  assert.equal(b.D.stroke, A.COLOR.mas);
+  // Con base de sobra pero una diferencia que va y viene (un lote 10% más, otro 10% menos), el
+  // margen toca el 100: «puede ser casualidad», y la barra también va hueca.
+  const vaiven = correr(lotes(6, (i) => [{ cliente: 'G', precio: i % 2 ? 112 : 90 }, { cliente: 'H', precio: 100 }]), { vista: 'clientes' });
+  const gg = cli(vaiven.d, 'G');
+  assert.equal(gg.pocaBase, false);
+  assert.ok(gg.ic && gg.ic.lo < 100 && gg.ic.hi > 100, 'el margen cruza el 100');
+  assert.equal(gg.firme, false);
+  const bg = barras(vaiven.r().svg).find((x) => x.clave === 'G');
+  assert.equal(bg.fill, '#fff');
+  assert.match(vaiven.r().tabla, /data-clave="G">G<\/a>[\s\S]*?Puede ser casualidad/);
+});
+
+// ── EL DIBUJO ──────────────────────────────────────────────────────────────────────
+test('el punto va a la derecha si pagó más que el promedio del lote y a la izquierda si pagó menos; la línea va del mínimo al máximo', () => {
+  const { r } = correr([R({ cliente: 'A', precio: 110 }), R({ cliente: 'B', precio: 100 }), R({ cliente: 'C', cantidad: 20, precio: 90 })]);
+  const g = r(900);
+  const p = Object.fromEntries(puntos(g.svg).map((x) => [x.clave, x]));
+  const x0 = xRef(g.svg);
+  assert.ok(p.A.x > x0 && p.B.x > x0 && p.C.x < x0, 'A y B arriba del promedio (97,5), C abajo');
+  assert.ok(p.A.x > p.B.x);
+  assert.equal(p.A.fill, A.COLOR.mas);
+  assert.equal(p.C.fill, A.COLOR.menos);
+  assert.ok(p.A.r >= 4, 'puntos de 8 px o más');
+  const linea = /<line x1="([\d.-]+)" x2="([\d.-]+)" y1="[\d.-]+" y2="[\d.-]+" stroke="#8a94a3" stroke-width="2"/.exec(g.svg);
+  cerca(Number(linea[1]), p.C.x, 0.11);
+  cerca(Number(linea[2]), p.A.x, 0.11);
+  // El cero es el promedio del lote, con su nombre y su número.
+  assert.ok(textos(g.svg).some((t) => t.s === 'Promedio del lote = 0%'));
+  // La escala: 12,8% más → hasta ±15%; las marcas, redondas y con signo.
+  assert.equal(g.datos.escala, 15);
+  assert.ok(textos(g.svg).some((t) => t.s === '+10%') && textos(g.svg).some((t) => t.s === '-10%'));
+  // Dos precios iguales caen en el cero, en gris («igual al promedio»), y la leyenda lo dice.
+  const igual = correr([R({ cliente: 'A', precio: 100 }), R({ cliente: 'B', precio: 100 })]).r();
+  assert.ok(puntos(igual.svg).every((x) => x.fill === A.COLOR.neutro));
+  assert.ok(igual.leyenda.some((x) => x.t === 'Igual al promedio'));
+});
+
+test('el gráfico de lotes muestra los 25 de más bultos (primero los de los elegidos) y dice cuántos más hay en la tabla', () => {
+  // 30 lotes de A contra B, cada uno con más bultos que el anterior; Z (elegido) sólo en el más chico.
+  const filas = lotes(30, (i) => [{ cliente: 'A', cantidad: 10 + i, precio: 105 }, { cliente: 'B', cantidad: 10 + i, precio: 100 }]);
+  filas.push(R({ cliente: 'Z', partida: 'P1', remito: 'RZ', precio: 95 }));
+  const { d, r } = correr(filas, {}, { seguidos: ['Z'] });
+  assert.equal(d.lotes.length, 30);
+  assert.equal(d.lotes[0].partida, 'P1', 'el lote del elegido va primero aunque sea el más chico');
+  assert.deepEqual(d.lotes.slice(1, 4).map((l) => l.partida), ['P30', 'P29', 'P28'], 'después, de más a menos bultos');
+  const g = r(1000);
+  assert.equal(g.datos.dibujados.length, 25);
+  assert.equal((g.svg.match(/<g data-tip="[^"]*"><rect x="0"/g) || []).length, 25);
+  assert.ok(textos(g.svg).some((t) => t.s === 'y 5 lotes más en la tabla'));
+  assert.ok(g.notas.some((n) => /Se dibujan los 25 lotes con más bultos compartidos, empezando por los que llevó algún cliente elegido; y 5 lotes más en la tabla/.test(n)));
+  assert.equal((g.tabla.match(/<b>P\d+<\/b>/g) || []).length, 30, 'la tabla los tiene todos');
+  // El elegido va con su nombre.
+  assert.ok(textos(g.svg).some((t) => t.s === 'Z'));
+  assert.equal(L.MAX_LOTES_GRAFICO, 25);
+});
+
+test('la tabla de lotes tiene techo, y lo que no entra se dice', () => {
+  const filas = lotes(L.MAX_LOTES_TABLA + 1, (i) => [{ cliente: 'A', cantidad: 10 + i, precio: 105 }, { cliente: 'B', precio: 100 }]);
+  const g = correr(filas).r();
+  assert.equal((g.tabla.match(/<b>P\d+<\/b>/g) || []).length, L.MAX_LOTES_TABLA);
+  assert.match(g.tabla, /Y 1 lote más, de menos bultos: achicá las fechas o elegí una familia para verlos/);
+});
+
+test('en Clientes, cada barra sale del 100: a la derecha el que paga más que los demás, a la izquierda el que paga menos', () => {
+  const filas = lotes(4, () => [{ cliente: 'A', precio: 110 }, { cliente: 'B', precio: 100 }, { cliente: 'C', precio: 90 }]);
+  const { d, r } = correr(filas, { vista: 'clientes' }, { seguidos: ['C'] });
+  assert.deepEqual(d.clientes.map((c) => c.clave), ['A', 'B', 'C'], 'ordenados del que más paga al que menos');
+  const g = r(900);
+  const x100 = xRef(g.svg);
+  const b = Object.fromEntries(barras(g.svg).map((x) => [x.clave, x]));
+  cerca(b.A.x0, x100, 0.11);
+  assert.ok(b.A.x1 > x100);
+  cerca(b.C.x1, x100, 0.11);
+  assert.ok(b.C.x0 < x100);
+  assert.equal(b.C.fill, A.COLOR.menos);
+  // 105 = 5% más: A pagó 110 contra 95 de los demás.
+  cerca(cli(d, 'A').indice, 110 / 95 * 100);
+  assert.ok(textos(g.svg).some((t) => t.s === 'Los demás = 100'));
+  assert.ok(textos(g.svg).some((t) => t.s === A.fmtIndice(cli(d, 'A').indice)), 'el número en la punta');
+  assert.ok(textos(g.svg).some((t) => t.s === '4 lotes'));
+  // El nombre del elegido va en negrita y también abre su ficha.
+  assert.match(g.svg, /<g class="cpr-m" data-tip="[^"]*" data-clave="C"><text [^>]*font-weight="700"[^>]*>C<\/text>/);
+});
+
+test('un clic en un punto, una barra o un nombre de la tabla abre la ficha: todos llevan data-clave y globito', () => {
+  const filas = lotes(3, () => [{ cliente: 'A', precio: 110 }, { cliente: 'B', precio: 100 }]);
+  for (const vista of ['lotes', 'clientes']) {
+    const g = correr(filas, { vista }).r();
+    for (const k of ['A', 'B']) {
+      assert.match(g.svg, new RegExp('<g class="cpr-m" data-tip="[^"]+" data-clave="' + k + '">'), vista + ': ' + k + ' sin marca con ficha');
+      assert.match(g.tabla, new RegExp('<a class="cpr-at-cli" data-clave="' + k + '">'), vista + ': ' + k + ' sin nombre en la tabla');
+    }
+  }
+});
+
+test('en un teléfono la tabla esconde las columnas de apoyo y deja quién pagó más y cuánto', () => {
+  const g = correr(lotes(3, () => [{ cliente: 'A', precio: 110 }, { cliente: 'B', precio: 100 }])).r();
+  const css = /@container \(max-width:560px\)\{(.*?)\}<\/style>/.exec(g.tabla)[1];
+  const escondidas = (t) => [...css.matchAll(new RegExp('\\.cpr-lote-' + t + ' tr>:nth-child\\((\\d)\\)', 'g'))].map((m) => Number(m[1]));
+  const encabezados = (cls) => [...new RegExp('<div class="' + cls + '"><table[\\s\\S]*?</thead>').exec(g.tabla)[0].matchAll(/<th [^>]*>([^<]*)<\/th>/g)]
+    .map((m) => m[1].replace(/\u00ad/g, ''));
+  assert.deepEqual(escondidas('tl').map((n) => encabezados('cpr-lote-tl')[n - 1]), ['Bultos', 'Mínimo', 'Máximo']);
+  assert.deepEqual(escondidas('tc').map((n) => encabezados('cpr-lote-tc')[n - 1]), ['Lotes', 'Bultos comparados', 'Margen 90%']);
+});
+
+// ── LAS FICHAS DE ARRIBA ───────────────────────────────────────────────────────────
+test('las fichas: lotes compartidos de cuántos con precio, diferencia típica, clientes comparados y el que más paga de menos', () => {
+  // P1: A 110 y B 100 (diferencia 10/105). P2: A 100 y C 80 (20/90). P3: D solo. P4: E sin precio.
+  const { d, r } = correr([R({ cliente: 'A', partida: 'P1', precio: 110 }), R({ cliente: 'B', partida: 'P1', precio: 100 }),
+    R({ cliente: 'A', partida: 'P2', remito: 'R2', precio: 100 }), R({ cliente: 'C', partida: 'P2', precio: 80 }),
+    R({ cliente: 'D', partida: 'P3', precio: 100 }), R({ cliente: 'E', partida: 'P4', precio: 0, total: 0 })]);
+  const s = d.resumen;
+  assert.equal(s.lotesCompartidos, 2);
+  assert.equal(s.lotesConPrecio, 3);
+  cerca(s.difTipica, (10 / 105 * 100 + 20 / 90 * 100) / 2);
+  assert.equal(s.clientesComp, 3);
+  assert.equal(s.clientesConPrecio, 4);
+  // Nadie tiene base (todos con 1 o 2 lotes): el que más pagó de menos es C (-200), y se marca.
+  assert.equal(d.peor, 'C');
+  const k = Object.fromEntries(r().kpis.map((x) => [x.t, x]));
+  assert.equal(k['Lotes compartidos'].v, '2');
+  assert.equal(k['Lotes compartidos'].s, 'de 3 lotes con precio');
+  assert.equal(k['Diferencia dentro de un lote'].v, A.fmtPct(s.difTipica, 1));
+  assert.equal(k['Clientes con lotes compartidos'].s, 'de 4 con precio');
+  assert.equal(k['El que más paga de menos'].v, 'C');
+  assert.equal(k['El que más paga de menos'].s, 'pagó $ 200 menos que los demás por la misma fruta, en 1 lote (poca base)');
+  assert.equal(k['El que más paga de menos'].tono, 'menos');
+});
+
+test('el que más paga de menos sale de los que tienen base, aunque otro sin base haya pagado más plata de menos', () => {
+  const filas = lotes(3, () => [{ cliente: 'F', precio: 99 }, { cliente: 'G', precio: 100 }]);
+  filas.push(R({ cliente: 'H', partida: 'X1', producto: 'JAULA', precio: 50 }), R({ cliente: 'I', partida: 'X1', producto: 'JAULA', precio: 100 }));
+  const { d } = correr(filas);
+  assert.equal(cli(d, 'H').plata, -500);
+  assert.equal(cli(d, 'H').pocaBase, true);
+  assert.equal(cli(d, 'F').pocaBase, false);
+  assert.equal(d.peor, 'F', 'con dos lotes no se decide; con tres y 30 bultos, sí');
+});
+
+// ── LO QUE NO SE PUEDE COMPARAR ────────────────────────────────────────────────────
+test('sin datos, un solo cliente, todo sin precio o sin partida: un cartel que dice por qué', () => {
+  assert.equal(correr([]).r().vacio.titulo, 'No hay remitos para mirar');
+  const uno = correr([R({ cliente: 'A' }), R({ cliente: 'A', partida: 'P2', remito: 'R2' })]).r();
+  assert.equal(uno.vacio.titulo, 'Cada partida se vendió a un solo cliente');
+  assert.ok(uno.tabla.includes('nadie más llevó sus lotes con precio'), 'y el cliente queda en la tabla con su motivo');
+  const sinPrecio = correr([R({ cliente: 'A', precio: 0, total: 0 }), R({ cliente: 'B', precio: 0, total: 0 })]).r();
+  assert.equal(sinPrecio.vacio.titulo, 'Todavía no hay precios');
+  assert.match(sinPrecio.vacio.texto, /Los 20 bultos remitidos están sin precio todavía/);
+  const sinPartida = correr([R({ cliente: 'A', partida: '' }), R({ cliente: 'B', partida: '0' })]).r();
+  assert.equal(sinPartida.vacio.titulo, 'Los remitos no traen número de partida');
+  assert.equal(L.sinPartida('000'), true);
+  assert.equal(L.sinPartida(' 1260014507 '), false);
+  // Si sólo algunos vienen sin partida, se cuenta y se dice.
+  const algunos = correr([R({ cliente: 'A', precio: 110 }), R({ cliente: 'B', precio: 100 }), R({ cliente: 'C', partida: '', cantidad: 7 })]).r();
+  assert.ok(algunos.notas.some((n) => n === '7 bultos vinieron sin número de partida: no entran acá (sí en las otras herramientas).'));
+});
+
+test('lo que llevaron varios clientes pero no en la misma semana se dice, y lo que se vendió a uno solo también', () => {
+  const { r } = correr([R({ cliente: 'A', partida: 'P1', fecha: '2026-11-03', precio: 110 }), R({ cliente: 'B', partida: 'P1', fecha: '2026-11-04', precio: 100 }),
+    R({ cliente: 'A', partida: 'P2', fecha: '2026-11-03', precio: 110 }), R({ cliente: 'C', partida: 'P2', fecha: '2026-11-20', precio: 90 }),
+    R({ cliente: 'D', partida: 'P3', precio: 100 })]);
+  const n = r().notas;
+  assert.ok(n.includes('**1 lote** con dos clientes o más se vendió a lo largo de más de 7 días: se compara semana por semana, para que no gane el que compró cuando el mercado estaba más alto. No tuvo dos clientes con precio en la misma semana: queda sin comparar.'), n.join('\n'));
+  assert.ok(n.includes('1 lote con precio fue a un solo cliente: no hay con quién compararlo.'), n.join('\n'));
+  // En plural, y lo que llevaron varios pero no en la misma semana, con «misma semana».
+  const sem = correr([R({ cliente: 'A', partida: 'P1', fecha: '2026-11-06', precio: 110 }), R({ cliente: 'B', partida: 'P1', fecha: '2026-11-10', precio: 100 }),
+    R({ cliente: 'A', partida: 'P2', precio: 110 }), R({ cliente: 'B', partida: 'P2', precio: 100 }),
+    R({ cliente: 'D', partida: 'P3', precio: 100 }), R({ cliente: 'D', partida: 'P4', precio: 100 })], { dentro: 'semana' }).r().notas;
+  assert.ok(sem.includes('Otro lote lo llevaron dos clientes o más, pero no en la misma semana: no se ponen cara a cara.'), sem.join('\n'));
+  assert.ok(sem.includes('2 lotes con precio fueron a un solo cliente cada uno: no hay con quién compararlos.'), sem.join('\n'));
+  // Si ningún lote se puede comparar porque todos se vendieron a lo largo de semanas, el cartel lo dice.
+  const largo = correr([R({ cliente: 'A', fecha: '2026-11-02', precio: 120 }), R({ cliente: 'B', fecha: '2026-11-20', precio: 60 })]).d;
+  assert.equal(largo.vacio.titulo, 'Ningún lote se vendió a dos clientes en la misma semana');
+  assert.match(largo.vacio.texto, /^1 lote lo llevaron dos clientes o más, pero se vendió a lo largo de más de 7 días y nunca a dos en la misma semana/);
+});
+
+// ── SEGURIDAD ──────────────────────────────────────────────────────────────────────
+test('lo que trae el Excel no se cuela: nombres, partidas y productos con < " & se escriben como texto', () => {
+  const malo = '<img src=x onerror=alert(1)> "&\'';
+  // Tres lotes con partida y producto envenenados, cada uno llevado por MALO (a 120) y por B (a 100).
+  const filas = [];
+  for (let i = 0; i < 3; i++) {
+    const partida = '<b>9</b>' + i, producto = '<svg onload=x>';
+    filas.push(R({ cliente: malo, clave: 'MALO', remito: 'M' + i, partida, producto, precio: 120 }),
+      R({ cliente: 'B', remito: 'B' + i, partida, producto, precio: 100 }));
+  }
+  for (const vista of ['lotes', 'clientes']) {
+    const { d, r } = correr(filas, { vista }, { seguidos: ['MALO'] });
+    assert.equal(d.lotes.length, 3);
+    const g = r(800);
+    for (const txt of [g.svg, g.tabla, JSON.stringify(g.kpis)]) {
+      assert.ok(!txt.includes('<img'), vista + ': se coló una etiqueta');
+      assert.ok(!txt.includes('<svg onload'), vista + ': se coló el producto');
+      assert.ok(!txt.includes('<b>9</b>'), vista + ': se coló la partida');
+    }
+    assert.ok(g.svg.includes('&lt;img') && g.tabla.includes('&lt;img'));
+    // En el globito (data-tip) las comillas también van escapadas: ningún atributo se corta.
+    assert.ok(!/data-tip="[^"]*"[^ >]/.test(g.svg.replace(/data-tip="[^"]*"/g, 'data-tip=""')));
+  }
+});
+
+// ── PURA Y REPETIBLE ───────────────────────────────────────────────────────────────
+test('analizar es pura: no toca los renglones, no usa la hora ni el azar, y da siempre lo mismo', () => {
+  const filas = lotes(5, (i) => [{ cliente: 'A', precio: 100 + i }, { cliente: 'B', precio: 100 }, { cliente: 'C', precio: 0, total: 0 }]);
+  const ctx = A.armarContexto(filas, { seguidos: ['A'] });
+  const antes = JSON.stringify(ctx.filas);
+  const reloj = Date.now, azar = Math.random, Fecha = globalThis.Date;
+  Date.now = () => { throw new Error('usó la hora'); };
+  Math.random = () => { throw new Error('usó el azar'); };
+  globalThis.Date = class extends Fecha { constructor(...a) { if (!a.length) throw new Error('usó new Date()'); super(...a); } };
+  let d1, g1;
+  try {
+    d1 = LOTE.analizar(ctx, { dentro: 'lote', vista: 'lotes' });
+    g1 = LOTE.dibujar(d1, { ancho: 900 });
+    LOTE.dibujar(LOTE.analizar(ctx, { dentro: 'semana', vista: 'clientes' }), { ancho: 400 });
+  } finally { Date.now = reloj; Math.random = azar; globalThis.Date = Fecha; }
+  assert.equal(JSON.stringify(ctx.filas), antes, 'los renglones quedan como estaban');
+  const d2 = LOTE.analizar(A.armarContexto(filas, { seguidos: ['A'] }), { dentro: 'lote', vista: 'lotes' });
+  assert.equal(JSON.stringify(d2), JSON.stringify(d1));
+  assert.equal(LOTE.dibujar(d2, { ancho: 900 }).svg, g1.svg);
+});
+
+// ── EL ANCHO ───────────────────────────────────────────────────────────────────────
+test('se dibuja al ancho que llega (320 a 1800) y ningún texto se sale, ni en un teléfono', () => {
+  const nombres = ['DISTRIBUIDORA FRUTIHORTICOLA DEL OESTE SRL', 'ROMERO S.R.L.', 'BENDITA TIERRA SRL', 'AGRO JP S.A.S.'];
+  const filas = lotes(30, (i) => nombres.map((n, j) => ({ cliente: n, cantidad: 10 + i, precio: 100 + ((i + j) % 4) * 7 - 10,
+    producto: 'LNB 10 CUBETAS BANDEJA CARTON MUY LARGO', fecha: j % 2 ? '2026-11-03' : '2026-11-05' })));
+  for (const vista of ['lotes', 'clientes']) {
+    for (const ancho of [200, 320, 360, 720, 1400, 1800, 5000]) {
+      const g = correr(filas, { vista }, { seguidos: nombres.slice(0, 3).map((n) => n.toUpperCase().replace(/[^A-Z0-9Ñ]+/g, ' ').trim()) }).r(ancho);
+      const W = Math.max(320, Math.min(1800, ancho));
+      assert.match(g.svg, new RegExp('^<svg [^>]*width="' + W + '"'), vista + ' a ' + ancho);
+      for (const t of textos(g.svg)) {
+        const w = A.anchoTexto(t.s, t.tam);
+        const x0 = t.ancla === 'start' ? t.x : t.ancla === 'middle' ? t.x - w / 2 : t.x - w;
+        assert.ok(x0 >= -1 && x0 + w <= W + 1, vista + ' a ' + W + ' px se sale «' + t.s + '» (' + Math.round(x0) + ' a ' + Math.round(x0 + w) + ')');
+      }
+    }
+  }
+});
+
+// ── EL CATÁLOGO ────────────────────────────────────────────────────────────────────
+test('el catálogo la ofrece lista: grupo precio, orden 7, sin globales, y con sus dos controles', () => {
+  const h = CAT.herramienta('lote');
+  assert.equal(h, LOTE);
+  const c = CAT.catalogo().herramientas.find((x) => x.id === 'lote');
+  assert.equal(c.pendiente, false);
+  assert.equal(c.grupo, 'precio');
+  assert.equal(c.orden, 7);
+  assert.deepEqual(c.usa, []);
+  assert.ok(c.comoSeLee.length >= 5);
+  assert.deepEqual(CAT.opcionesDe(LOTE, {}), { vista: 'lotes', dentro: 'lote' });
+  assert.deepEqual(CAT.opcionesDe(LOTE, { vista: 'clientes', dentro: '<script>' }), { vista: 'clientes', dentro: 'lote' });
+  // Y corre de punta a punta como la corre la ruta.
+  const r = CAT.correrHerramienta('lote', [R({ cliente: 'A', precio: 110 }), R({ cliente: 'B', precio: 100 })], { dentro: 'dia' }, { ancho: 600 });
+  assert.equal(r.id, 'lote');
+  assert.equal(r.pendiente, false);
+  assert.match(r.svg, /^<svg /);
+  assert.equal(r.op.dentro, 'dia');
+});

@@ -50,6 +50,7 @@ import informesRouter      from "./rutas/informes.js";
 import shareRouter         from "./rutas/share.js";
 import plAbastoRouter      from "./rutas/pl_abasto.js";
 import sgPreciosRouter     from "./rutas/sg_precios.js";
+import sgPreciosAnalisisRouter from "./rutas/sg_precios_analisis.js";   // V1165: las herramientas de análisis
 import { activarHoraArgentina } from "./servicios/zona_horaria.js";
 import { dbPath as rutaDb } from "./servicios/db.js";
 
@@ -272,6 +273,8 @@ app.use("/api/sg/ventas",    sgVentasRouter);
 app.use("/api/sg/tesoreria", sgTesoreriaRouter);
 app.use("/api/sg/contactos", sgContactosRouter);
 // Comparador de precios entre clientes (V1160): el informe de ventas del otro sistema.
+// El análisis va ANTES que el comparador: es una dirección más larga de la misma familia.
+app.use("/api/sg/precios/analisis", sgPreciosAnalisisRouter);
 app.use("/api/sg/precios",   sgPreciosRouter);
 app.use("/api/ia-uso",      iaUsoRouter);
 app.use("/api/galpon",      galponRouter);

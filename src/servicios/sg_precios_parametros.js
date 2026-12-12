@@ -1,0 +1,172 @@
+// src/servicios/sg_precios_parametros.js
+// ══ COMPARADOR DE PRECIOS · LO QUE EL INFORME NO TRAE (V1165) ══════════════════════
+//
+// Dos cosas que hacen falta para comparar bien y que el «Informe de ventas» no dice:
+//
+// 1. LOS KILOS DE CADA BULTO. El Mercado Central publica el precio POR KILO; nosotros
+//    vendemos por bulto. Para ponerlos uno al lado del otro hay que saber cuántos kilos
+//    lleva el bulto de cada producto. Casi siempre está escrito en la descripción («CAJA
+//    5 KG.», «10 KG CAJA»): se propone eso, y el usuario lo confirma o lo corrige. Lo
+//    corregido manda sobre lo propuesto.
+//
+// 2. LAS CONDICIONES DE CADA CLIENTE, para el precio de bolsillo: la comisión que se le
+//    reconoce, el flete que pagamos nosotros, los días que tarda en pagar, las
+//    bonificaciones y las mermas. El precio de la factura no es lo que queda: un cliente
+//    que paga 5% más y tarda 90 días en pagar puede dejar menos que uno que paga justo y
+//    al contado. Sin cargar, valen cero y el precio de bolsillo es el de la factura.
+//
+// Son datos del NEGOCIO, no de cada usuario: los ve todo el que mira el comparador y los
+// cambia el que puede operar (PUT). Sin FK hacia otras tablas (regla del repo).
+//
+// Las funciones reciben el handle de la base: la ruta les pasa el de db.js y los tests uno
+// de node:sqlite en memoria.
+
+export function crearTablasParametros(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS sg_precios_kg (
+      item TEXT PRIMARY KEY,               -- 'FAMILIA|PRODUCTO', la misma clave que el renglón del mapa
+      kg REAL NOT NULL,
+      usuario_id INTEGER,
+      actualizado_en TEXT DEFAULT (datetime('now','localtime'))
+    );
+    CREATE TABLE IF NOT EXISTS sg_precios_condiciones (
+      clave TEXT PRIMARY KEY,              -- la clave del cliente (claveCliente)
+      comision_pct REAL NOT NULL DEFAULT 0,
+      flete_bulto REAL NOT NULL DEFAULT 0,
+      dias_cobro REAL NOT NULL DEFAULT 0,
+      bonif_pct REAL NOT NULL DEFAULT 0,
+      merma_pct REAL NOT NULL DEFAULT 0,
+      nota TEXT,
+      usuario_id INTEGER,
+      actualizado_en TEXT DEFAULT (datetime('now','localtime'))
+    );
+    CREATE TABLE IF NOT EXISTS sg_precios_condiciones_generales (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      tasa_mensual_pct REAL NOT NULL DEFAULT 0,
+      usuario_id INTEGER,
+      actualizado_en TEXT DEFAULT (datetime('now','localtime'))
+    );
+  `);
+}
+
+// ── LOS KILOS, LEÍDOS DE LA DESCRIPCIÓN ─────────────────────────────────────────────
+// «CAJA 5 KG.» → 5; «10 KG CAJA» → 10; «X 18 KG» → 18; «CAJA 8,5 KG» → 8,5. Primero el
+// envase (es cómo se remitió), después el producto. Si no dice, null: lo carga el usuario.
+// Un número suelto NO alcanza: «LNB 10 CUBETAS» son diez cubetas, no diez kilos.
+export function kgDeTexto(...textos) {
+  for (const t of textos) {
+    const m = /(\d+(?:[.,]\d+)?)\s*(?:KGS?|KILOS?|K)\b\.?/i.exec(String(t || ''));
+    if (m) {
+      const v = Number(m[1].replace(',', '.'));
+      if (v > 0 && v <= 2000) return v;
+    }
+  }
+  return null;
+}
+
+const NUM = (v) => (v === '' || v == null ? null : Number(v));
+
+// Los productos con sus kilos: lo guardado, o lo propuesto si no se guardó nada.
+// productos: [{ item, envases: [{ envase, q }] }] (el envase más usado primero).
+export function kgPorItem(db, productos) {
+  const guardado = new Map(db.prepare('SELECT item, kg FROM sg_precios_kg').all().map((r) => [r.item, Number(r.kg)]));
+  return productos.map((p) => {
+    const [familia, producto] = String(p.item).split('|');
+    let propuesto = null;
+    for (const e of p.envases || []) { propuesto = kgDeTexto(e.envase, producto); if (propuesto) break; }
+    if (propuesto == null) propuesto = kgDeTexto(producto);
+    const g = guardado.has(p.item) ? guardado.get(p.item) : null;
+    return { item: p.item, familia, producto, envase: ((p.envases || [])[0] || {}).envase || '', q: p.q || 0,
+      kg: g != null ? g : propuesto, guardado: g, propuesto, origen: g != null ? 'cargado' : propuesto != null ? 'descripcion' : 'falta' };
+  });
+}
+export function mapaKg(db) {
+  return new Map(db.prepare('SELECT item, kg FROM sg_precios_kg').all().map((r) => [r.item, Number(r.kg)]));
+}
+
+// Guarda lo que vino. kg vacío o 0 = «volver a lo propuesto» (se borra lo cargado).
+export function guardarKg(db, items, usuarioId) {
+  if (!Array.isArray(items)) return { error: 'Falta la lista de productos' };
+  if (items.length > 2000) return { error: 'Son demasiados productos de una vez' };
+  const limpio = [];
+  for (const it of items) {
+    const item = String((it && it.item) || '').trim();
+    if (!item || !item.includes('|') || item.length > 400) return { error: 'Hay un producto que no se reconoce' };
+    const kg = NUM(it.kg);
+    if (kg != null && !(Number.isFinite(kg) && kg >= 0 && kg <= 2000)) return { error: 'Los kilos de ' + item.replace('|', ' · ') + ' no son un número válido (0 a 2.000)' };
+    limpio.push({ item, kg });
+  }
+  const ins = db.prepare(`INSERT INTO sg_precios_kg (item, kg, usuario_id, actualizado_en) VALUES (?,?,?, datetime('now','localtime'))
+    ON CONFLICT(item) DO UPDATE SET kg = excluded.kg, usuario_id = excluded.usuario_id, actualizado_en = excluded.actualizado_en`);
+  const del = db.prepare('DELETE FROM sg_precios_kg WHERE item = ?');
+  let guardados = 0, borrados = 0;
+  for (const x of limpio) {
+    if (x.kg == null || x.kg === 0) borrados += del.run(x.item).changes;
+    else { ins.run(x.item, x.kg, usuarioId || null); guardados++; }
+  }
+  return { guardados, borrados };
+}
+
+// ── LAS CONDICIONES DE CADA CLIENTE ─────────────────────────────────────────────────
+// `corto` es el título de la columna en la ventana: «Bonificaciones (%)» no entra en una columna
+// angosta y se cortaba. El nombre entero y qué va quedan en el globito del título.
+export const CAMPOS_CONDICION = [
+  { id: 'comision_pct', t: 'Comisión', corto: 'Comisión (%)', u: '%', min: 0, max: 60, d: 'Lo que se le reconoce al cliente sobre lo vendido (consignación).' },
+  { id: 'flete_bulto', t: 'Flete por bulto', corto: 'Flete ($ por bulto)', u: '$', min: 0, max: 1e7, d: 'Lo que nos cuesta a nosotros llevarle cada bulto. Si el flete lo paga el cliente, cero.' },
+  { id: 'dias_cobro', t: 'Días de cobro', corto: 'Días de cobro', u: 'días', min: 0, max: 365, d: 'Desde que sale la mercadería hasta que entra la plata.' },
+  { id: 'bonif_pct', t: 'Bonificaciones', corto: 'Bonif. (%)', u: '%', min: 0, max: 60, d: 'Descuentos o notas de crédito que no están en el precio del informe.' },
+  { id: 'merma_pct', t: 'Mermas', corto: 'Mermas (%)', u: '%', min: 0, max: 60, d: 'Lo que vuelve o se pierde y no se cobra.' },
+];
+
+export function leerCondiciones(db) {
+  const por = new Map(db.prepare('SELECT * FROM sg_precios_condiciones').all().map((r) => [r.clave, r]));
+  const g = db.prepare('SELECT * FROM sg_precios_condiciones_generales WHERE id = 1').get() || { tasa_mensual_pct: 0 };
+  return { porCliente: por, tasaMensualPct: Number(g.tasa_mensual_pct) || 0, generales: g };
+}
+
+// condiciones: [{ clave, comision_pct, flete_bulto, dias_cobro, bonif_pct, merma_pct, nota }]
+// Todo en cero (y sin nota) = sin condiciones: se borra la fila.
+export function guardarCondiciones(db, { condiciones, tasa_mensual_pct } = {}, usuarioId) {
+  const lista = Array.isArray(condiciones) ? condiciones : [];
+  if (lista.length > 2000) return { error: 'Son demasiados clientes de una vez' };
+  const filas = [];
+  for (const c of lista) {
+    const clave = String((c && c.clave) || '').trim();
+    if (!clave || clave.length > 300) return { error: 'Hay un cliente que no se reconoce' };
+    const f = { clave, nota: String((c && c.nota) || '').trim().slice(0, 300) || null };
+    for (const k of CAMPOS_CONDICION) {
+      const v = NUM(c[k.id]);
+      if (v != null && !(Number.isFinite(v) && v >= k.min && v <= k.max)) {
+        return { error: k.t + ' de ' + clave + ': tiene que ser un número entre ' + k.min + ' y ' + k.max };
+      }
+      f[k.id] = v || 0;
+    }
+    filas.push(f);
+  }
+  let tasa = null;
+  if (tasa_mensual_pct !== undefined) {
+    tasa = NUM(tasa_mensual_pct);
+    if (tasa == null) tasa = 0;
+    if (!(Number.isFinite(tasa) && tasa >= 0 && tasa <= 50)) return { error: 'La tasa mensual tiene que ser un número entre 0 y 50' };
+  }
+  const ins = db.prepare(`INSERT INTO sg_precios_condiciones
+      (clave, comision_pct, flete_bulto, dias_cobro, bonif_pct, merma_pct, nota, usuario_id, actualizado_en)
+      VALUES (?,?,?,?,?,?,?,?, datetime('now','localtime'))
+    ON CONFLICT(clave) DO UPDATE SET comision_pct = excluded.comision_pct, flete_bulto = excluded.flete_bulto,
+      dias_cobro = excluded.dias_cobro, bonif_pct = excluded.bonif_pct, merma_pct = excluded.merma_pct,
+      nota = excluded.nota, usuario_id = excluded.usuario_id, actualizado_en = excluded.actualizado_en`);
+  const del = db.prepare('DELETE FROM sg_precios_condiciones WHERE clave = ?');
+  let guardados = 0, borrados = 0;
+  for (const f of filas) {
+    const vacio = CAMPOS_CONDICION.every((k) => !f[k.id]) && !f.nota;
+    if (vacio) borrados += del.run(f.clave).changes;
+    else { ins.run(f.clave, f.comision_pct, f.flete_bulto, f.dias_cobro, f.bonif_pct, f.merma_pct, f.nota, usuarioId || null); guardados++; }
+  }
+  if (tasa != null) {
+    db.prepare(`INSERT INTO sg_precios_condiciones_generales (id, tasa_mensual_pct, usuario_id, actualizado_en)
+      VALUES (1, ?, ?, datetime('now','localtime'))
+      ON CONFLICT(id) DO UPDATE SET tasa_mensual_pct = excluded.tasa_mensual_pct, usuario_id = excluded.usuario_id,
+        actualizado_en = excluded.actualizado_en`).run(tasa, usuarioId || null);
+  }
+  return { guardados, borrados, tasa_mensual_pct: tasa };
+}

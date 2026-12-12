@@ -1,0 +1,130 @@
+// src/servicios/sg_precios_herramientas.js
+// ══ COMPARADOR DE PRECIOS · EL CATÁLOGO DE HERRAMIENTAS (V1165) ═════════════════════
+//
+// Pablo, 12/12/2026: «subilas todas, las quiero usar y después voy a decirte con cuál me
+// quedo». Cada herramienta es un archivo (sg_precios_h_<id>.js) que exporta:
+//   { id, titulo, corto, grupo, orden, origen, pregunta, comoSeLee[], usa[], controles[],
+//     necesita?[], avisaMomento?, analizar(ctx, op), dibujar(datos, { ancho, op, ctx }) }
+// El panel NO sabe nada de cada una: pide el catálogo, arma los botones y los controles con
+// lo que dice `controles`, y pega lo que vuelve. Agregar una herramienta es agregar un
+// archivo y una línea acá; sacar la que no sirva, lo mismo al revés.
+//
+// Está aparte de sg_precios_analisis.js a propósito: las herramientas importan la base, y si
+// la base importara las herramientas, importar una herramienta sola (como hacen los tests)
+// sería un ciclo.
+
+import { armarContexto, MOMENTOS, BASES, fmtNum } from './sg_precios_analisis.js';
+import matriz from './sg_precios_h_matriz.js';
+import indice from './sg_precios_h_indice.js';
+import explica from './sg_precios_h_explica.js';
+import banda from './sg_precios_h_banda.js';
+import lote from './sg_precios_h_lote.js';
+import evolucion from './sg_precios_h_evolucion.js';
+import bolsillo from './sg_precios_h_bolsillo.js';
+import mcba from './sg_precios_h_mcba.js';
+import pareto from './sg_precios_h_pareto.js';
+import rfm from './sg_precios_h_rfm.js';
+import costo from './sg_precios_h_costo.js';
+import crecimiento from './sg_precios_h_crecimiento.js';
+import blancos from './sg_precios_h_blancos.js';
+import ficha from './sg_precios_h_ficha.js';
+import embudo from './sg_precios_h_embudo.js';
+import calor from './sg_precios_h_calor.js';
+import cara from './sg_precios_h_cara.js';
+import ballena from './sg_precios_h_ballena.js';
+import consignacion from './sg_precios_h_consignacion.js';
+
+export const HERRAMIENTAS = [matriz, indice, explica, banda, lote, evolucion, bolsillo, mcba,
+  pareto, rfm, costo, crecimiento, blancos, ficha, embudo, calor, cara, ballena, consignacion].sort((a, b) => a.orden - b.orden);
+const POR_ID = new Map(HERRAMIENTAS.map((h) => [h.id, h]));
+
+export const GRUPOS = [
+  { id: 'precio', t: 'Precio: ¿paga bien por lo mismo?' },
+  { id: 'mercado', t: 'Contra el mercado' },
+  { id: 'cartera', t: 'Cartera: ¿qué clientes convienen?' },
+];
+
+export function herramienta(id) { return POR_ID.get(String(id || '')) || null; }
+
+// Lo que el panel necesita para armar la pantalla. La «ficha» no va en la lista: se abre con
+// un clic en un cliente.
+export function catalogo() {
+  return {
+    grupos: GRUPOS,
+    momentos: MOMENTOS,
+    bases: BASES,
+    herramientas: HERRAMIENTAS.map((h) => ({
+      id: h.id, titulo: h.titulo, corto: h.corto || h.titulo, grupo: h.grupo, orden: h.orden,
+      pendiente: !!h.pendiente, origen: h.origen, pregunta: h.pregunta, comoSeLee: h.comoSeLee || [],
+      usa: h.usa || [], controles: h.controles || [], necesita: h.necesita || [],
+    })),
+  };
+}
+
+// ── LAS OPCIONES DE UNA HERRAMIENTA, LEÍDAS DEL PEDIDO ──────────────────────────────
+// Sólo valen las que la herramienta declara, y sólo con los valores que declara. Lo que no
+// viene o no se reconoce toma su valor por defecto: un parámetro raro en la dirección no
+// puede romper la cuenta.
+export function opcionesDe(h, q = {}) {
+  const op = {};
+  for (const c of h.controles || []) {
+    const v = q[c.id] == null ? undefined : String(q[c.id]);
+    if (c.tipo === 'seg' || c.tipo === 'select') {
+      op[c.id] = (c.opciones || []).some((o) => String(o.v) === v) ? v : c.def;
+    } else if (c.tipo === 'numero') {
+      const n = Number(v);
+      op[c.id] = v !== undefined && v !== '' && Number.isFinite(n) ? Math.max(c.min ?? -Infinity, Math.min(c.max ?? Infinity, n)) : c.def;
+    } else if (c.tipo === 'texto') {
+      op[c.id] = v !== undefined ? v.slice(0, c.max || 200) : (c.def || '');
+    }
+  }
+  return op;
+}
+
+// ── LO QUE SE AVISA AL COMPARAR POR MES O POR PERÍODO ───────────────────────────────
+// El precio de la fruta se mueve semana a semana. Con «el mismo mes» o «todo el período», dos
+// clientes que compraron en semanas distintas quedan en la misma comparación, y el que compró
+// en la semana cara parece que paga más sin pagar mejor.
+export const AVISO_MOMENTO = {
+  mes: 'Comparar **el mismo mes** junta semanas distintas: si el precio subió o bajó adentro del mes, el que compró en la semana cara va a parecer que paga más. Para decidir, mejor «la misma semana».',
+  periodo: 'Comparar **todo el período junto** mezcla el principio y el pico de la temporada: el que compró temprano va a parecer que paga más. Para decidir, mejor «la misma semana».',
+};
+
+// ── CORRER UNA HERRAMIENTA ──────────────────────────────────────────────────────────
+// filas: los renglones de sg_precios_remitos (ya acotados a las fechas).
+// pedido: { desde, hasta, familia, producto, momento, base, minOtros, seguidos[], ocultos[], ...controles }
+// fuentes: lo que la herramienta pidió en `necesita` (mcba, kg, condiciones), lo carga la ruta.
+export function correrHerramienta(id, filas, pedido = {}, { ancho = 900, fuentes = {} } = {}) {
+  const h = herramienta(id);
+  if (!h) return { error: 'No existe esa herramienta' };
+  const op = opcionesDe(h, pedido);
+  const ctx = armarContexto(filas, {
+    desde: pedido.desde, hasta: pedido.hasta, familia: pedido.familia || '', producto: pedido.producto || '',
+    ocultos: pedido.ocultos || [], seguidos: pedido.seguidos || [],
+    momento: pedido.momento, base: pedido.base, minOtros: pedido.minOtros, fuentes,
+    raros: pedido.raros === 'dejar' ? 'dejar' : 'sacar',
+  });
+  const datos = h.analizar(ctx, op);
+  const r = h.dibujar(datos, { ancho, op, ctx });
+  // Los precios raros se avisan en TODAS las herramientas, con la regla en una línea: si no se
+  // dijera, un cliente con un error de carga tendría un número distinto en el mapa y acá.
+  if (ctx.raros.length) {
+    const b = ctx.raros.reduce((s, x) => s + x.q, 0);
+    r.avisos = (r.avisos || []).concat('Se dejaron **afuera del precio ' + ctx.raros.length + ' renglón(es)** (' + fmtNum(b)
+      + ' bultos) con un precio raro: más del triple o menos de un tercio de lo que se pagó por lo mismo esa semana. Casi seguro son errores de carga; siguen contando en el volumen. Se ven en el «Mapa de precios».');
+  }
+  // Comparar por mes o por período junta precios de semanas distintas: se avisa en TODAS las
+  // herramientas que comparan «en el mismo momento», con el mismo texto. La que tenga algo más
+  // preciso que decir sobre eso lo declara con `avisaMomento` y se encarga ella.
+  const avMomento = (h.usa || []).includes('momento') && !h.avisaMomento ? AVISO_MOMENTO[ctx.momento] : null;
+  if (avMomento) r.avisos = (r.avisos || []).concat(avMomento);
+  // El mismo aviso dos veces (la herramienta y el catálogo) se dice una sola.
+  if (r.avisos) r.avisos = [...new Set(r.avisos)];
+  return {
+    id: h.id, titulo: h.titulo, pendiente: !!h.pendiente, op,
+    momento: ctx.momento, base: ctx.base,
+    periodo: { desde: ctx.desde, hasta: ctx.hasta },
+    familias: ctx.familias, productos: ctx.productos,
+    ...r,
+  };
+}
