@@ -1167,6 +1167,226 @@ test('los raros del cliente no se cuentan como «sin precio todavía», y el avi
   assert.ok(sinRaro.avisos.some((a) => a.startsWith('Más de la mitad de lo que se llevó (**52%**) todavía no tiene precio: su índice es **provisorio**.')), sinRaro.avisos.join(' | '));
 });
 
+// ══ REVISIÓN: OTRAS CUENTAS A MANO Y LO QUE LAS MUTACIONES DEJABAN PASAR ═══════════════
+// CASO H1 (la semana del 2/11, PERA, todos, al menos 1 cliente más).
+//   X «CAJA 5 KG.», semana del 2/11: A 10 bultos a $ 100 con TOTAL $ 1.100 (manda el total) · B 5 a 90
+//     y 5 sin precio · C 15 a 110 · E 3 sin precio (llevó lo mismo, pero no cuenta: sin precio).
+//     Los demás para A: (450 + 1.650) / (5 + 15) = 105 el bulto → a precio de los demás 1.050.
+//     Índice 1.100 / 1.050 = 104,76 · +$ 50 · su precio 1.100 / 10 = 110 · los demás 105.
+//   X, semana del 9/11: A 20 a 100; B 10 sin precio → sin con qué comparar (los demás sin precio).
+//     Su precio NO es 3.100 / 30: lo no comparado no entra (es 110, el de lo comparado).
+//   Y «BIN», semana del 2/11: A 4 a 50 · C 6 a 40 · D 10 a 46 → (240 + 460) / 16 = 43,75; 4 × 43,75 = 175.
+//     Índice 200 / 175 = 114,29 · +$ 25.
+//   Él: (1.100 + 200) / (1.050 + 175) = 1.300 / 1.225 = 106,12 · +$ 75 · 14 de 34 bultos con precio
+//     comparados (41%), contra 3 clientes (B, C y D; E no, que no tenía precio).
+//   Volumen valorizado: X 2/11 a 3.200 / 30 (todos con precio, él incluido) = 106,67 → 10 × 106,67;
+//     X 9/11 2.000 / 20 = 100 → 20 × 100; Y 900 / 20 = 45 → 4 × 45: 1.066,67 + 2.000 + 180 = 3.246,67.
+//     De todos: B 10 × 106,67 + 10 × 100 = 2.066,67 · C 15 × 106,67 + 6 × 45 = 1.870 · D 450 ·
+//     E 3 × 106,67 = 320 → 7.953,33; el 40,8% es de A.
+const H = (o) => R({ familia: 'PERA', producto: 'X', envase: 'CAJA 5 KG.', fecha: '2026-11-02', ...o });
+const H1 = [
+  H({ cliente: 'A', cantidad: 10, precio: 100, total: 1100, remito: 'a0' }),
+  H({ cliente: 'B', cantidad: 5, precio: 90, remito: 'b0', fecha: '2026-11-03' }),
+  H({ cliente: 'B', cantidad: 5, precio: 0, total: 0, remito: 'b0s', fecha: '2026-11-03' }),
+  H({ cliente: 'C', cantidad: 15, precio: 110, remito: 'c0', fecha: '2026-11-04' }),
+  H({ cliente: 'E', cantidad: 3, precio: 0, total: 0, remito: 'e0', fecha: '2026-11-04' }),
+  H({ cliente: 'A', cantidad: 20, precio: 100, remito: 'a1', fecha: '2026-11-09' }),
+  H({ cliente: 'B', cantidad: 10, precio: 0, total: 0, remito: 'b1', fecha: '2026-11-10' }),
+  H({ cliente: 'A', producto: 'Y', envase: 'BIN', cantidad: 4, precio: 50, remito: 'ay' }),
+  H({ cliente: 'C', producto: 'Y', envase: 'BIN', cantidad: 6, precio: 40, remito: 'cy' }),
+  H({ cliente: 'D', producto: 'Y', envase: 'BIN', cantidad: 10, precio: 46, remito: 'dy' }),
+];
+// CASO H2 (el mismo mes, contra los elegidos A, B y D; NADIE está elegido y no compró nada).
+//   Z, noviembre: A 8 a 200 («CAJA 10 KG») y 12 a 180 («CAJA CARTON 10KG»: la misma caja) = 3.760 ·
+//     B 10 a 220 · C 30 a 150 (no elegido) · D 10 a 240 y 10 sin precio.
+//   Contra los elegidos: (2.200 + 2.400) / 20 = 230 → 20 × 230 = 4.600: índice 81,74 · −$ 840 · su
+//     precio 188 · los demás 230. Contra todos: (2.200 + 4.500 + 2.400) / 50 = 182 → 3.640: índice
+//     103,30 · +$ 120. El envase que se muestra es el más llevado: «CAJA CARTON 10KG» (12 contra 8).
+const Z = (o) => R({ familia: 'PERA', producto: 'Z', ...o });
+const H2 = [
+  Z({ cliente: 'A', envase: 'CAJA 10 KG', fecha: '2026-11-02', cantidad: 8, precio: 200, remito: 'a1' }),
+  Z({ cliente: 'A', envase: 'CAJA CARTON 10KG', fecha: '2026-11-20', cantidad: 12, precio: 180, remito: 'a2' }),
+  Z({ cliente: 'B', envase: 'CAJA 10 KG', fecha: '2026-11-05', cantidad: 10, precio: 220, remito: 'b' }),
+  Z({ cliente: 'C', envase: 'CAJA 10 KG', fecha: '2026-11-06', cantidad: 30, precio: 150, remito: 'c' }),
+  Z({ cliente: 'D', envase: 'CAJA 10KG', fecha: '2026-11-25', cantidad: 10, precio: 240, remito: 'd' }),
+  Z({ cliente: 'D', envase: 'CAJA 10KG', fecha: '2026-11-25', cantidad: 10, precio: 0, total: 0, remito: 'ds' }),
+];
+
+test('la cuenta a mano, otros dos casos: lo que manda el total, lo no comparado fuera de su precio, «contra cuántos» sólo con precio, y el mismo mes contra los elegidos', () => {
+  const d = analizar(H1, 'A');
+  assert.equal(d.estado, 'ok');
+  cerca(d.general.indice, 1300 / 1225 * 100);
+  cerca(d.general.brecha, 75);
+  assert.deepEqual([d.general.qComp, d.general.qP, d.general.otros], [14, 34, 3]);
+  cerca(d.general.cobertura, 14 / 34);
+  const X = prod(d, 'X'), Y = prod(d, 'Y');
+  cerca(X.indice, 1100 / 1050 * 100); cerca(X.brecha, 50); cerca(X.suPrecio, 110); cerca(X.demas, 105);
+  assert.deepEqual([X.qComp, X.qP, X.q, X.nCeldas, X.otros], [10, 30, 30, 1, 2]);
+  cerca(Y.indice, 200 / 175 * 100); cerca(Y.brecha, 25); cerca(Y.suPrecio, 50); cerca(Y.demas, 43.75);
+  assert.deepEqual(d.productos.map((p) => p.producto), ['Y', 'X'], 'arriba el que más paga');
+  cerca(sumar(d.productos, (p) => p.brecha || 0), d.general.brecha);
+  assert.deepEqual(d.ventanas.map((w) => w.indice == null ? w.motivo : Math.round(w.indice * 100) / 100),
+    [106.12, 'los demás que llevaron lo mismo la misma semana todavía no tienen precio']);
+  cerca(d.cli.vv, 1066.6666666666667 + 2000 + 180, 1e-6);
+  cerca(d.cli.parte, 3246.6666666666667 / 7953.333333333333, 1e-9);
+  const r = FICHA.dibujar(d, { ancho: 1120 });
+  assert.equal(r.kpis[2].s, '34 bultos, cada uno a lo que valía esa semana: el 41% de lo de todos los clientes');
+  assert.equal(r.notas[0], '**Donde más paga de más:** PERA · X: +$' + NB + '50, índice 104,8 (poca base); PERA · Y: +$' + NB + '25, índice 114,3 (poca base).');
+  assert.equal(r.notas[1], '**Base:** se compararon 14 de sus 34 bultos con precio (41%), en 2 productos-semana, contra 3 clientes.');
+  const t = tabla(r.tabla);
+  assert.deepEqual(filaDe(t, 'PERA · X').celdas.slice(0, 9), ['PERA · X · CAJA 5 KG.', '30', '0', '10 · 1 sem.', '$ 110', '$ 105', '104,8', '—', '+$ 50']);
+  // H2: el mismo mes, contra los elegidos y contra todos.
+  const opc = { momento: 'mes', seguidos: ['A', 'B', 'D', 'NADIE'] };
+  const de = analizar(H2, 'A', { ...opc, base: 'elegidos' });
+  const pz = de.productos[0];
+  cerca(de.general.indice, 3760 / 4600 * 100); cerca(de.general.brecha, -840);
+  cerca(pz.suPrecio, 188); cerca(pz.demas, 230);
+  assert.equal(pz.envase, 'CAJA CARTON 10KG', 'el envase más llevado');
+  assert.equal(de.general.otros, 2);
+  assert.equal(de.ventanas.length, 1);
+  const rde = FICHA.dibujar(de, { ancho: 900 });
+  // NADIE está elegido pero no compró en lo que se mira: «los otros 2», no «los otros 3».
+  assert.ok(rde.notas.includes('**Contra sólo los elegidos:** se lo compara con los otros 2 clientes elegidos; los demás no cuentan.'), rde.notas.join(' | '));
+  assert.ok(rde.avisos.some((a) => a.endsWith('con más fechas, la comparación se afirma; también sumando clientes a los elegidos.')), rde.avisos.join(' | '));
+  const dt = analizar(H2, 'A', { ...opc, base: 'todos' });
+  cerca(dt.general.indice, 3760 / 3640 * 100); cerca(dt.general.brecha, 120); cerca(dt.productos[0].demas, 182);
+  assert.equal(dt.general.otros, 3);
+  assert.ok(FICHA.dibujar(dt, { ancho: 900 }).avisos.some((a) => a.endsWith('con más fechas, la comparación se afirma.')));
+  // C, que no está elegido: no se compara; contra todos, 150 contra (3.760 + 2.200 + 2.400) / 40 = 209.
+  assert.equal(FICHA.dibujar(analizar(H2, 'C', { ...opc, base: 'elegidos' }), { ancho: 900 }).vacio.titulo, 'No se lo compara');
+  cerca(analizar(H2, 'C', { ...opc, base: 'todos' }).general.indice, 150 / 209 * 100);
+});
+
+test('los precios raros los cuenta la ficha (avisaRaros): sólo los del cliente, con la regla, y el catálogo no repite el suyo', async () => {
+  assert.equal(FICHA.avisaRaros, true);
+  const CAT = await catalogo();
+  // W, semana del 2/11: A 10 a 100 y 2 a 1.000 (raro: lo del medio es 102,5) · B 10 a 95 · C 10 a 105.
+  //   A contra (950 + 1.050) / 20 = 100: índice 100,0 y $ 0. B contra (1.000 + 1.050) / 20 = 102,5: 92,7.
+  const W = (o) => R({ producto: 'W', fecha: '2026-11-02', ...o });
+  const f = [W({ cliente: 'A', cantidad: 10, precio: 100, remito: 'a' }), W({ cliente: 'A', cantidad: 2, precio: 1000, remito: 'ar' }),
+    W({ cliente: 'B', cantidad: 10, precio: 95, remito: 'b' }), W({ cliente: 'C', cantidad: 10, precio: 105, remito: 'c' })];
+  const raroDe = (r) => r.avisos.filter((a) => /precio raro/.test(a));
+  const ra = CAT.correrHerramienta('ficha', f, { cliente: 'A' }, { ancho: 900 });
+  assert.equal(ra.kpis[0].v, '100,0');
+  assert.equal(ra.kpis[1].t, 'Pagó como los demás');
+  assert.deepEqual(raroDe(ra), ['Se dejaron **afuera del precio 2 bultos suyos** con un precio raro: ' + MOD.AVISO_RARO]);
+  // Lo sin precio no es raro: no se suma a ese número.
+  const conSin = f.concat([W({ cliente: 'A', cantidad: 7, precio: 0, total: 0, remito: 'as' })]);
+  assert.deepEqual(raroDe(CAT.correrHerramienta('ficha', conSin, { cliente: 'A' }, { ancho: 900 })), ['Se dejaron **afuera del precio 2 bultos suyos** con un precio raro: ' + MOD.AVISO_RARO]);
+  assert.match(MOD.AVISO_RARO, /^más del triple o menos de un tercio de lo que se pagó por lo mismo esa semana\. .*siguen contando en el volumen/);
+  // B no tiene raros: el de A no es de su ficha (el catálogo, sin avisaRaros, lo habría avisado igual).
+  const rb = CAT.correrHerramienta('ficha', f, { cliente: 'B' }, { ancho: 900 });
+  assert.equal(rb.kpis[0].v, '92,7');
+  assert.deepEqual(raroDe(rb), []);
+  // Uno solo: «1 bulto suyo».
+  const uno = f.map((x) => (x.remito === 'ar' ? { ...x, cantidad: 1, total: 1000 } : x));
+  assert.deepEqual(raroDe(CAT.correrHerramienta('ficha', uno, { cliente: 'A' }, { ancho: 900 })), ['Se dejaron **afuera del precio 1 bulto suyo** con un precio raro: ' + MOD.AVISO_RARO]);
+  // Si no se lo compara (no está entre los elegidos), nada de raros: se dice eso y nada más.
+  const fuera = CAT.correrHerramienta('ficha', f, { cliente: 'A', base: 'elegidos', seguidos: ['B', 'C'] }, { ancho: 900 });
+  assert.equal(fuera.vacio.titulo, 'No se lo compara');
+  assert.deepEqual(raroDe(fuera), []);
+  // Si TODO lo suyo con precio es raro, el cartel ya lo explica: el aviso no lo repite.
+  const todo = CAT.correrHerramienta('ficha', f.filter((x) => x.remito !== 'a'), { cliente: 'A' }, { ancho: 900 });
+  assert.equal(todo.vacio.titulo, 'Su precio quedó afuera');
+  assert.deepEqual(raroDe(todo), []);
+  // Tiene precio pero nada se pudo comparar, y además un raro: el aviso sí va (el cartel habla de otra cosa).
+  const sinRef = [W({ cliente: 'A', cantidad: 10, precio: 100, remito: 'a1' }), W({ cliente: 'A', cantidad: 10, precio: 100, remito: 'a2' }),
+    W({ cliente: 'A', cantidad: 2, precio: 1000, remito: 'ar' }), W({ cliente: 'A', producto: 'V', cantidad: 5, precio: 80, remito: 'v' })];
+  const rs = CAT.correrHerramienta('ficha', sinRef, { cliente: 'A' }, { ancho: 900 });
+  assert.equal(rs.vacio.titulo, 'No hay con qué comparar');
+  assert.equal(raroDe(rs).length, 1);
+});
+
+test('lo que la revisión encontró sin clavar: el piso por producto Y envase, el envase más llevado, el mes salteado, el orden de lo no comparado, el raro de los demás por mes y el volumen', () => {
+  // 1. El piso del margen se mide producto Y envase: A paga 20% más en la caja de 5 y 10% menos en la de 8,
+  //    las dos parejas todas las semanas. Juntando los envases, el vaivén sería enorme.
+  const f = [];
+  for (let i = 0; i < 5; i++) {
+    f.push(R({ cliente: 'A', envase: 'CAJA 5 KG', fecha: sem(i), cantidad: 20, precio: 120 + i % 2, remito: 'a5' + i }));
+    f.push(R({ cliente: 'B', envase: 'CAJA 5 KG', fecha: sem(i), cantidad: 20, precio: 100, remito: 'b5' + i }));
+    f.push(R({ cliente: 'A', envase: 'CAJA 8 KG', fecha: sem(i), cantidad: 20, precio: 90 - i % 2, remito: 'a8' + i }));
+    f.push(R({ cliente: 'B', envase: 'CAJA 8 KG', fecha: sem(i), cantidad: 20, precio: 100, remito: 'b8' + i }));
+  }
+  const ctx = A.armarContexto(f);
+  const comp = A.comparables(ctx);
+  const grupos = (clave) => {
+    const out = [];
+    for (const o of comp.values()) {
+      const g = new Map();
+      for (const c of o.celdas) g.set(clave(c), (g.get(clave(c)) || []).concat([c]));
+      out.push(...g.values());
+    }
+    return out;
+  };
+  const bien = A.dispersion(grupos((c) => c.item + '|' + c.env)), mal = A.dispersion(grupos((c) => c.item));
+  const d = FICHA.analizar(ctx, { cliente: 'A' });
+  assert.equal(d.productos.length, 2);
+  for (const p of d.productos) {
+    const cs = comp.get('A').celdas.filter((c) => c.item + '|' + c.env === p.key);
+    const sem_ = { semilla: A.hashTexto('A|' + p.key) };
+    assert.deepEqual(p.ic, A.margenIndice(cs, { ...sem_, sigma: bien }));
+    assert.notDeepEqual(p.ic, A.margenIndice(cs, { ...sem_, sigma: mal }), 'la prueba distingue las dos maneras');
+    assert.equal(p.otroEnvase, true);
+  }
+  // 2. El envase que se muestra es el más llevado (y con empate, el primero en orden alfabético).
+  const env = [R({ cliente: 'A', envase: 'CAJA 10 KG', cantidad: 3, remito: 'e1' }), R({ cliente: 'A', envase: 'CAJA CARTON 10KG', cantidad: 9, remito: 'e2' }),
+    R({ cliente: 'B', envase: 'CAJA 10KG', cantidad: 50, remito: 'e3' })];
+  assert.equal(analizar(env, 'A').productos[0].envase, 'CAJA CARTON 10KG');
+  assert.equal(analizar(env.map((x) => ({ ...x, cantidad: 5, total: 500 })), 'A').productos[0].envase, 'CAJA 10 KG');
+  // 3. Mes por mes: octubre y noviembre van unidos; de noviembre a enero (diciembre sin nada) se corta.
+  const meses = [];
+  ['2026-10-06', '2026-11-03', '2027-01-05'].forEach((fe, i) => {
+    meses.push(R({ cliente: 'A', fecha: fe, cantidad: 20, precio: 110, remito: 'ma' + i }), R({ cliente: 'B', fecha: fe, cantidad: 20, precio: 100, remito: 'mb' + i }));
+  });
+  assert.deepEqual(analizar(meses, 'A', { momento: 'mes' }).ventanas.map((w) => [w.ventana, w.une]),
+    [['2026-10', false], ['2026-11', true], ['2027-01', false]]);
+  // 4. Lo que no se pudo comparar va después, de más a menos bultos.
+  const solos = MANO.concat([R({ cliente: 'A', producto: 'POCO', fecha: sem(0), cantidad: 5, remito: 'p1' }),
+    R({ cliente: 'A', producto: 'MUCHO', fecha: sem(0), cantidad: 30, remito: 'p2' })]);
+  assert.deepEqual(analizar(solos, 'A').productos.map((p) => p.producto), ['X', 'Y', 'MUCHO', 'POCO']);
+  //    Y el dibujo lo dice abajo, partido en los renglones que hagan falta (renglones de la base), sin perder nada.
+  const sinP = MANO.concat([R({ cliente: 'A', producto: 'CONSIGNADO UNO', fecha: sem(0), cantidad: 5, precio: 0, total: 0, remito: 'p3' }),
+    R({ cliente: 'A', producto: 'CONSIGNADO DOS', fecha: sem(0), cantidad: 5, precio: 0, total: 0, remito: 'p4' })]);
+  for (const ancho of [320, 1120]) {
+    const svg = FICHA.dibujar(analizar(sinP, 'A'), { ancho }).svg;
+    const pie = [...svg.matchAll(/<text [^>]*class="cpr-pie">([^<]*)<\/text>/g)].map((m) => desescapar(m[1]));
+    assert.equal(pie.join(' '), '2 productos con todo sin precio todavía: en la tabla, con el motivo.', 'a ' + ancho);
+    assert.equal(pie.length, ancho === 320 ? 2 : 1, 'a ' + ancho);
+  }
+  // 5. Con «el mismo mes», el precio raro de otro también es motivo (se mira en su mes, no en su semana).
+  const rm = [R({ cliente: 'A', fecha: '2026-11-03', cantidad: 5, precio: 100, remito: 'r1' }), R({ cliente: 'A', fecha: '2026-11-04', cantidad: 5, precio: 100, remito: 'r2' }),
+    R({ cliente: 'B', fecha: '2026-11-05', cantidad: 5, precio: 1000, remito: 'r3' })];
+  assert.equal(A.armarContexto(rm).raros.length, 1);
+  assert.equal(analizar(rm, 'A', { momento: 'mes' }).productos[0].motivo,
+    'los demás que llevaron lo mismo el mismo mes no tienen precio todavía, o el suyo quedó afuera por raro');
+  // 6. El volumen: si mezcla familias lo dice; con un solo cliente, no dice «de lo de todos».
+  const dos = MANO.concat([R({ cliente: 'A', familia: 'DURAZNO', producto: 'D', fecha: sem(0), cantidad: 10, remito: 'dd' })]);
+  assert.match(FICHA.dibujar(analizar(dos, 'A'), { ancho: 900 }).kpis.find((k) => k.t === 'Volumen valorizado').s, /^190 bultos de 2 familias, cada uno/);
+  const solo = FICHA.dibujar(analizar([R({ cliente: 'SOLO', precio: 100 })], 'SOLO'), { ancho: 900 });
+  assert.equal(solo.kpis.find((k) => k.t === 'Volumen valorizado').s, '10 bultos, cada uno a lo que valía esa semana');
+});
+
+test('semana por semana: la semana con más de la mitad sin precio va hueca y dice «provisorio», como el cliente entero (comoSeLee[4])', () => {
+  // Semana 0: A 20 a 110 y 25 sin precio (25 de 45 sin precio: 56%) · semana 1: A 30 a 110 · semana 2: A 20 a 110
+  //   y 20 sin precio (la mitad justa: no es «más de la mitad»). B, 20 o 30 a 100 cada semana.
+  const f = [R({ cliente: 'A', fecha: sem(0), cantidad: 20, precio: 110, remito: 'a0' }), R({ cliente: 'A', fecha: sem(0), cantidad: 25, precio: 0, total: 0, remito: 'a0s' }),
+    R({ cliente: 'B', fecha: sem(0), cantidad: 20, precio: 100, remito: 'b0' }),
+    R({ cliente: 'A', fecha: sem(1), cantidad: 30, precio: 110, remito: 'a1' }), R({ cliente: 'B', fecha: sem(1), cantidad: 30, precio: 100, remito: 'b1' }),
+    R({ cliente: 'A', fecha: sem(2), cantidad: 20, precio: 110, remito: 'a2' }), R({ cliente: 'A', fecha: sem(2), cantidad: 20, precio: 0, total: 0, remito: 'a2s' }),
+    R({ cliente: 'B', fecha: sem(2), cantidad: 20, precio: 100, remito: 'b2' })];
+  const d = analizar(f, 'A');
+  assert.deepEqual(d.ventanas.map((w) => [w.pocaBase, w.provisorio]), [[false, true], [false, false], [false, false]]);
+  const r = FICHA.dibujar(d, { ancho: 1120 });
+  const ps = puntos(r.svg);
+  assert.deepEqual(ps.map((p) => p.hueco), [true, false, false]);
+  assert.match(ps[0].tip, /\n⚠ Provisorio: 56% de lo que llevó esa semana todavía no tiene precio$/);
+  const t = tabla(r.tabla, 1);
+  assert.equal(t.filas[0].celdas.at(-1), 'provisorio');
+  assert.equal(t.filas[0].clase, 'cpr-at-dudoso');
+  assert.equal(t.filas[1].clase, '');
+  assert.ok(FICHA.comoSeLee[4].includes('o con más de la mitad sin precio todavía'));
+});
+
 // ══ EL CONTRATO: CATÁLOGO Y PANEL ══════════════════════════════════════════════════
 test('la herramienta en el catálogo: id, grupo y orden de siempre, sin «pendiente», y la clave del cliente llega a la cuenta', async () => {
   assert.equal(FICHA.id, 'ficha');

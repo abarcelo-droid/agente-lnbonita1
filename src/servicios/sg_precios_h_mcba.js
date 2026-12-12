@@ -76,7 +76,7 @@ import {
   porCliente, kgDeFila, valorDeBulto, ventanaDe, ventanaTxt, itemTxt, referenciaEnCelda, dispersion, margenIndice, hashTexto,
   mediana, sumar, MIN_BULTOS_COMPARABLES, MIN_CELDAS, COBERTURA_MINIMA, NIVEL_MARGEN, nivelTxt,
   fmtNum, fmtPlata, fmtPlataCorta, fmtPct, fmtIndice, fmtDia, fmtFecha, esc, escTip, COLOR,
-  escalaLineal, ejeX, ejeY, lineaRef, punto, texto, anchoTexto, cortarTexto, svgDoc, tablaHtml,
+  escalaLineal, ejeX, ejeY, lineaRef, punto, texto, anchoTexto, cortarTexto, renglones, svgDoc, tablaHtml,
   TABLA_ANGOSTA, kpi, resultado, sinDatos, tipCliente, corto,
 } from './sg_precios_analisis.js';
 
@@ -405,8 +405,14 @@ const mcba = {
       });
       const con = puntos.filter(Boolean);
       const punta = (xs) => (xs.length ? sumar(xs, (p) => p.P) / sumar(xs, (p) => p.V) * 100 : null);
-      // El principio contra el final sólo si en el medio no cambió lo que vendía el mercado.
-      const comparable = con.length >= 2 * SEMANAS_PUNTA && !con.slice(1).some((p) => p.salto);
+      // El principio contra el final sólo si en el medio no cambió lo que vendía el mercado. Se
+      // mira en TODAS las semanas del mercado entre la primera y la última con dato, no sólo en las
+      // que vendió la cartera: si la variedad cara entra una semana en que la cartera no vendió esa
+      // fruta, el final igual queda medido contra otro mercado.
+      const esp = especieDe(se.familia);
+      const cambio = con.length > 1 && esp && semanas.some((l) => l > con[0].lunes && l <= con[con.length - 1].lunes
+        && (refs.get(esp + '|' + l) || {}).saltoMezcla);
+      const comparable = con.length >= 2 * SEMANAS_PUNTA && !cambio;
       return {
         id: se.id, nombre: se.porFamilia ? se.familia : nombreProducto(se), familia: se.familia,
         enGrafico, color, puntos, nivel: se.P / se.V * 100, kg: se.kg, q: se.q,
@@ -485,17 +491,6 @@ function saltosTxt(saltos) {
   return partes.length > 5 ? partes.slice(0, 5).join(', ') + ' y ' + (partes.length - 5) + ' frutas más' : partes.join(', ');
 }
 const plataSigno = (b, corta = true) => (b >= 0 ? '+' : '−') + (corta ? fmtPlataCorta(Math.abs(b)) : fmtPlata(Math.abs(b)));
-// Parte un texto en renglones que entren en `ancho` px.
-function renglones(s, ancho, tam) {
-  const out = [];
-  let r = '';
-  for (const p of String(s).split(' ')) {
-    const prueba = r ? r + ' ' + p : p;
-    if (r && anchoTexto(prueba, tam) > ancho) { out.push(r); r = p; } else r = prueba;
-  }
-  if (r) out.push(r);
-  return out.map((l) => cortarTexto(l, ancho, tam));
-}
 const confianzaTxt = (m) => (m.pocaBase ? 'Poca base' : m.provisorio ? 'Provisorio: falta precio' : m.firme ? 'Firme' : 'Puede ser casualidad');
 const periodoTxt = (d) => (d.desde && d.hasta ? 'del ' + fmtFecha(d.desde) + ' al ' + fmtFecha(d.hasta) : 'el que estás mirando');
 
@@ -562,8 +557,11 @@ function kpisDe(d) {
   out.push(kpi('Puesto al lado del mercado', c.vvP > 0 ? fmtPct(c.vvM / c.vvP * 100) : '—',
     c.vvP > 0 ? 'de lo vendido con precio (cada bulto a lo que valía esa semana)' + (falta.length ? '; lo demás está ' + falta.join(' o ') : '')
       : 'no hay nada vendido con precio'));
+  // El porcentaje es sobre los kilos de las frutas que tienen mínimo publicado esa semana: si
+  // alguna no lo trae (el lector guarda null), se dice sobre cuánto se midió.
+  const parte = c.pctDebajo != null && c.kgPiso < c.kg ? ' (medido sobre el ' + fmtPct(c.kgPiso / c.kg * 100) + ' de los kilos: el resto es de frutas sin mínimo publicado)' : '';
   out.push(kpi('Debajo de lo más barato', c.pctDebajo != null ? fmtPct(c.pctDebajo * 100) : '—',
-    c.pctDebajo != null ? 'de los kilos se vendieron por debajo del precio más bajo de esa fruta en el Mercado Central esa semana'
+    c.pctDebajo != null ? 'de los kilos se vendieron por debajo del precio más bajo de esa fruta en el Mercado Central esa semana' + parte
       : c.kg > 0 ? 'el Mercado Central no trajo el mínimo de esas frutas' : 'no hay nada puesto al lado del mercado', c.pctDebajo > DEBAJO_MUCHO ? 'menos' : ''));
   return out;
 }
@@ -603,7 +601,10 @@ function avisosClientes(d) {
   // «Los puntos» son los del gráfico (como en el ranking): los de la tabla no se ven huecos.
   if (d.mostrados.length) {
     const dudosos = d.mostrados.filter((m) => !m.solido).length;
-    if (dudosos > d.mostrados.length / 2) av.push('Más de la mitad de los puntos son **huecos** (poca base, mucho sin precio todavía, o una diferencia que puede ser casualidad). Con más fechas, o con «el mismo mes», la comparación se afirma.');
+    // Comparando ya por mes o por período, sugerir «el mismo mes» sería mandarlo adonde está (y
+    // el otro aviso le dice que para decidir es mejor la semana).
+    const sug = d.estimada ? 'Con más fechas' : 'Con más fechas, o con «el mismo mes» (ahí la plata es estimada)';
+    if (dudosos > d.mostrados.length / 2) av.push('Más de la mitad de los puntos son **huecos** (poca base, mucho sin precio todavía, o una diferencia que puede ser casualidad). ' + sug + ', la comparación se afirma.');
   }
   const elegAfuera = d.afuera.filter((a) => a.seguido);
   if (elegAfuera.length) {
@@ -789,7 +790,7 @@ function dibujarClientes(d, W, kpis) {
     { color: COLOR.mas, t: 'Paga más que el resto de la cartera por lo mismo' },
     { color: COLOR.menos, t: 'Paga menos' },
     { color: COLOR.tinta2, hueco: true, t: 'Hueco: no decidir con él todavía' },
-    { color: COLOR.tinta2, t: 'Rayita gris: lo que cobró el resto por lo mismo' },
+    { color: COLOR.tinta2, rayita: true, t: 'Rayita gris: lo que cobró el resto por lo mismo' },
     { color: COLOR.tinta, linea: true, t: 'Margen de error del ' + fmtPct(NIVEL_MARGEN * 100) },
   ];
   return resultado({ svg, alto: H, kpis, tabla: tablaClientes(d, W), notas: notasClientes(d), avisos: avisosClientes(d), leyenda,

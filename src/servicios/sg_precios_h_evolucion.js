@@ -19,9 +19,10 @@
 //   I(c, s) = 100 × Σ lo que pagó en la semana s ÷ Σ (bultos × precio de los demás) en s.
 // El momento es SIEMPRE la semana (la fruta cambia de precio de una semana a otra): la
 // herramienta no declara 'momento' y no lo lee.
-// LA CARTERA ES 100 POR CONSTRUCCIÓN: cada cliente se mide contra los demás esa misma semana, así
+// LOS DEMÁS SON 100 POR CONSTRUCCIÓN: cada cliente se mide contra los demás esa misma semana, así
 // que «los demás» no se dibujan como un dato (sería una línea plana que nadie midió): van como
-// la línea de referencia. Una línea que baja es un cliente que se queda atrás DE LOS DEMÁS, no un
+// la línea de referencia. (La cartera sumada no da exactamente 100, porque cada uno se mide sin
+// él; por eso en pantalla no se dice «la cartera da 100».) Una línea que baja es un cliente que se queda atrás DE LOS DEMÁS, no un
 // precio que baja; por eso el índice no se ajusta por inflación (cada punto ya es relativo a su
 // semana).
 //
@@ -29,8 +30,8 @@
 // s y las 3 anteriores: lo pagado con lo pagado y lo que habrían pagado los demás con lo que
 // habrían pagado los demás (nunca un promedio de índices: una semana de 10 bultos pesaría como
 // una de 500). Las semanas sin nada comparable quedan VACÍAS: no se inventa un punto. La línea
-// une dos puntos sólo si sus cuatro semanas se tocan (con «Una semana sola», sólo semanas
-// seguidas): un hueco más largo la corta.
+// une dos puntos sólo si sus cuatro semanas comparten alguna (con «Una semana sola», sólo
+// semanas seguidas): un hueco más largo la corta.
 //
 // HUECO = NO DECIDIR CON ÉL. Un punto (y el tramo que llega a él, punteado) es hueco si junta
 // menos de MIN_BULTOS_COMPARABLES bultos comparados, si sale de UN SOLO REMITO (una venta suelta:
@@ -83,9 +84,9 @@
 import {
   comparables, celdas, porCliente, margenIndice, sigmaModerada, sorteador, hashTexto, percentil, sumar, mediana,
   zDe, nivelTxt, REMUESTREOS, NIVEL_MARGEN, MIN_BULTOS_COMPARABLES, MIN_CELDAS, COBERTURA_MINIMA,
-  ventanaDe, ventanaTxt, unidadCelda, fmtNum, fmtPlata, fmtPlataCorta, fmtPct, fmtIndice, fmtDia,
-  escalaLineal, ticksLindos, ejeX, ejeY, lineaRef, punto, texto, anchoTexto, cortarTexto, ubicarEtiquetas, svgDoc,
-  tablaHtml, kpi, resultado, tipCliente, COLOR, esc, escTip,
+  ventanaDe, ventanaTxt, unidadCelda, fmtNum, fmtPlata, fmtPlataCorta, fmtPct, fmtIndice, fmtDia, fmtFecha,
+  escalaLineal, ticksLindos, ejeX, ejeY, lineaRef, punto, texto, anchoTexto, cortarTexto, renglones, ubicarEtiquetas, svgDoc,
+  tablaHtml, kpi, resultado, tipCliente, corto, COLOR, esc, escTip,
 } from './sg_precios_analisis.js';
 
 export const SEMANAS_JUNTAS = 4;          // el acumulado móvil y «las últimas 4 semanas»
@@ -223,12 +224,14 @@ function analizar(ctx, op = {}) {
 
   // Lo de cada cliente en cada semana del calendario (todo lo que se llevó, con precio o sin él)
   // y los remitos con precio de cada celda: los renglones se leen una sola vez.
+  // «Sin liquidar» es lo que está en $0 (consignación), NO un precio raro: un error de carga ya
+  // tiene precio y decir «falta liquidar» de él sería un motivo falso.
   const porSem = new Map(), remDe = new Map();
   for (const r of ctx.filas) {
     const l = ventanaDe(r.fecha, 'semana');
     const k = r.clave + '|' + l;
-    const x = porSem.get(k) || { q: 0, qCon: 0 };
-    x.q += r.q; if (r.conPrecio) x.qCon += r.q;
+    const x = porSem.get(k) || { q: 0, qCon: 0, qSin: 0 };
+    x.q += r.q; if (r.conPrecio) x.qCon += r.q; else if (!r.raro) x.qSin += r.q;
     porSem.set(k, x);
     if (r.conPrecio) {
       const kc = r.clave + '|' + r.item + '|' + r.env + '|' + l;
@@ -237,15 +240,14 @@ function analizar(ctx, op = {}) {
     }
   }
   const cobDe = (clave, i0, i1) => {
-    let q = 0, qCon = 0;
+    let q = 0, qCon = 0, qSin = 0;
     for (let i = Math.max(0, i0); i <= i1; i++) {
       const x = porSem.get(clave + '|' + lunes[i]);
-      if (x) { q += x.q; qCon += x.qCon; }
+      if (x) { q += x.q; qCon += x.qCon; qSin += x.qSin; }
     }
-    return { q, qCon, sinLiquidar: q > 0 && qCon / q < COBERTURA_MINIMA };
+    return { q, qCon, qSin, sinLiquidar: q > 0 && qSin / q > 1 - COBERTURA_MINIMA };
   };
   const sPool = comp.dispersion && comp.dispersion.ventanas;
-  const une = Math.max(1, juntas - 1);   // cuántas semanas puede haber entre dos puntos unidos
 
   const clientes = [];
   for (const o of comp.values()) {
@@ -454,7 +456,7 @@ function tipPunto(c, p, d) {
   const l = [c.nombre + ' · ' + ventanaTxt(p.lunes, 'semana')];
   const contra = ' (' + pctSigno(p.indice - 100) + ' contra los demás)';
   if (d.juntas > 1) {
-    l.push((p.nSem === 1 ? 'Sola (no compró nada comparable las 3 anteriores): ' : 'Junta las semanas del ' + fmtDia(p.desde) + ' al ' + fmtDia(finDeSemana(p.lunes)) + ': ')
+    l.push((p.nSem === 1 ? 'Sola (no compró nada comparable las ' + (d.juntas - 1) + ' anteriores): ' :'Junta las semanas del ' + fmtDia(p.desde) + ' al ' + fmtDia(finDeSemana(p.lunes)) + ': ')
       + fmtIndice(p.indice) + contra);
     if (p.nSem > 1) l.push('Esa semana sola: ' + fmtIndice(p.semana.indice));
   } else l.push('Esa semana: ' + fmtIndice(p.indice) + contra);
@@ -466,18 +468,6 @@ function tipPunto(c, p, d) {
   if (p.unRemito) l.push('⚠ Un solo remito: puede ser una venta suelta');
   if (p.sinLiquidar) l.push('⚠ Falta liquidar más de la mitad de lo que se llevó');
   return l.join('\n');
-}
-
-// Parte un texto en renglones que entren en «ancho» px (para el pie del dibujo).
-function renglones(s, ancho, tam) {
-  const out = [];
-  let r = '';
-  for (const p of String(s).split(' ')) {
-    const prueba = r ? r + ' ' + p : p;
-    if (r && anchoTexto(prueba, tam) > ancho) { out.push(r); r = p; } else r = prueba;
-  }
-  if (r) out.push(r);
-  return out.map((x) => cortarTexto(x, ancho, tam));
 }
 
 // Un tramo de línea recortado a lo que entra en la escala (para no salirse del dibujo).
@@ -507,7 +497,9 @@ function dibujar(d, { ancho = 900 } = {}) {
           ? { titulo: 'No hay clientes elegidos para comparar',
             texto: 'Con «Contra: sólo los clientes elegidos» se compara a los elegidos entre ellos, y en lo que se está mirando no hay ninguno elegido con remitos. Elegí clientes arriba, o compará contra todos los demás clientes.' }
           : { titulo: 'No hay con qué comparar',
-            texto: 'Hay ' + clientesTxt(d.afuera.length) + ' con remitos, pero'
+            // Con «sólo los elegidos», los de afuera son sólo elegidos: «Hay 1 cliente con remitos»
+            // sería falso si hay 40 (los no elegidos no entran, y lo dice el aviso).
+            texto: 'Hay ' + clientesTxt(d.afuera.length) + (d.base === 'elegidos' ? (d.afuera.length === 1 ? ' elegido' : ' elegidos') : '') + ' con remitos, pero'
               + (d.afuera.length === 1 ? ' no se puede comparar' : ' ninguno se puede comparar')
               + ' semana a semana: en la tabla está cada uno con su motivo. Probá con más fechas.' },
       tabla: d.afuera.length ? tabla : '',
@@ -564,7 +556,8 @@ function dibujar(d, { ancho = 900 } = {}) {
   for (const i of ticksX) s += '<line x1="' + n1(sx(i)) + '" x2="' + n1(sx(i)) + '" y1="' + Y0 + '" y2="' + Y1 + '" stroke="' + COLOR.grilla + '" stroke-width="1"/>';
   s += '<line x1="' + X0 + '" x2="' + X1 + '" y1="' + Y1 + '" y2="' + Y1 + '" stroke="' + COLOR.eje + '"/>';
 
-  // Los tramos de un cliente: une dos puntos si sus semanas se tocan; punteado si uno es hueco.
+  // Los tramos de un cliente: une dos puntos si comparten alguna semana (o, con «Una semana sola»,
+  // si son semanas seguidas); punteado si uno de los dos es hueco.
   const une = Math.max(1, d.juntas - 1);
   const tramos = (c) => {
     const out = [];
@@ -596,6 +589,8 @@ function dibujar(d, { ancho = 900 } = {}) {
 
   // Los resaltados: primero los negros, después los elegidos (quedan arriba).
   const ocupados = [];
+  const entreSemanas = d.n > 1 ? (X1 - X0 - 12) / (d.n - 1) : 99;
+  const rPunto = Math.round(Math.max(2.5, Math.min(4, entreSemanas * 0.3)) * 2) / 2;
   const orden = RES.slice().sort((a, b) => (a.tipo === 'elegido') - (b.tipo === 'elegido'));
   let puntosSvg = '';
   for (const r of orden) {
@@ -612,8 +607,10 @@ function dibujar(d, { ancho = 900 } = {}) {
     }
     for (const p of c.puntos) {
       const x = sx(p.i), y = yDe(p.indice);
-      puntosSvg += punto(x, y, { r: angosto ? 3 : 3.5, color: r.color, hueco: p.hueco, tip: tipPunto(c, p, d), clave: c.clave });
-      if (p.indice > hi || p.indice < lo) puntosSvg += texto(x + 6, y + (p.indice > hi ? 9 : -3), p.indice > hi ? '▲' : '▼', { tam: 8, color: COLOR.tinta2 });
+      // 8 px de punto (r 4), la regla de la base, cuando entran; con muchas semanas en un teléfono
+      // (8 px entre una y otra) se achican hasta 5 px, o la línea se vuelve una fila de cuentas.
+      puntosSvg += punto(x, y, { r: rPunto, color: r.color, hueco: p.hueco, tip: tipPunto(c, p, d), clave: c.clave });
+      if (p.indice > hi || p.indice < lo) puntosSvg += texto(x + 7, y + (p.indice > hi ? 9 : -3), p.indice > hi ? '▲' : '▼', { tam: 8, color: COLOR.tinta2 });
       ocupados.push({ x: x - 6, y: y - 6, w: 12, h: 12 });
     }
   }
@@ -655,7 +652,8 @@ function dibujar(d, { ancho = 900 } = {}) {
 
   // ── La plata acumulada (abajo): una escalera por cliente resaltado ──
   if (conPlata) {
-    const tit = 'Plata de más (+) o de menos (−) contra los demás, acumulada';
+    // En el teléfono, sin «contra los demás» (ya lo dice todo el dibujo): entero, no cortado con «…».
+    const tit = angosto ? 'Plata de más (+) o de menos (−), acumulada' : 'Plata de más (+) o de menos (−) contra los demás, acumulada';
     s += texto(4, P0 - 14, cortarTexto(tit, W - 8, 11.5), { tam: 11.5, color: COLOR.tinta2, peso: 600 });
     s += ejeY(sp, { x: X0, x1: X1, ticks: ticksP, fmt: (v) => fmtPlataCorta(v) });
     s += '<g pointer-events="none">' + lineaRef(X0, sp(0), X1, sp(0), '') + '</g>';
@@ -673,7 +671,7 @@ function dibujar(d, { ancho = 900 } = {}) {
       s += '<g class="cpr-m cpr-evo-plata" data-tip="' + escTip(tip) + '" data-clave="' + esc(c.clave) + '">'
         + '<path d="' + dd + '" fill="none" stroke="' + r.color + '" stroke-width="' + (r.tipo === 'elegido' ? 2 : 1.75) + '" stroke-linejoin="round"/>'
         + '<path d="' + dd + '" fill="none" stroke="transparent" stroke-width="8" class="cpr-hit"/></g>';
-      finales.push({ r, y: sp(c.plata), t: plataSigno(c.plata) });
+      finales.push({ r, y: sp(c.plata), t: plataSigno(c.plata), nombre: c.nombre });
     }
     finales.sort((a, b) => (a.y - b.y) || desempate(a.r, b.r));
     finales.forEach((e, j) => { e.ly = j ? Math.max(e.y, finales[j - 1].ly + PASO) : Math.max(e.y, P0 + 4); });
@@ -683,7 +681,11 @@ function dibujar(d, { ancho = 900 } = {}) {
     }
     for (const e of finales) {
       s += '<line x1="' + n1(sx(d.n - 1) + 2) + '" y1="' + n1(e.y) + '" x2="' + n1(X1 + 10) + '" y2="' + n1(e.ly) + '" stroke="' + e.r.color + '" stroke-width="1.5" stroke-linecap="round"/>';
-      s += texto(xNom, e.ly + 4, cortarTexto(e.t, wNom, 11), { tam: 11, color: COLOR.tinta, halo: true });
+      // La plata con el nombre adelante, si entra (si no, sólo el color diría de quién es); en el
+      // teléfono, sólo la plata: el nombre está arriba, con el mismo color, y en el globito.
+      const wPlata = anchoTexto(e.t + ' ', 11), wNomP = wNom - wPlata;
+      const et = wNomP >= 40 ? cortarTexto(e.nombre, wNomP, 11) + ' ' + e.t : cortarTexto(e.t, wNom, 11);
+      s += texto(xNom, e.ly + 4, et, { tam: 11, color: COLOR.tinta, halo: true, clase: 'cpr-lbl-plata' });
     }
   }
 
@@ -717,7 +719,7 @@ function dibujar(d, { ancho = 900 } = {}) {
     kpi('Para llamar', clientesTxt(llamar.length), llamar.length ? nombres(llamar) + ': se ' + (llamar.length === 1 ? 'viene' : 'vienen') + ' quedando atrás' : 'nadie se viene quedando atrás (firme)', 'menos'),
     kpi('Vienen subiendo', clientesTxt(suben.length), suben.length ? nombres(suben) + ' (firme)' : 'nadie sube firme', 'mas'),
     kpi('Sin cambio firme', clientesTxt(sinCambio.length), 'de ' + clientesTxt(conTendencia) + ' con ' + MIN_SEMANAS_TENDENCIA + ' semanas o más'),
-    kpi('Semanas', fmtNum(conDato.length), 'del ' + fmtDia(d.desde) + ' al ' + fmtDia(d.hasta) + (conDato.length
+    kpi('Semanas', fmtNum(conDato.length), 'del ' + fmtFecha(d.desde) + ' al ' + fmtFecha(d.hasta) + (conDato.length
       ? ' · ' + fmtNum(mediana(conDato.map((x) => x.nClientes)), 0) + ' clientes comparados por semana (lo del medio)' : '')),
   ];
 
@@ -733,7 +735,7 @@ function dibujar(d, { ancho = 900 } = {}) {
     + (suben.length > 6 ? ' y ' + (suben.length - 6) + ' más' : '') + '. Sostener lo que se hizo.');
   const pocas = d.clientes.filter((c) => !c.tendencia).length;
   if (pocas) notas.push('**' + clientesTxt(pocas) + (pocas === 1 ? ' tiene' : ' tienen') + ' menos de ' + MIN_SEMANAS_TENDENCIA + ' semanas con algo comparable:** no alcanza para ver hacia dónde va' + (pocas === 1 ? '' : 'n') + ' (está' + (pocas === 1 ? '' : 'n') + ' en la tabla).');
-  notas.push('**Base:** cada punto compara al cliente con los demás esa misma semana, por el mismo producto en el mismo envase. La cartera da 100 todas las semanas: una línea que baja es un cliente que se queda atrás de los demás, no un precio que baja.');
+  notas.push('**Base:** cada punto compara al cliente con los demás esa misma semana, por el mismo producto en el mismo envase. Una línea que baja es un cliente que se queda atrás de los demás, no un precio de temporada que baja.');
 
   const leyenda = [];
   for (const r of RES) if (!rotulados.includes(r.clave)) leyenda.push({ color: r.color, linea: true, t: r.c.nombre });
@@ -794,7 +796,7 @@ function tablaClientes(d, W) {
     : { t: '—', tip: 'Hacen falta ' + MIN_SEMANAS_TENDENCIA + ' semanas con algo comparable; tiene ' + c.semanas.length });
   const cambio = (c) => (c.caida
     ? { t: (c.caida.d >= 0 ? '+' : '−') + fmtNum(Math.abs(c.caida.d), 1), tip: 'Las últimas ' + SEMANAS_JUNTAS + ' semanas contra lo de antes, en puntos. Margen de error ('
-      + nivel + '): entre ' + fmtNum(c.caida.lo, 1) + ' y ' + fmtNum(c.caida.hi, 1) + (c.caida.firme ? ': firme' : ': puede ser casualidad') }
+      + nivel + '): entre ' + fmtNum(c.caida.lo, 1).replace(/^-/, '−') + ' y ' + fmtNum(c.caida.hi, 1).replace(/^-/, '−') + (c.caida.firme ? ': firme' : ': puede ser casualidad') }
     : { t: '—', tip: c.reciente == null ? 'No llevó nada comparable en las últimas ' + SEMANAS_JUNTAS + ' semanas' : 'Hacen falta ' + MIN_SEMANAS_ANTES + ' semanas antes de las últimas ' + SEMANAS_JUNTAS });
   const idx = (v) => (v == null ? '—' : fmtIndice(v));
   const plata = (c) => ({ t: plataSigno(c.plata, modo === 'ancha' ? false : true), tip: (c.plata >= 0 ? 'Pagó de más: ' : 'Pagó de menos: ') + fmtPlata(Math.abs(c.plata))
@@ -842,8 +844,8 @@ function tablaSemanas(d, W) {
   const wRes = ((100 - wSem - wCli) / Math.max(1, RES.length)).toFixed(2) + '%';
   const columnas = [{ t: 'Semana', a: 'l', w: wSem + '%' },
     { t: 'Clientes', a: 'r', w: wCli + '%', tip: 'Cuántos clientes tuvieron algo comparable esa semana' }]
-    .concat(RES.map((r) => ({ t: r.c.nombre.length > 14 ? r.c.nombre.slice(0, 13).trimEnd() + '…' : r.c.nombre, a: 'r', w: wRes,
-      tip: r.c.nombre + (d.juntas > 1 ? ': juntando esa semana y las 3 anteriores' : ': esa semana sola') + ' (100 = como los demás)' })));
+    .concat(RES.map((r) => ({ t: corto(r.c.nombre, 14), a: 'r', w: wRes,
+      tip: r.c.nombre + (d.juntas > 1 ? ': juntando esa semana y las ' + (d.juntas - 1) + ' anteriores' :': esa semana sola') + ' (100 = como los demás)' })));
   const filas = d.porSemana.map((x) => ({ celdas: [{ t: 'sem. ' + fmtDia(x.lunes), tip: ventanaTxt(x.lunes, 'semana') }, fmtNum(x.nClientes)]
     .concat(RES.map((r) => {
       const p = r.c.puntos.find((q) => q.i === x.i);
@@ -867,7 +869,7 @@ const evolucion = {
   origen: 'El seguimiento de la realización de precio semana a semana de los tableros de precios de las consultoras (Simon-Kucher, Vendavo), con el índice de precio «igual con igual» de cada cliente (Farris y otros, «Marketing Metrics») puesto como una serie con base 100, como las series semanales del precio de la fruta (Agronometrics, con datos del USDA).',
   pregunta: '¿El precio comparable de cada cliente mejora o empeora semana a semana? ¿Hay alguien que se viene quedando atrás?',
   comoSeLee: [
-    'Cada línea es un cliente, semana por semana: lo que pagó contra lo que pagaron **los demás por el mismo producto, en el mismo envase y la misma semana**, sin contarlo a él. **100 = como los demás**: la cartera da 100 todas las semanas, así que una línea que baja es un cliente que **se queda atrás de los demás**, no un precio que baja.',
+    'Cada línea es un cliente, semana por semana: lo que pagó contra lo que pagaron **los demás por el mismo producto, en el mismo envase y la misma semana**, sin contarlo a él. **100 = como los demás.** Como cada semana se mide contra esa misma semana, una línea que baja es un cliente que **se queda atrás de los demás**, no un precio de temporada que baja.',
     'Acá se compara siempre **la misma semana**. Con «Junta ' + SEMANAS_JUNTAS + ' semanas», cada punto suma esa semana y las ' + (SEMANAS_JUNTAS - 1) + ' anteriores: todo lo que pagó en esas semanas contra todo lo que habrían pagado los demás (no es un promedio de números). Con «Una semana sola», cada punto es su semana.',
     'Los **elegidos** van en color, con el nombre al final de la línea; los que **hay que llamar** y no están elegidos, en negro; el resto, en gris de fondo. La franja de **' + BANDA.lo + ' a ' + BANDA.hi + '** es «parecido a los demás».',
     'Un punto **hueco** (y el tramo **punteado** que llega a él) es una semana para no decidir: menos de ' + MIN_BULTOS_COMPARABLES + ' bultos comparados, **un solo remito**, o más de la mitad de lo que se llevó todavía **sin liquidar**. Las semanas sin nada comparable quedan vacías: la línea se corta, no se inventa.',

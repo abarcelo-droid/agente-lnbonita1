@@ -18,6 +18,7 @@
 //     y sólo por los meses del período.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { DatabaseSync } from 'node:sqlite';
@@ -27,6 +28,11 @@ const RAIZ = process.env.LNB_RAIZ
   || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const imp = (rel) => import(pathToFileURL(path.join(RAIZ, rel)).href);
 const M = await imp('src/servicios/sg_mcba.js');
+
+// Red de seguridad: si algún test se olvida de pasar su fetch de mentira, no sale a internet: falla.
+const FETCH_REAL = globalThis.fetch;
+const AFUERA = [];
+globalThis.fetch = async (url) => { AFUERA.push(String(url)); throw new Error('un test quiso salir a internet: ' + url); };
 
 // ── Una planilla como las del Mercado: Excel 2.1 (BIFF2), registro por registro ──────────
 // Un texto puede venir como Buffer: los bytes crudos del programa de DOS.
@@ -184,14 +190,19 @@ test('la planilla del Mercado (Excel 2.1) se lee byte por byte, y la Ñ de DOS s
   assert.deepEqual(aoa[1], ['ANANA', '', 'BRASIL', 'CA', 18, 'EL', '010/012', '', 42000, 40000, 38000, 2333.33, 2222.22, 2111.11]);
   assert.equal(aoa[2][1], 'PIÑA', 'el byte 0xA5 es la Ñ en la página de códigos 850');
   assert.equal(aoa[3][1], 'Prom.Esp.');
+  // El resto de las letras de la página 850 que puede traer una planilla: ñ É á é í ó ú ü.
+  const letras = M.leerBiff2(biff2([['ESP'], [Buffer.from([0xa4, 0x90, 0xa0, 0x82, 0xa1, 0xa2, 0xa3, 0x81])]]));
+  assert.equal(letras[1][0], 'ñÉáéíóúü');
   // Si la planilla DICE que es de Windows (CODEPAGE 1252), se le cree: 0xD1 es Ñ.
   const win = M.leerBiff2(biff2([['ESP'], [Buffer.from([0x50, 0x49, 0xd1, 0x41])]], { codepage: 1252 }));
   assert.equal(win[1][0], 'PIÑA');
-  // Un entero (registro INTEGER) y un casillero vacío (BLANK) también se leen.
+  // Un entero (registro INTEGER), un casillero vacío (BLANK) y un BOOLERR también se leen: un
+  // verdadero/falso queda como tal, y un error de Excel (#DIV/0!) queda vacío, nunca «verdadero».
   const b = biff2([['ESP', 'KG']]);
-  const extra = Buffer.from([0x02, 0x00, 0x09, 0x00, 1, 0, 1, 0, 0, 0, 0, 22, 0, 0x01, 0x00, 0x07, 0x00, 1, 0, 0, 0, 0, 0, 0]);
+  const extra = Buffer.from([0x02, 0x00, 0x09, 0x00, 1, 0, 1, 0, 0, 0, 0, 22, 0, 0x01, 0x00, 0x07, 0x00, 1, 0, 0, 0, 0, 0, 0,
+    0x05, 0x00, 0x09, 0x00, 1, 0, 2, 0, 0, 0, 0, 1, 0, 0x05, 0x00, 0x09, 0x00, 1, 0, 3, 0, 0, 0, 0, 0x07, 1]);
   const conEntero = Buffer.concat([b.subarray(0, b.length - 7), extra, b.subarray(b.length - 7)]);
-  assert.deepEqual(M.leerBiff2(conEntero), [['ESP', 'KG'], ['', 22]]);
+  assert.deepEqual(M.leerBiff2(conEntero), [['ESP', 'KG', '', ''], ['', 22, true, '']]);
 });
 
 test('una planilla cortada no se lee a medias, y un formato que no es el de siempre pasa al paquete xlsx', async () => {
@@ -387,6 +398,11 @@ test('el ZIP: guardado y comprimido, ZIP adentro del ZIP, carpetas, y lo roto qu
   // Un archivo que descomprimido pesa de más no se descomprime (30 MB es cien veces un mes).
   const grande = M.leerZip(zip([{ nombre: 'RF010126.XLS', datos: Buffer.alloc(31 * 1024 * 1024) }]));
   assert.match(grande.problemas[0].motivo, /demasiado grande/);
+  // Un archivo que no tiene el largo que dice el índice del ZIP viene roto, aunque el control pase.
+  const mentiroso = zip([{ nombre: 'RF030826.XLS', datos: p3 }]);
+  const central = mentiroso.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
+  mentiroso.writeUInt32LE(p3.length + 1, central + 24);
+  assert.deepEqual(M.leerZip(mentiroso).problemas.map((p) => p.motivo), ['vino roto (no tiene el largo que dice el ZIP)']);
 });
 
 // ══════════════════════════════════════════════════════════════════════════════════════════
@@ -414,6 +430,30 @@ test('traer noviembre: se guardan los días con planilla, se avisan el 9, el 11 
   // El origen de cada día queda anotado.
   assert.equal(db.prepare('SELECT archivo FROM sg_mcba_dias WHERE fecha = ?').get('2026-11-25').archivo,
     'FRUTAS_NOVIEMBRE-26.zip › RF251126.XLS');
+});
+
+test('sólo entra lo del período: las planillas de antes y de después ni se guardan ni se avisan, y lo guardado de esos días no se toca', async () => {
+  const db = base();
+  await traer(db, web({ 'FRUTAS_NOVIEMBRE-26.zip': zipNoviembre() }), '2026-11-01', '2026-11-30');
+  const el24 = del(db, '2026-11-24');
+  // Del 1 al 20, con otro precio; el 30 viene roto (es de después: no se avisa) y el 2 viene en un
+  // archivo sin extensión (es un Excel 2.1 igual: se lee).
+  const z = zip([...NOV.filter((f) => f !== '2026-11-30' && f !== '2026-11-02').map((f) => xls(f, { damasco: 6000 })),
+    { nombre: 'PLANILLA DEL 2', datos: biff2(planilla('2026-11-02', { damasco: 6000 })) },
+    { nombre: 'RF301126.XLS', datos: biff2(planilla('2026-11-30')), crcMal: true },
+    xls('2026-07-01', { damasco: 9999 })]);
+  const log = [];
+  const r = await traer(db, web({ 'FRUTAS_NOVIEMBRE-26.zip': z }), '2026-11-01', '2026-11-20', { log: (m) => log.push(m) });
+  const hasta20 = NOV.filter((f) => f <= '2026-11-20');
+  assert.deepEqual(r, { dias: hasta20.length, renglones: hasta20.length * POR_DIA, meses: ['noviembre 2026'],
+    avisos: ['No hay planilla del Mercado Central de 2 días hábiles de noviembre 2026: 9 y 11 (feriados o días que no publicó).'] });
+  assert.deepEqual(hasta20.map((f) => damascoDel(db, f)), hasta20.map(() => 6000));
+  assert.deepEqual(del(db, '2026-11-24'), el24, 'el 24 es de después del período: quedó como estaba');
+  assert.ok(log.includes('RF241126.XLS: es del 24/11/2026, fuera del período'), log.join(' | '));
+  assert.ok(log.includes('RF301126.XLS: no se pudo leer, y por el nombre es del 30/11/2026, fuera del período'), log.join(' | '));
+  // Un log que tira no frena la importación.
+  const r2 = await traer(db, web({ 'FRUTAS_NOVIEMBRE-26.zip': zipNoviembre() }), '2026-11-01', '2026-11-30', { log: () => { throw new Error('log roto'); } });
+  assert.equal(r2.dias, 18);
 });
 
 test('la fecha sale del encabezado también al traer: el 1/7 del ZIP de noviembre se guarda como 1/7', async () => {
@@ -546,7 +586,9 @@ test('si la página no contesta, se informa y no se toca nada de lo guardado', a
 test('si un ZIP no baja (red caída, error del servidor o tarda de más), se avisa y lo de ese mes queda como estaba', async () => {
   const db = base();
   const dic = zip(['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04'].map((f) => xls(f)));
-  await traer(db, web({ 'FRUTAS_NOVIEMBRE-26.zip': zipNoviembre(), 'FRUTAS_DICIEMBRE-26.zip': dic }), '2026-11-01', '2026-12-04');
+  // Un período que cruza dos meses trae los dos.
+  const r0 = await traer(db, web({ 'FRUTAS_NOVIEMBRE-26.zip': zipNoviembre(), 'FRUTAS_DICIEMBRE-26.zip': dic }), '2026-11-01', '2026-12-04');
+  assert.deepEqual([r0.dias, r0.meses], [22, ['noviembre 2026', 'diciembre 2026']]);
   const diciembre = M.leerMcba(db, { desde: '2026-12-01' });
   assert.equal(diciembre.length, 4 * POR_DIA);
   const archivos = { 'FRUTAS_NOVIEMBRE-26.zip': zipNoviembre(), 'FRUTAS_DICIEMBRE-26.zip': dic };
@@ -581,6 +623,33 @@ test('si un ZIP no baja (red caída, error del servidor o tarda de más), se avi
       + ' (más de lo que pesa un mes). Lo guardado de ese mes quedó como estaba.'), r.avisos.join(' | '));
     assert.ok(tirados <= hasta, 'siguió bajando: ' + tirados + ' MB');
     assert.deepEqual(M.leerMcba(db, { desde: '2026-12-01' }), diciembre);
+  }
+  // Un fetch que no da el cuerpo por partes (sin getReader): el tope vale igual.
+  const w6 = web(archivos);
+  const sinFlujo = async (url, init) => (url.endsWith('DICIEMBRE-26.zip')
+    ? { ok: true, status: 200, headers: new Headers(), body: null, arrayBuffer: async () => new ArrayBuffer(41 * 1024 * 1024) }
+    : w6.fetchImpl(url, init));
+  const r6 = await traer(db, { fetchImpl: sinFlujo }, '2026-11-01', '2026-12-04');
+  assert.ok(r6.avisos.includes('No se pudo bajar el ZIP de diciembre 2026 (FRUTAS_DICIEMBRE-26.zip): pesa 41,0 MB'
+    + ' (más de lo que pesa un mes). Lo guardado de ese mes quedó como estaba.'), r6.avisos.join(' | '));
+  assert.deepEqual(M.leerMcba(db, { desde: '2026-12-01' }), diciembre);
+  // Si la página trae DOS ZIP del mismo mes y uno no baja (o viene roto), el mes se trae del otro: el
+  // aviso no dice que «quedó como estaba», porque no es cierto. Vale con el roto antes o después.
+  const nov2 = zip(NOV.map((f) => xls(f, { damasco: 6100 })));
+  for (const nombres of [['FRUTAS_NOVIEMBRE-26.zip', 'FRUTAS_NOVIEMBRE-26_0.zip'], ['FRUTAS_NOVIEMBRE-26_0.zip', 'FRUTAS_NOVIEMBRE-26.zip']]) {
+    const dos = { [nombres[0]]: null, [nombres[1]]: null };
+    dos['FRUTAS_NOVIEMBRE-26.zip'] = nov2;
+    dos['FRUTAS_NOVIEMBRE-26_0.zip'] = Buffer.from('<html>no es un zip</html>');
+    const rd = await traer(db, web(dos, { caidas: {} }), '2026-11-01', '2026-11-30');
+    assert.equal(rd.dias, 18);
+    assert.equal(damascoDel(db, '2026-11-25'), 6100);
+    assert.deepEqual(rd.avisos, [
+      'El ZIP de noviembre 2026 (FRUTAS_NOVIEMBRE-26_0.zip) vino roto: no es un ZIP, o está cortado. Ese mes se trajo de otro ZIP de la página.',
+      'No hay planilla del Mercado Central de 3 días hábiles de noviembre 2026: 9, 11 y 23 (feriados o días que no publicó).',
+    ], nombres.join(' + '));
+    const rc = await traer(db, web({ ...dos, 'FRUTAS_NOVIEMBRE-26_0.zip': nov2 }, { caidas: { 'FRUTAS_NOVIEMBRE-26.zip': 503 } }), '2026-11-01', '2026-11-30');
+    assert.ok(rc.avisos.includes('No se pudo bajar el ZIP de noviembre 2026 (FRUTAS_NOVIEMBRE-26.zip): respondió 503. Ese mes se trajo de otro ZIP de la página.'),
+      rc.avisos.join(' | '));
   }
   // Si no baja NINGÚN ZIP, es un error, y tampoco se toca nada.
   const todo = M.leerMcba(db);
@@ -640,6 +709,12 @@ test('un ZIP o una planilla rotos se avisan, y lo ya guardado de esos días no s
   const r6 = await traer(db, web({ 'FRUTAS_NOVIEMBRE-26.zip': rotas }), '2026-11-02', '2026-11-04');
   assert.equal(r6.error, 'No se pudo traer ningún precio del Mercado Central. No se pudieron leer 3 planillas del ZIP de noviembre 2026 '
     + '(RF021126.XLS, RF031126.XLS y RF041126.XLS). La primera: vino roto (no pasa el control del ZIP).');
+  assert.deepEqual(M.leerMcba(db), guardado);
+  // Con más de cuatro, se nombran tres y se cuentan las demás.
+  const cinco = zip(NOV.slice(0, 5).map((f) => ({ ...xls(f), crcMal: true })));
+  assert.equal((await traer(db, web({ 'FRUTAS_NOVIEMBRE-26.zip': cinco }), '2026-11-02', '2026-11-06')).error,
+    'No se pudo traer ningún precio del Mercado Central. No se pudieron leer 5 planillas del ZIP de noviembre 2026 '
+    + '(RF021126.XLS, RF031126.XLS, RF041126.XLS y 2 más). La primera: vino roto (no pasa el control del ZIP).');
   assert.deepEqual(M.leerMcba(db), guardado);
   // Con un lector inyectado que falla en una planilla, lo mismo.
   const leerXls = (buf, nombre) => { if (nombre === 'RF301126.XLS') throw new Error('formato desconocido'); return M.leerBiff2(buf); };
@@ -735,10 +810,34 @@ test('el pedido sale con un User-Agent genérico, sin datos de nadie, y sólo a 
   } });
   assert.equal(r3.dias, 18, JSON.stringify(r3));
   assert.deepEqual(mudada, [M.PAGINAS_MCBA[0], nueva, 'https://www.mercadocentral.gob.ar/sites/default/files/precios_mayoristas/FRUTAS_NOVIEMBRE-26.zip']);
+  // Las redirecciones 307 y 308 también se siguen (y también sólo dentro del Mercado).
+  const otra = 'https://www.mercadocentral.gob.ar/descargas/FRUTAS_NOVIEMBRE-26.zip';
+  const r5 = await M.importarMcba(base(), { desde: '2026-11-01', hasta: '2026-11-30', hoy: HOY, fetchImpl: async (url) => {
+    if (url === M.PAGINAS_MCBA[0]) return new Response('', { status: 308, headers: { location: nueva } });
+    if (url === nueva) return new Response(paginaCon(['FRUTAS_NOVIEMBRE-26.zip']), { status: 200 });
+    if (url === CARPETA + 'FRUTAS_NOVIEMBRE-26.zip') return new Response('', { status: 307, headers: { location: otra } });
+    if (url === otra) return new Response(zipNoviembre(), { status: 200 });
+    return new Response('no está', { status: 404 });
+  } });
+  assert.equal(r5.dias, 18, JSON.stringify(r5));
   // Ni siquiera la opción de otra dirección de la página saca el pedido del Mercado.
   const w4 = web({ 'FRUTAS_NOVIEMBRE-26.zip': zipNoviembre() });
   await traer(base(), w4, '2026-11-01', '2026-11-30', { paginas: ['https://169.254.169.254/latest/', 'http://mercadocentral.gob.ar/x'] });
   assert.deepEqual(w4.urls(), [PAGINA, CARPETA + 'FRUTAS_NOVIEMBRE-26.zip']);
+  // Y una dirección del Mercado por https sí se usa, en lugar de las de siempre.
+  const propia = 'https://www.mercadocentral.gob.ar/precios';
+  const w7 = web({ 'FRUTAS_NOVIEMBRE-26.zip': zipNoviembre() });
+  const pedidas7 = [];
+  const r7 = await traer(base(), { fetchImpl: async (url, init) => { pedidas7.push(url); return w7.fetchImpl(url === propia ? PAGINA : url, init); } },
+    '2026-11-01', '2026-11-30', { paginas: [propia] });
+  assert.equal(r7.dias, 18);
+  assert.deepEqual(pedidas7, [propia, CARPETA + 'FRUTAS_NOVIEMBRE-26.zip'], 'la página se pidió una vez, por la dirección propia');
+  // Sin fetchImpl se usa el fetch del servidor (acá, la red de seguridad de arriba: no sale a internet).
+  const antes = AFUERA.length;
+  const r8 = await M.importarMcba(base(), { desde: '2026-11-01', hasta: '2026-11-30', hoy: HOY });
+  assert.match(r8.error, /^No se pudo entrar a la página del Mercado Central: un test quiso salir a internet/);
+  assert.deepEqual(AFUERA.slice(antes), M.PAGINAS_MCBA);
+  assert.equal(typeof FETCH_REAL, 'function', 'Node 24 trae fetch: el lector lo usa por defecto');
 });
 
 test('sólo se piden los meses del período; los que no están en la página se avisan y los que no empezaron, no', async () => {
@@ -757,6 +856,12 @@ test('sólo se piden los meses del período; los que no están en la página se 
   assert.deepEqual(r2.meses, ['enero 2026']);
   const r3 = await traer(db, w2, '2025-03-01', '2025-03-31');
   assert.deepEqual(r3, { dias: 0, renglones: 0, meses: [], avisos: ['La página del Mercado Central no tiene el ZIP de frutas de marzo 2025.'] });
+  // Dos tramos sueltos (enero sí está), y un tramo que cruza el año.
+  const r3b = await traer(db, w2, '2025-10-01', '2026-03-31');
+  assert.equal(r3b.avisos[0], 'La página del Mercado Central no tiene los ZIP de frutas de octubre a diciembre 2025 y febrero a marzo 2026.');
+  const w3 = web({ 'FRUTAS_FEBRERO-26_0.zip': zip([xls('2026-02-02')]) });
+  const r3c = await traer(db, w3, '2025-12-01', '2026-02-02');
+  assert.equal(r3c.avisos[0], 'La página del Mercado Central no tiene los ZIP de frutas de diciembre 2025 a enero 2026.');
   // Lo que todavía no empezó no se pide ni se avisa.
   const w4 = web({ 'FRUTAS_DICIEMBRE-26.zip': archivos['FRUTAS_DICIEMBRE-26.zip'] });
   const r4 = await traer(db, w4, '2026-12-01', '2027-02-28', { hoy: '2026-12-05' });
@@ -764,11 +869,28 @@ test('sólo se piden los meses del período; los que no están en la página se 
   assert.deepEqual(r4.avisos, [], 'del 1 al 4 hay planilla; hoy (5/12) todavía puede no estar');
   // Fechas imposibles, al revés o del futuro: ni sale a internet.
   for (const [d, h, hoy, msg] of [['2026-13-01', '2026-12-31', HOY, /inválidas/], ['2026-12-05', '2026-12-01', HOY, /posterior/],
-    ['1999-12-01', '2026-01-01', HOY, /2000/], ['2026-12-20', '2026-12-31', HOY, /todavía no empezó/], ['', null, HOY, /inválidas/]]) {
+    ['1999-12-01', '2026-01-01', HOY, /2000/], ['2026-12-01', '2100-01-01', HOY, /2099/],
+    ['2026-12-20', '2026-12-31', HOY, /todavía no empezó/], ['', null, HOY, /inválidas/]]) {
     const w5 = web({});
     const r = await M.importarMcba(db, { desde: d, hasta: h, hoy, fetchImpl: w5.fetchImpl });
     assert.match(r.error, msg, d + '…' + h);
     assert.equal(w5.pedidos.length, 0);
+  }
+  // Sin `hoy`, el día es el de Buenos Aires: el 13/12 a la 1:30 en UTC todavía es el 12/12 allá,
+  // así que el 13/12 todavía no empezó.
+  const FechaReal = Date;
+  const instante = FechaReal.UTC(2026, 11, 13, 1, 30);
+  globalThis.Date = class extends FechaReal {
+    constructor(...a) { super(...(a.length ? a : [instante])); }
+    static now() { return instante; }
+  };
+  try {
+    const w6 = web({});
+    const r = await M.importarMcba(db, { desde: '2026-12-13', hasta: '2026-12-31', fetchImpl: w6.fetchImpl });
+    assert.match(r.error || '', /todavía no empezó/, JSON.stringify(r));
+    assert.equal(w6.pedidos.length, 0);
+  } finally {
+    globalThis.Date = FechaReal;
   }
 });
 
@@ -843,6 +965,17 @@ test('estadoMcba: días, desde, hasta, especies, y la historia de lo que se traj
     error: 'No se pudo entrar a la página del Mercado Central: respondió 500. No se cambió nada de lo guardado.' });
   assert.deepEqual({ ...e.importaciones[1], en: 'x' }, { en: 'x', desde: '2026-11-01', hasta: '2026-11-30', dias: 18, renglones: 18 * POR_DIA });
   assert.match(e.importaciones[1].en, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
+  // Los avisos de cada traída quedan anotados en la historia.
+  const avisos = db.prepare('SELECT avisos FROM sg_mcba_importaciones ORDER BY id').all().map((x) => JSON.parse(x.avisos));
+  assert.deepEqual(avisos, [['No hay planilla del Mercado Central de 3 días hábiles de noviembre 2026: 9, 11 y 23 (feriados o días que no publicó).'], []]);
+  // La historia muestra las últimas 10, de la más nueva a la más vieja.
+  for (let i = 1; i <= 10; i++) {
+    await traer(db, web({}, { caidas: { [PAGINA]: 500 + i, [M.PAGINAS_MCBA[1]]: 500 + i } }), '2026-12-01', '2026-12-11');
+  }
+  const ult = M.estadoMcba(db).importaciones;
+  assert.equal(ult.length, 10);
+  assert.match(ult[0].error, /respondió 510/);
+  assert.match(ult[9].error, /respondió 501/);
 });
 
 test('leerMcba: los campos del contrato, por fecha y especie, y el filtro de especies sin acentos ni mayúsculas', async () => {
@@ -859,6 +992,14 @@ test('leerMcba: los campos del contrato, por fecha y especie, y el filtro de esp
   assert.deepEqual([...new Set(M.leerMcba(db, { especies: 'ANANÁ,sandia' }).map((f) => f.especie))], ['ANANA', 'SANDIA']);
   assert.equal(M.leerMcba(db, { especies: ['NARANJA'] }).length, 0);
   assert.equal(M.leerMcba(db, { especies: [] }).length, 18 * POR_DIA, 'sin especies: todas');
+  // Por especie aunque la planilla no venga en orden alfabético; dentro de una especie, en el
+  // orden de la planilla.
+  const db2 = base();
+  const p = planilla('2026-11-25');
+  const alReves = [p[0], ...p.slice(1).reverse()];
+  await traer(db2, web({ 'FRUTAS_NOVIEMBRE-26.zip': zip([{ nombre: 'RF251126.XLS', datos: biff2(alReves) }]) }), '2026-11-25', '2026-11-25');
+  assert.deepEqual(M.leerMcba(db2).map((f) => f.especie + '·' + f.variedad), ['ANANA·Prom.Esp.', 'ANANA·PIÑA', 'ANANA·',
+    'DAMASCO·Prom.Esp.', 'DAMASCO·CASTEL BRI', 'SANDIA·Prom.Esp.', 'SANDIA·']);
 });
 
 test('las tablas: prefijo sg_mcba_, sin FK hacia nada, y crearlas dos veces no rompe', () => {
@@ -875,6 +1016,21 @@ test('las tablas: prefijo sg_mcba_, sin FK hacia nada, y crearlas dos veces no r
   assert.throws(() => ins.run('2026-11-25', 77, 'MANZANA'), /UNIQUE/);
   // Y sin la tabla creada, leer no se cae.
   assert.deepEqual(M.leerMcba(new DatabaseSync(':memory:')), []);
+  // Crearlas otra vez no pisa lo que haya.
+  const db2 = base();
+  db2.prepare('INSERT INTO sg_mcba_precios (fecha, fila, especie) VALUES (?, ?, ?)').run('2026-11-25', 1, 'UVA');
+  M.crearTablasMcba(db2);
+  assert.equal(contar(db2), 1);
+});
+
+test('sin paquetes arriba: xlsx se carga a demanda, y las tablas son sg_mcba_ y «si no existen»', () => {
+  const src = fs.readFileSync(path.join(RAIZ, 'src/servicios/sg_mcba.js'), 'utf8');
+  assert.doesNotMatch(src, /^\s*import\s[^;]*from\s*['"](?!node:)[^'"]+['"]/m, 'un import arriba que no es de Node');
+  assert.doesNotMatch(src, /\brequire\s*\(/, 'sin require');
+  assert.match(src, /await import\('xlsx'\)/);
+  assert.match(src, /CREATE TABLE IF NOT EXISTS sg_mcba_precios/);
+  assert.equal((src.match(/CREATE TABLE IF NOT EXISTS sg_mcba_/g) || []).length, (src.match(/CREATE TABLE/g) || []).length,
+    'todas las tablas con prefijo sg_mcba_ y «IF NOT EXISTS»');
 });
 
 test('la ruta del comparador: traer y mirar el estado pasan por estas funciones (atenderMcbaImportar / atenderMcbaEstado)', async () => {

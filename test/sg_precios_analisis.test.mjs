@@ -596,3 +596,37 @@ test('renglones: parte el texto palabra por palabra sin pasarse del ancho, y con
   assert.ok(dos[1].endsWith('…') && A.anchoTexto(dos[1], 11) <= 120);
   assert.deepEqual(A.renglones('Dos palabras', 600, 11, 2), ['Dos palabras'], 'si entra, no se toca');
 });
+
+test('el Mercado Central se lee por semanas enteras: desde el lunes de «desde» hasta el domingo de «hasta»', () => {
+  // El 1/11/2026 fue domingo: el jueves 5 es de la semana del lunes 2, y el miércoles 18, de la del 16 (domingo 22).
+  assert.deepEqual(CONS.rangoMcba({ desde: '2026-11-05', hasta: '2026-11-18' }), { desde: '2026-11-02', hasta: '2026-11-22' });
+  assert.deepEqual(CONS.rangoMcba({ desde: '2026-11-02', hasta: '2026-11-22' }), { desde: '2026-11-02', hasta: '2026-11-22' }, 'lunes y domingo quedan');
+  assert.deepEqual(CONS.rangoMcba({ desde: '2026-12-31', hasta: '2026-12-31' }), { desde: '2026-12-28', hasta: '2027-01-03' }, 'cruza el año');
+  assert.deepEqual(CONS.rangoMcba({}), { desde: null, hasta: null }, 'sin fechas, todo');
+  // Y es lo que usa la ruta para las herramientas que lo piden.
+  assert.match(leer('src/servicios/sg_precios_consultas.js'), /fuentes\.mcba = leerMcba\(db, rangoMcba\(p\)\)/);
+});
+
+test('«provisorio»: más de la mitad sin un precio que sirva; si parte es un precio raro, el globito lo dice', () => {
+  // A: 60 bultos con un precio raro (error de carga) y 40 con precio sano. Nada en consignación, pero
+  // su índice se apoya en 40 de 100 bultos: provisorio, y el motivo no puede decir «sin precio» a secas.
+  const filas = [R({ cliente: 'A', cantidad: 60, precio: 1000 }), R({ cliente: 'A', remito: 'R2', cantidad: 40, precio: 102 }),
+    R({ cliente: 'B', precio: 100 }), R({ cliente: 'C', precio: 105 }), R({ cliente: 'D', precio: 98 })];
+  const o = A.comparables(A.armarContexto(filas)).get('A');
+  assert.deepEqual([o.q, o.qP, o.qSin, o.qRaro], [100, 40, 0, 60]);
+  assert.equal(o.provisorio, true);
+  assert.match(A.tipCliente({ ...o, pocaBase: false }), /Provisorio: 60% de sus bultos todavía no tiene precio o lo tiene raro/);
+  // Con 60 en consignación (precio 0): provisorio, y el motivo es sólo «sin precio».
+  const filas2 = [R({ cliente: 'A', cantidad: 60, precio: 0 }), R({ cliente: 'A', remito: 'R2', cantidad: 40, precio: 102 }),
+    R({ cliente: 'B', precio: 100 }), R({ cliente: 'C', precio: 105 })];
+  const o2 = A.comparables(A.armarContexto(filas2)).get('A');
+  assert.equal(o2.provisorio, true);
+  const tip2 = A.tipCliente({ ...o2, pocaBase: false });
+  assert.match(tip2, /Provisorio: 60% de sus bultos todavía no tiene precio/);
+  assert.ok(!tip2.includes('raro'), tip2);
+});
+
+test('renglones: el espacio que no se corta mantiene junto lo que va junto', () => {
+  const r = A.renglones('Pagó de menos $ 1,2 M en total', 70, 11);
+  assert.ok(r.some((l) => l.includes('$ 1,2 M')), JSON.stringify(r));
+});

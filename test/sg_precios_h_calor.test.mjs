@@ -137,6 +137,204 @@ test('cómo se lee 1: con familia elegida las columnas son sus productos; con pr
   assert.equal(correr(sem, { familia: 'DAMASCO', producto: 'CAJA 5', momento: 'periodo' }).d.modo, 'productos');
 });
 
+// Un caso hecho a mano, distinto de los de arriba: el MISMO producto en dos envases de 10 kg
+// escritos distinto («CAJA 10 KG» y «CAJA CARTON 10KG», la misma caja) y uno de 5 kg, dos semanas,
+// y un cliente con casi todo sin precio.
+//   semana 1, 10 kg:  A 10 a 200 · B 20 a 180 · C 30 sin precio
+//   semana 1,  5 kg:  A 30 a 120 · B 10 a 100 · C 10 a 110
+//   semana 2, 10 kg:  A 10 a 210 · B 10 a 190
+// A: pagó 2.000 + 3.600 + 2.100 = 7.700; a precio de los demás 10×180 + 30×105 + 10×190 = 6.850 → 112,41
+// B: 3.600 + 1.000 + 1.900 = 6.500 contra 20×200 + 10×117,5 + 10×210 = 7.275 → 89,35
+// C: 1.100 contra 10×115 = 1.150 → 95,65, pero 30 de sus 40 bultos no tienen precio: provisorio.
+const MANO = [
+  R({ cliente: 'A', familia: 'DURAZNO', producto: 'P', envase: 'CAJA 10 KG', cantidad: 10, precio: 200, fecha: '2026-11-03' }),
+  R({ cliente: 'B', familia: 'DURAZNO', producto: 'P', envase: 'CAJA CARTON 10KG', cantidad: 20, precio: 180, fecha: '2026-11-04' }),
+  R({ cliente: 'C', familia: 'DURAZNO', producto: 'P', envase: 'CAJA 10 KG', cantidad: 30, precio: 0, total: 0, fecha: '2026-11-04' }),
+  R({ cliente: 'A', familia: 'DURAZNO', producto: 'P', envase: 'CAJA 5 KG', cantidad: 30, precio: 120, fecha: '2026-11-05' }),
+  R({ cliente: 'B', familia: 'DURAZNO', producto: 'P', envase: 'CAJA 5 KG.', cantidad: 10, precio: 100, fecha: '2026-11-05' }),
+  R({ cliente: 'C', familia: 'DURAZNO', producto: 'P', envase: 'CAJA 5KG', cantidad: 10, precio: 110, fecha: '2026-11-06' }),
+  R({ cliente: 'A', familia: 'DURAZNO', producto: 'P', envase: 'CAJA 10 KG', cantidad: 10, precio: 210, fecha: '2026-11-10' }),
+  R({ cliente: 'B', familia: 'DURAZNO', producto: 'P', envase: 'CAJA 10 KG', cantidad: 10, precio: 190, fecha: '2026-11-11' }),
+];
+test('hecho a mano: cada envase con su envase, cada semana con su semana, y el que casi no tiene precio va en gris', () => {
+  for (const opc of [{}, { familia: 'DURAZNO' }]) {
+    const { d, r } = correr(MANO, opc);
+    const col = opc.familia ? 'P' : 'DURAZNO';
+    cerca(cas(d, 'A', col).indice, 7700 / 6850 * 100);
+    cerca(cas(d, 'A', col).brecha, 850);
+    cerca(cas(d, 'B', col).indice, 6500 / 7275 * 100);
+    cerca(cas(d, 'B', col).brecha, -775);
+    cerca(cas(d, 'C', col).indice, 1100 / 1150 * 100);
+    assert.equal(cas(d, 'A', col).qComp, 50);
+    assert.equal(cas(d, 'B', col).qComp, 40);
+    // Una sola columna: el casillero y «Todo» son el mismo número.
+    cerca(cli(d, 'A').indice, cas(d, 'A', col).indice);
+    assert.equal(numero(celdaSvg(r.svg, 'A', opc.familia ? 'DURAZNO · P' : 'DURAZNO')), '112');
+    // C: 10 de 40 con precio (25%): provisorio, en gris y en cursiva, aunque tenga 10 bultos para comparar.
+    assert.equal(cas(d, 'C', col).estado, 'poca');
+    assert.equal(cas(d, 'C', col).duda, 'provisorio');
+    const g = celdaSvg(r.svg, 'C', opc.familia ? 'DURAZNO · P' : 'DURAZNO');
+    assert.equal(fondo(g), '#fff');
+    assert.match(g, /font-style="italic"/);
+    assert.match(g, /⚠ Provisorio: 75% de lo que llevó todavía no tiene precio/);
+    assert.match(r.tabla, /title="Provisorio: 75% de lo que llevó todavía no tiene precio"><i/);
+  }
+  // Sin separar el envase, A en la semana 1 (40 bultos) se compararía contra (4.600 + 1.100) / 40 =
+  // 142,5 por bulto y daría 7.700 / (5.700 + 1.900) = 101,3: casi «como los demás». El 112 sólo sale
+  // comparando caja con caja.
+  const sinEnvase = correr(MANO.map((x) => ({ ...x, envase: '' }))).d;
+  cerca(cas(sinEnvase, 'A', 'DURAZNO').indice, 7700 / 7600 * 100);
+});
+
+test('el margen de cada casillero es el de la base: semanas enteras, piso de la cartera y 95%', () => {
+  const sem = [];
+  for (let i = 0; i < 6; i++) {
+    const f = new Date(Date.UTC(2026, 8, 1 + 7 * i)).toISOString().slice(0, 10);
+    // A paga 4% más TODAS las semanas: el sorteo solo no ve variación. En melón, D salta de 85 a 115:
+    // esa es la casualidad de la cartera, y es el piso del margen de A.
+    sem.push(R({ cliente: 'A', fecha: f, precio: 104, remito: 'a' + i }), R({ cliente: 'B', fecha: f, precio: 100, remito: 'b' + i }),
+      R({ cliente: 'D', fecha: f, familia: 'MELON', producto: 'J', precio: [85, 115, 95, 110, 90, 105][i], remito: 'dm' + i }),
+      R({ cliente: 'E', fecha: f, familia: 'MELON', producto: 'J', precio: 100, remito: 'em' + i }));
+  }
+  const { ctx, d, r } = correr(sem);
+  const comp = A.comparables(ctx);
+  const celdasA = comp.get('A').celdas.filter((c) => c.item === 'DAMASCO|CAJA 5');
+  const esperado = A.margenIndice(celdasA, { semilla: A.hashTexto('A|DAMASCO'), sigma: comp.dispersion });
+  const m = cas(d, 'A', 'DAMASCO');
+  assert.deepEqual(m.ic, esperado);
+  assert.equal(m.ic.nivel, A.NIVEL_MARGEN);
+  assert.equal(A.NIVEL_MARGEN, 0.95);
+  assert.equal(m.ic.porVentanas, true, 'sortea semanas enteras');
+  // El piso de la cartera lo abre: sin él, sale más angosto.
+  const sinPiso = A.margenIndice(celdasA, { semilla: A.hashTexto('A|DAMASCO') });
+  assert.ok(m.ic.hi - m.ic.lo > sinPiso.hi - sinPiso.lo + 1e-9, 'el piso no se aplicó');
+  // El globito lo dice con el nivel de la base, nunca «90%».
+  const tip = /data-tip="([^"]*)"/.exec(celdaSvg(r.svg, 'A', 'DAMASCO'))[1];
+  assert.ok(tip.includes('Margen de error (95%): entre ' + A.fmtIndice(m.ic.lo) + ' y ' + A.fmtIndice(m.ic.hi)));
+  const todoTexto = r.svg + r.tabla + JSON.stringify([r.kpis, r.notas, r.avisos, CALOR.comoSeLee]);
+  assert.ok(!/90%|9 de cada 10|90 %/.test(todoTexto), 'quedó un «90%»');
+});
+
+// Una temporada chica de mentira, repetible: 14 clientes, 3 familias, 10 semanas; cada cliente con su
+// propio nivel de precio, ruido semana a semana y una parte en consignación sin precio.
+function temporada() {
+  const rnd = A.sorteador(20261212), out = [];
+  const fams = [['DAMASCO', '10 KG CAJA', 'CAJA 10 KG', 30000], ['MELON', 'ROCIO DE MIEL', 'JAULA', 18000], ['DAMASCO', 'LNB 10 CUBETAS', 'CAJA 5 KG.', 45000], ['PALTA', 'HASS', 'CAJA 4 KG', 21000]];
+  const nombres = ['ROMERO S.R.L.', 'AGRO JP S.A.S.', 'BENDITA TIERRA SRL'];
+  for (let i = 0; i < 14; i++) {
+    const k = nombres[i] || 'CLIENTE ' + (i + 1), prima = (rnd() - 0.5) * 0.3, cons = i % 4 === 0 ? 0.7 : 0.1, peso = 1 / (i + 1);
+    for (let w = 0; w < 10; w++) {
+      const f = new Date(Date.UTC(2026, 8, 7 + 7 * w + (i % 5))).toISOString().slice(0, 10);
+      for (const [fam, prod, env, p0] of fams) {
+        if (rnd() > Math.min(0.95, peso * 4)) continue;
+        const q = 5 + Math.round(rnd() * 60 * peso + rnd() * 10);
+        const precio = rnd() < cons ? 0 : Math.round(p0 * (1 - w * 0.03) * (1 + prima + (rnd() - 0.5) * 0.1));
+        out.push(R({ cliente: k, fecha: f, familia: fam, producto: prod, envase: env, cantidad: q, precio, total: precio * q, remito: k + w + prod }));
+      }
+    }
+  }
+  return out;
+}
+
+test('«Todo» va en gris exactamente cuando la matriz lo dibuja hueco (poca base, provisorio o casualidad)', async () => {
+  const filas = temporada();
+  for (const opc of [{}, { familia: 'DAMASCO' }, { momento: 'mes' }]) {
+    const ctx = A.armarContexto(filas, opc);
+    const d = CALOR.analizar(ctx, { filas: 'todos' });
+    const r = CALOR.dibujar(d, { ancho: 1400 });
+    const mz = MATRIZ.analizar(A.armarContexto(filas, opc), {});
+    let grises = 0;
+    for (const p of mz.puntos) {
+      const cl = cli(d, p.clave);
+      cerca(cl.indice, p.indice);
+      const g = celdaSvg(r.svg, cl.nombre, 'todo junto');
+      assert.equal(/font-style="italic"/.test(g), !p.solido, cl.nombre + ': la matriz dice ' + (p.solido ? 'firme' : 'hueco'));
+      if (!p.solido) grises++;
+    }
+    // Y los grises no cuentan en «del más bajo al más alto».
+    assert.equal(d.todo.nConBase, mz.puntos.length - grises);
+    if (!opc.familia) {
+      assert.ok(grises > 0 && grises < mz.puntos.length, 'hacen falta firmes y huecos para que la prueba diga algo: ' + grises + '/' + mz.puntos.length);
+      assert.ok(mz.puntos.some((p) => !p.pocaBase && !p.provisorio && !p.firme), 'falta uno que sea gris sólo por casualidad');
+      assert.ok(mz.puntos.some((p) => !p.pocaBase && p.provisorio), 'falta uno provisorio con base');
+    }
+  }
+  // Uno provisorio con base y firme igual va en gris: más de la mitad sin precio.
+  const prov = [];
+  ['2026-11-03', '2026-11-10', '2026-11-17'].forEach((f, i) => prov.push(R({ cliente: 'A', fecha: f, precio: 130, cantidad: 10, remito: 'a' + i }),
+    R({ cliente: 'A', fecha: f, precio: 0, total: 0, cantidad: 20, remito: 'as' + i }), R({ cliente: 'B', fecha: f, precio: 100, remito: 'b' + i })));
+  const p = correr(prov);
+  assert.equal(cli(p.d, 'A').pocaBase, false);
+  assert.equal(cli(p.d, 'A').provisorio, true);
+  assert.match(celdaSvg(p.r.svg, 'A', 'todo junto'), /font-style="italic"/);
+  assert.match(celdaSvg(p.r.svg, 'A', 'todo junto'), /⚠ Provisorio/);
+});
+
+test('el volumen que ordena filas y columnas es el valorizado: un bin de sandía no pesa como una caja de damasco', () => {
+  // A: 100 bines de sandía a $ 10 ($ 1.000). C: 20 cajas de damasco a $ 1.000 ($ 20.000). Con sus pares.
+  const filas = [R({ cliente: 'A', familia: 'SANDIA', producto: 'BIN', envase: 'BIN', cantidad: 100, precio: 10 }),
+    R({ cliente: 'B', familia: 'SANDIA', producto: 'BIN', envase: 'BIN', cantidad: 10, precio: 10 }),
+    R({ cliente: 'C', cantidad: 20, precio: 1000 }), R({ cliente: 'B', cantidad: 2, precio: 1000 })];
+  const { d, r } = correr(filas, {}, { filas: '15' });
+  assert.deepEqual(d.columnas.map((c) => c.key), ['DAMASCO', 'SANDIA'], 'damasco vale 22.000; sandía, 1.100');
+  assert.deepEqual(d.clientes.map((c) => c.clave), ['C', 'B', 'A'], 'C vale 20.000, B 2.100, A 1.000');
+  assert.deepEqual(r.datos.filas, ['C', 'B', 'A']);
+  // La consignación pesa lo que vale: 50 cajas sin precio valen 50 × lo que se pagó esa semana.
+  const con = correr(filas.concat([R({ cliente: 'D', cantidad: 50, precio: 0, total: 0 })])).d;
+  assert.equal(con.clientes[0].clave, 'D');
+  cerca(cli(con, 'D').vv, 50 * 1000);
+  // En la tabla, los bultos de familias distintas sumados se dicen.
+  assert.match(r.tabla, /title="Todo lo remitido, con precio o sin él \(bultos de familias distintas sumados/);
+});
+
+test('«sólo los elegidos»: los demás no se comparan, y se cuenta cuántos quedaron afuera (sin un motivo falso)', () => {
+  const filas = F1.concat([R({ cliente: 'D', precio: 100 }), R({ cliente: 'E', familia: 'MELON', producto: 'JAULA', precio: 100 })]);
+  const { r } = correr(filas, { base: 'elegidos', seguidos: ['A', 'B'] });
+  assert.ok(r.avisos.includes('Comparando **sólo entre los elegidos**: 3 clientes que no están elegidos no se comparan ni se muestran acá.'));
+  assert.ok(!/nadie más llevó/.test(r.tabla));
+  const uno = correr(F1, { base: 'elegidos', seguidos: ['A', 'B', 'C'] }).r;
+  assert.ok(!uno.avisos.some((a) => a.includes('sólo entre los elegidos')), 'no hay no elegidos: no se avisa');
+  assert.ok(correr(F1, { base: 'elegidos', seguidos: ['A', 'B'] }).r.avisos.includes('Comparando **sólo entre los elegidos**: 1 cliente que no está elegido no se compara ni se muestra acá.'));
+});
+
+test('el momento: corre en día, semana, mes y período, y el aviso de mes/período lo pone el catálogo una sola vez', async () => {
+  const CAT = await imp('src/servicios/sg_precios_herramientas.js');
+  for (const momento of ['dia', 'semana', 'mes', 'periodo']) {
+    const directo = correr(F1, { momento }).r;
+    assert.ok(!directo.avisos.some((a) => /todo el período junto|el mismo mes/.test(a)), 'la herramienta no repite el aviso del catálogo');
+    const r = CAT.correrHerramienta('calor', F1, { momento }, { ancho: 900 });
+    assert.equal(r.momento, momento);
+    const av = r.avisos.filter((a) => a === CAT.AVISO_MOMENTO[momento]);
+    assert.equal(av.length, CAT.AVISO_MOMENTO[momento] ? 1 : 0);
+    cerca(r.svg.length > 0 ? 1 : 0, 1);
+  }
+  assert.ok(!CALOR.avisaMomento);
+});
+
+test('la tabla usa la pieza de la base: anchos en %, «Bultos» se va en angosto, sin pie pegado a mano', () => {
+  const ancha = correr(F1, {}, {}, 1000).r.tabla, angosta = correr(F1, {}, {}, 400).r.tabla;
+  assert.ok(!/width:\d+px/.test(ancha + angosta), 'quedó un ancho en px');
+  assert.match(ancha, /<col style="width:[\d.]+%">/);
+  assert.ok(ancha.includes('>Bultos</th>') && ancha.includes('>De más / de menos</th>'));
+  assert.ok(!angosta.includes('>Bultos</th>') && !angosta.includes('>De más / de menos</th>'));
+  assert.equal((angosta.match(/<tr><td [^>]*>(Clientes medidos|Del más bajo al más alto)<\/td>/g) || []).length, 2);
+  // El nombre largo parte renglón en vez de cortarse.
+  assert.match(ancha, /<td style="text-align:left;white-space:normal;overflow-wrap:anywhere"[^>]*><a class="cpr-at-cli"/);
+});
+
+test('sin jerga en pantalla: nada de «celda», «IC», «percentil», «bootstrap», «outlier» ni «Paasche»', async () => {
+  const filas = temporada();
+  const JERGA = /celda|\bIC\b|percentil|bootstrap|outlier|paasche|leave-one-out/i;
+  const visible = (t) => t.replace(/<[^>]+>/g, ' ') + ' ' + [...t.matchAll(/(?:data-tip|title)="([^"]*)"/g)].map((m) => m[1]).join(' ');
+  for (const opc of [{}, { familia: 'DAMASCO' }, { familia: 'DAMASCO', producto: '10 KG CAJA' }, { base: 'elegidos', seguidos: ['ROMERO S.R.L.', 'AGRO JP S.A.S.'] }]) {
+    const { r } = correr(filas, opc, {}, 900);
+    const t = visible(r.svg) + visible(r.tabla) + JSON.stringify([r.kpis, r.notas, r.avisos, r.vacio]);
+    assert.ok(!JERGA.test(t), 'jerga: ' + (JERGA.exec(t) || [])[0]);
+  }
+  const textos = JSON.stringify([CALOR.comoSeLee, CALOR.pregunta, CALOR.controles, CALOR.titulo]);
+  assert.ok(!JERGA.test(textos));
+});
+
 // ── el color ───────────────────────────────────────────────────────────────────────
 test('cómo se lee 2: verde azulado paga más, rojo paga menos, casi blanco igual; de 80 y de 120 no pasa', () => {
   // A paga 130 y B 100: A da 130 y B 100/130 = 76,9. Los dos pasan el tope de la escala.
@@ -259,14 +457,18 @@ test('cómo se lee 4: «Todo» incluye también lo que no entró en el ancho', (
   const filas = [];
   for (let i = 1; i <= 8; i++) {
     const fam = 'FAM' + i;
-    filas.push(R({ cliente: 'A', familia: fam, producto: 'P', cantidad: 100 - i, precio: i === 8 ? 150 : 100, remito: 'a' + i }),
-      R({ cliente: 'B', familia: fam, producto: 'P', cantidad: 100 - i, precio: 100, remito: 'b' + i }));
+    // FAM8 es la que menos vale (10 bultos por cliente): queda afuera del ancho.
+    const q = i === 8 ? 10 : 100 - i;
+    filas.push(R({ cliente: 'A', familia: fam, producto: 'P', cantidad: q, precio: i === 8 ? 150 : 100, remito: 'a' + i }),
+      R({ cliente: 'B', familia: fam, producto: 'P', cantidad: q, precio: 100, remito: 'b' + i }));
   }
   const { ctx, d, r } = correr(filas, {}, {}, 360);
   assert.ok(!r.datos.columnas.includes('FAM8'), 'FAM8 (la de menos volumen) no entra a 360 px');
   // A pagó 50% más en FAM8: eso está en su «Todo» aunque la columna no se vea.
   cerca(cli(d, 'A').indice, A.comparables(ctx).get('A').indice);
-  assert.ok(cli(d, 'A').indice > 105);
+  // (67.200 + 1.500) / (67.200 + 1.000) = 100,73, aunque en todo lo que se ve pague 100 justo.
+  cerca(cli(d, 'A').indice, 68700 / 68200 * 100);
+  for (const k of r.datos.columnas) cerca(cas(d, 'A', k).indice, 100);
 });
 
 // ── las filas y las columnas ───────────────────────────────────────────────────────
@@ -322,6 +524,8 @@ test('cómo se lee 5: las columnas que no entran en el ancho se avisan y están 
   assert.ok(chico.datos.colW >= M.ANCHO_MIN_COLUMNA);
   assert.ok(chico.svg.includes('>y 5 familias más en la tabla<'));
   for (let i = 1; i <= 8; i++) assert.ok(chico.tabla.includes('>FAM' + i + '</th>'), 'la tabla no tiene FAM' + i);
+  // La tabla del teléfono se reparte sobre sus 540 px mínimos: 8 familias en dos tablas de 4, no en cuatro de 2.
+  assert.ok(chico.tabla.includes('>Familias 1 a 4 de 8<') && chico.tabla.includes('>Familias 5 a 8 de 8<'));
   const grande = correr(filas, {}, {}, 1400).r;
   assert.equal(grande.datos.columnas.length, 8);
   assert.ok(!/familias más en la tabla/.test(grande.svg));
@@ -372,8 +576,10 @@ test('cómo se lee 6: abajo, cuántos se midieron y del más bajo al más alto, 
   cerca(c.hi.indice, 110 / 106 * 100);
   assert.ok(r.svg.includes('>79–104<'));
   assert.ok(r.svg.includes('>Del más bajo al más alto<'));
-  assert.match(r.tabla, /<tfoot><tr><td style="text-align:left">Clientes medidos<\/td><td style="text-align:right"><\/td><td style="text-align:right">4<\/td>/);
-  assert.match(r.tabla, /<td style="text-align:left">Del más bajo al más alto<\/td>.*79–104/);
+  // El pie de la tabla: dos filas, con el pie de la base (tablaHtml), no pegado a mano.
+  assert.match(r.tabla, /<tfoot><tr><td [^>]*>Clientes medidos<\/td><td style="text-align:right"><\/td><td style="text-align:right">4<\/td>/);
+  assert.match(r.tabla, /<\/tr><tr><td [^>]*>Del más bajo al más alto<\/td><td style="text-align:right"><\/td><td style="text-align:right">79–104<\/td>.*<\/tfoot>/);
+  assert.equal((r.tabla.match(/<tfoot>/g) || []).length, 1);
   // Sobre TODOS los medidos, no sólo los que se ven: el más caro (C18) queda fuera de las 15 filas.
   const v = correr(veinte(), {}, { filas: '15' });
   assert.ok(!v.r.datos.filas.includes('C18'));
@@ -523,35 +729,100 @@ test('el ancho: se dibuja al ancho recibido, entre 320 y 1.800, y a 360 px nada 
   }
   for (const [pedido, W] of [[100, 320], [360, 360], [720, 720], [1400, 1400], [5000, 1800]]) {
     const { r } = correr(filas, { seguidos: ['B'] }, {}, pedido);
-    assert.match(r.svg, new RegExp('^<svg [^>]*width="' + W + '" height="' + r.alto + '" viewBox="0 0 ' + W + ' ' + r.alto + '"'));
-    for (const m of r.svg.matchAll(/<rect x="([\d.-]+)" y="[\d.-]+" width="([\d.]+)"/g)) {
-      assert.ok(Number(m[1]) >= 0 && Number(m[1]) + Number(m[2]) <= W + 0.5, 'un casillero se sale a ' + W + ' px');
-    }
-    // Los textos: ninguno empieza antes de 0 ni termina después del ancho (con la medida de DM Sans).
-    let nTextos = 0;
-    for (const m of r.svg.matchAll(/<text ([^>]*)>([^<]*)<\/text>/g)) {
-      const atr = (n) => (new RegExp('(?:^| )' + n + '="([^"]*)"').exec(m[1]) || [])[1];
-      const x = Number(atr('x')), ancla = atr('text-anchor') || 'start';
-      const w = M.anchoEst(m[2].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&'), Number(atr('font-size')));
-      const x0 = ancla === 'end' ? x - w : ancla === 'middle' ? x - w / 2 : x;
-      assert.ok(x0 >= -0.5 && x0 + w <= W + 0.5, '«' + m[2] + '» se sale a ' + W + ' px');
-      nTextos++;
-    }
-    assert.ok(nTextos > 30, 'no se encontraron los textos');
+    assert.ok(dentro(r, W) > 30, 'no se encontraron los textos');
   }
 });
 
-test('los títulos largos se parten en renglones y lo que no entra termina en «…»', () => {
-  assert.deepEqual(M.renglones('LNB 10 CUBETAS BANDEJA CARTON', 122, 11, 3), ['LNB 10 CUBETAS', 'BANDEJA CARTON']);
-  const tres = M.renglones('LNB 10 CUBETAS BANDEJA CARTON', 50, 11, 3);
-  assert.equal(tres.length, 3);
-  assert.ok(tres[2].endsWith('…'));
-  for (const l of tres) assert.ok(M.anchoEst(l, 11) <= 50);
-  assert.equal(M.cortarAncho('ROMERO S.R.L.', 200, 11.5), 'ROMERO S.R.L.');
-  assert.ok(M.cortarAncho('DISTRIBUIDORA OESTE', 80, 11.5).endsWith('…'));
-  // La medida es la de DM Sans semibold, con 3% de colchón (medida en el navegador: 55,3 px).
-  const w = M.anchoEst('DAMASCO', 11);
-  assert.ok(w > 55.3 && w < 55.3 * 1.06, 'DAMASCO mide ' + w);
+// Nada del dibujo se sale del ancho: los rectángulos y los textos (medidos con anchoTexto de la base).
+function dentro(r, W) {
+  assert.match(r.svg, new RegExp('^<svg [^>]*width="' + W + '" height="' + r.alto + '" viewBox="0 0 ' + W + ' ' + r.alto + '"'));
+  for (const m of r.svg.matchAll(/<rect x="([\d.-]+)" y="[\d.-]+" width="([\d.]+)"/g)) {
+    assert.ok(Number(m[1]) >= 0 && Number(m[1]) + Number(m[2]) <= W + 0.5, 'un casillero se sale a ' + W + ' px');
+  }
+  let nTextos = 0;
+  for (const m of r.svg.matchAll(/<text ([^>]*)>([^<]*)<\/text>/g)) {
+    const atr = (n) => (new RegExp('(?:^| )' + n + '="([^"]*)"').exec(m[1]) || [])[1];
+    const x = Number(atr('x')), ancla = atr('text-anchor') || 'start';
+    const w = A.anchoTexto(m[2].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&'), Number(atr('font-size')));
+    const x0 = ancla === 'end' ? x - w : ancla === 'middle' ? x - w / 2 : x;
+    assert.ok(x0 >= -0.5 && x0 + w <= W + 0.5, '«' + m[2] + '» se sale a ' + W + ' px');
+    nTextos++;
+  }
+  return nTextos;
+}
+
+test('el ancho, de 320 a 1.800 de a 40 px, con nombres larguísimos y con <img…> "&\' en clientes, productos y envases', () => {
+  const malo = '<img src=x onerror=alert(1)> "&\'';
+  const filas = [];
+  const clientes = ['COOPERATIVA FRUTIHORTICOLA DEL VALLE INFERIOR DEL RIO NEGRO LIMITADA ' + malo, malo, 'B', 'CC "&\' S.A.'];
+  const prods = ['PRODUCTO ' + malo + ' DE NOMBRE MUY MUY LARGO', 'SUPERCALIFRAGILISTICOESPIALIDOSO_SIN_ESPACIOS_NI_NADA', 'P'];
+  for (let w = 0; w < 4; w++) {
+    const f = new Date(Date.UTC(2026, 9, 5 + 7 * w)).toISOString().slice(0, 10);
+    clientes.forEach((c, i) => prods.forEach((p, j) => filas.push(R({ cliente: c, clave: 'K' + i + malo, fecha: f, familia: j ? 'FAM ' + malo : malo,
+      producto: p, envase: 'CAJA ' + malo + ' 5 KG', cantidad: 20 + i, precio: 100 + 3 * i + j, remito: 'r' + w + i + j }))));
+  }
+  for (let W = 320; W <= 1800; W += 40) {
+    for (const opc of [{ seguidos: ['K0' + malo] }, { familia: 'FAM ' + malo }, { familia: malo, producto: prods[0] }]) {
+      const { r } = correr(filas, opc, {}, W);
+      dentro(r, W);
+      for (const t of [r.svg, r.tabla]) {
+        assert.ok(!/<img|onerror=alert\(1\)>| "&'/.test(t), 'se coló algo a ' + W);
+        assert.ok(!/data-(?:tip|clave)="[^"]*"[^ >\/]/.test(t) && !/title="[^"]*"[^ >\/]/.test(t), 'una comilla rompió un atributo a ' + W);
+      }
+    }
+  }
+});
+
+test('los títulos largos se parten en renglones (con las piezas de la base) y lo que no entra termina en «…»', () => {
+  // Sin copias propias: medir, cortar y partir son los de la base.
+  for (const f of ['anchoEst', 'cortarAncho', 'renglones']) assert.ok(!(f in M), 'copia propia de ' + f);
+  // Un producto de nombre largo, a 720 px, sale en hasta 3 renglones medidos con anchoTexto.
+  const largo = 'LNB 10 CUBETAS BANDEJA CARTON CON SEPARADOR';
+  const filas = [];
+  for (const [k, p] of [['A', 110], ['B', 100]]) {
+    filas.push(R({ cliente: k, producto: largo, precio: p }), R({ cliente: k, producto: 'CAJA 5', precio: 100 }), R({ cliente: k, producto: 'X', precio: 100 }));
+  }
+  for (const W of [360, 720]) {
+    const { d, r } = correr(filas, { familia: 'DAMASCO' }, {}, W);
+    const colW = r.datos.colW;
+    const esperado = A.renglones(largo, colW - 4, 11, 3).length ? A.renglones(largo, colW - 4, 11, 3) : A.renglones(largo, colW - 4, 10, 3);
+    const g = r.svg.slice(r.svg.indexOf('data-tip="' + A.escTip('DAMASCO · ' + largo)), r.svg.indexOf('</g>', r.svg.indexOf('data-tip="' + A.escTip('DAMASCO · ' + largo))));
+    const ls = [...g.matchAll(/<text [^>]*>([^<]*)<\/text>/g)].map((m) => m[1]);
+    assert.ok(ls.length >= 2 && ls.length <= 3, 'renglones: ' + ls.join(' / '));
+    const tam = Number(/font-size="([\d.]+)"/.exec(g)[1]);
+    assert.deepEqual(ls, A.renglones(largo, colW - 4, tam, 3));
+    for (const l of ls) assert.ok(A.anchoTexto(l, tam) <= colW - 4);
+    if (W === 360) assert.ok(ls[ls.length - 1].endsWith('…'), 'a 360 no entra todo: termina en «…»');
+    assert.ok(d.columnas.length === 3 && esperado.length);
+  }
+});
+
+test('a 360 px, el nombre cede lo justo para que «DAMASCO» entre entero en su columna', () => {
+  const filas = [];
+  for (const fam of ['DAMASCO', 'MELON', 'UVA', 'PALTA']) {
+    filas.push(R({ cliente: 'COMERCIALIZADORA DEL NORTE GRANDE S.A.', familia: fam, precio: 110 }), R({ cliente: 'B', familia: fam, precio: 100 }));
+  }
+  const { r } = correr(filas, {}, {}, 360);
+  assert.ok(r.datos.columnas.includes('DAMASCO'));
+  assert.match(r.svg, />DAMASCO<\/text>/);
+  assert.ok(!/DAMASC…/.test(r.svg));
+});
+
+test('el «Cómo se lee» dice los números que usa el código', () => {
+  const cs = CALOR.comoSeLee.join('\n');
+  // 10 bultos para comparar; la mitad sin precio (COBERTURA_MINIMA); 80 y 120 (colorDesvio satura en 20).
+  assert.ok(cs.includes('menos de ' + M.MIN_BULTOS_CASILLERO + ' bultos para comparar'));
+  assert.equal(A.COBERTURA_MINIMA, 0.5);
+  assert.ok(cs.includes('más de la mitad de lo que llevó todavía sin precio'));
+  assert.equal(A.colorDesvio(75), A.colorDesvio(80));
+  assert.notEqual(A.colorDesvio(81), A.colorDesvio(80));
+  assert.equal(A.colorDesvio(125), A.colorDesvio(120));
+  assert.ok(cs.includes('de 80 para abajo y de 120 para arriba ya no se pone más fuerte'));
+  assert.ok(cs.includes('**margen de error** (95%, «19 de cada 20 veces»)'));
+  assert.ok(cs.includes('sin contar los que van en gris'));
+  // 108 = 8% más, 93 = 7% menos: lo que dice el globito con el mismo número.
+  assert.equal(A.fmtPct(108 - 100, 0, true), '+8%');
+  assert.equal(A.fmtPct(93 - 100, 0, true), '-7%');
 });
 
 test('el catálogo la tiene lista: sin «pendiente», en «precio», con sus controles, y corre de punta a punta', async () => {

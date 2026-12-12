@@ -271,8 +271,9 @@ test('«con pocas semanas, se completa con lo que se mueve en toda la cartera»'
   assert.ok(c.ic.piso && c.ic.lo < 108 && c.ic.hi > 112, c.ic.lo + ' a ' + c.ic.hi);
 });
 
-test('«más de la mitad sin precio: índice provisorio, también hueco»', () => {
-  assert.match(LEIDO, /Un cliente con <b>más de la mitad de sus bultos todavía sin precio<\/b> \(consignación sin liquidar\) tiene un índice <b>provisorio<\/b>/);
+test('«más de la mitad sin precio o con un precio raro: índice provisorio, también hueco»', () => {
+  assert.match(LEIDO, /Un cliente con <b>más de la mitad de sus bultos todavía sin precio<\/b> \(consignación sin liquidar\) <b>o con un precio raro<\/b> tiene un índice <b>provisorio<\/b>/);
+  assert.match(LEIDO, /el globito dice cuánto le falta y si parte es un precio raro/);
   assert.equal(A.COBERTURA_MINIMA, 0.5);
   const filas = [];
   for (const sem of ['2026-11-02', '2026-11-09', '2026-11-16', '2026-11-23']) {
@@ -289,6 +290,19 @@ test('«más de la mitad sin precio: índice provisorio, también hueco»', () =
   const g = r.svg.match(/<g class="cpr-m"[^>]*data-clave="CONSIG"[^>]*>.*?<\/g>/s);
   assert.match(g[0], /fill="#fff" stroke="[^"]+" stroke-width="2"/, 'hueco');
   assert.match(g[0], /Provisorio: 68% de sus bultos todavía no tiene precio/);
+  assert.doesNotMatch(g[0], /o lo tiene raro/, 'consignación sola: no habla de raros');
+  // «o con un precio raro»: RARO tiene 24 bultos con un precio sano y 36 a diez veces el de la semana.
+  const raras = [];
+  for (const sem of ['2026-11-02', '2026-11-09', '2026-11-16', '2026-11-23']) {
+    raras.push(fila('RARO', sem, 'P1', 9, 1000), fila('RARO', sem, 'P1', 6, 102),
+      fila('OTRO', sem, 'P1', 40, 100), fila('MAS', sem, 'P1', 40, 100), fila('TERCERO', sem, 'P1', 40, 104));
+  }
+  const cr = A.comparables(A.armarContexto(raras, {})).get('RARO');
+  assert.deepEqual([cr.qSin, cr.qRaro], [0, 36], 'nada sin liquidar: lo que falta es lo raro');
+  assert.equal(cr.pocaBase, false, 'con base: el globito muestra el provisorio');
+  assert.equal(cr.provisorio, true);
+  const gr = H.correrHerramienta('matriz', raras, {}).svg.match(/<g class="cpr-m"[^>]*data-clave="RARO"[^>]*>.*?<\/g>/s);
+  assert.match(gr[0], /Provisorio: 60% de sus bultos todavía no tiene precio o lo tiene raro/);
 });
 
 // ── 5 · LA MATRIZ VOLUMEN × PRECIO ──────────────────────────────────────────

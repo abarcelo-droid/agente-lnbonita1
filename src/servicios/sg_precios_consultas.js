@@ -11,6 +11,7 @@
 import { correrHerramienta, herramienta, catalogo } from './sg_precios_herramientas.js';
 import { crearTablasParametros, kgPorItem, guardarKg, mapaKg, leerCondiciones, guardarCondiciones, CAMPOS_CONDICION } from './sg_precios_parametros.js';
 import { crearTablasMcba, estadoMcba, importarMcba, leerMcba } from './sg_mcba.js';
+import { lunesDe } from './sg_precios.js';
 
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 const ok = (data) => ({ status: 200, body: { ok: true, data } });
@@ -67,6 +68,21 @@ export function leerPedido(q = {}) {
 
 export function atenderCatalogo() { return ok(catalogo()); }
 
+// El Mercado Central se mira por SEMANA (de lunes a domingo). Si el período arranca un jueves, la
+// primera semana saldría de jueves y viernes nomás: se lee desde el lunes de «desde» hasta el
+// domingo de «hasta».
+export function rangoMcba(p = {}) {
+  const lunes = p.desde ? lunesDe(p.desde) : null;
+  const ultimo = p.hasta ? lunesDe(p.hasta) : null;
+  let domingo = null;
+  if (ultimo) {
+    const d = new Date(ultimo + 'T00:00:00Z');
+    d.setUTCDate(d.getUTCDate() + 6);
+    domingo = d.toISOString().slice(0, 10);
+  }
+  return { desde: lunes || null, hasta: domingo };
+}
+
 export function atenderAnalisis(db, q = {}, user = null) {
   const h = herramienta(q.h);
   if (!h) return mal(400, 'No existe esa herramienta');
@@ -81,7 +97,7 @@ export function atenderAnalisis(db, q = {}, user = null) {
   if (nec.has('kg')) fuentes.kg = mapaKg(db);
   if (nec.has('condiciones')) fuentes.condiciones = leerCondiciones(db);
   if (nec.has('mcba')) {
-    fuentes.mcba = leerMcba(db, { desde: p.desde || null, hasta: p.hasta || null });
+    fuentes.mcba = leerMcba(db, rangoMcba(p));
     fuentes.mcbaEstado = estadoMcba(db);
   }
   const pedido = { ...q, ...p };

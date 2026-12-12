@@ -352,7 +352,8 @@ export function valorDeBulto(ctx) {
 // ── CADA CLIENTE: su volumen, lo que pagó, cuándo y cuánto viene ────────────────────
 //   q: bultos remitidos (con precio, sin precio y raros) · qP: con precio · qSin: sin precio
 //   qRaro: con un precio raro (afuera del precio) · imp: lo cobrado · vv: volumen valorizado
-//   qSinValor: bultos que no se pudieron valuar · cobPrecio: qP / q
+//   qSinValor: bultos que no se pudieron valuar · cobPrecio: qP / q, la parte con un precio que sirve
+//   (lo sin liquidar y lo raro, no: con la mayoría afuera, el índice se apoya en una parte chica)
 export function porCliente(ctx) {
   return memo(ctx, 'porCliente', () => {
     const m = new Map();
@@ -471,8 +472,8 @@ export function comparables(ctx, momento = ctx.momento, base = ctx.base, minOtro
     }
     const disp = dispersion([...out.values()].map((o) => o.celdas));
     for (const o of out.values()) {
-      const s = pc.get(o.clave) || { qP: 0, q: 0 };
-      o.qP = s.qP; o.q = s.q;
+      const s = pc.get(o.clave) || { qP: 0, q: 0, qSin: 0, qRaro: 0 };
+      o.qP = s.qP; o.q = s.q; o.qSin = s.qSin; o.qRaro = s.qRaro;
       o.momento = momento;
       o.indice = o.aRef > 0 ? o.pagado / o.aRef * 100 : null;
       o.brecha = o.aRef > 0 ? o.pagado - o.aRef : null;
@@ -727,7 +728,8 @@ export function cortarTexto(s, max, tam = 11) {
 // entra se corta con «…». Con `maxR`, a lo sumo esos renglones, y si sobró texto el último
 // termina en «…». Sin texto, ningún renglón ([]).
 export function renglones(s, max, tam = 11, maxR = Infinity) {
-  const palabras = String(s == null ? '' : s).trim().split(/\s+/).filter(Boolean);
+  // Sólo el espacio común parte: el que no se corta (U+00A0) mantiene «$ 1,2 M» en un renglón.
+  const palabras = String(s == null ? '' : s).trim().split(/[ \t\r\n]+/).filter(Boolean);
   const out = [];
   let linea = '';
   for (const p of palabras) {
@@ -961,7 +963,8 @@ export function tipCliente(o, extra = []) {
       + (o.cobertura != null ? ' (' + fmtPct(o.cobertura * 100) + ' de lo que tiene precio)' : ''));
     if (o.pocaBase) l.push('⚠ Poca base: tomarlo con pinzas');
     else {
-      if (o.provisorio) l.push('⚠ Provisorio: ' + fmtPct((1 - (o.cobPrecio || 0)) * 100) + ' de sus bultos todavía no tiene precio');
+      if (o.provisorio) l.push('⚠ Provisorio: ' + fmtPct((1 - (o.cobPrecio || 0)) * 100) + ' de sus bultos todavía no tiene precio'
+        + (o.qRaro > 0 ? ' o lo tiene raro' : ''));
       if (!o.firme) l.push('La diferencia todavía puede ser casualidad');
     }
   }

@@ -35,6 +35,11 @@ const CONDICIONALES = [
   { archivo: 'contactos_tarjeta.test.mjs', paquete: 'express' },
   { archivo: 'galpon_lote_dia_router.test.mjs', paquete: 'express' },
   { archivo: 'galpon_carga_router.test.mjs', paquete: 'express' },
+  // MIXTOS: arriba, con test() directo, los que no necesitan el paquete; desde el envoltorio para
+  // abajo, sólo los que sí, y todos por él. Antes no se los podía anotar —el registro exigía cero
+  // test() sueltos— y entonces nadie vigilaba su salteo.
+  { archivo: 'sg_mcba.test.mjs', paquete: 'xlsx', mixto: true },
+  { archivo: 'galpon_planilla.test.mjs', paquete: 'jspdf', mixto: true },
 ];
 
 const leer = (f) => fs.readFileSync(path.join(RAIZ, 'test', f), 'utf8');
@@ -134,13 +139,16 @@ test('y el motivo dice qué hacer para que corran', () => {
 test('NINGÚN test de esos archivos se saltea el envoltorio', () => {
   // Uno escrito con `test(` directo vuelve a caerse en el import y devuelve el
   // rojo permanente — o peor, corre con el módulo en null y falla por otra razón.
-  for (const { archivo } of CONDICIONALES) {
+  for (const { archivo, mixto } of CONDICIONALES) {
     const s = leer(archivo);
-    assert.match(s, /^const t = \(nombre, fn\) => test\(nombre, \{ skip: falta \}, fn\);$/m,
-      archivo + ': no está el envoltorio');
-    const sueltos = (s.match(/^test\(/gm) || []).length;
+    const env = /^const t = \(nombre, fn\) => test\(nombre, \{ skip: falta \}, fn\);$/m.exec(s);
+    assert.ok(env, archivo + ': no está el envoltorio');
+    // En un archivo mixto se mira desde el envoltorio para abajo: lo de arriba no usa el paquete.
+    const zona = mixto ? s.slice(env.index) : s;
+    const sueltos = (zona.match(/^test\(/gm) || []).length;
     assert.equal(sueltos, 0, archivo + ': hay ' + sueltos + ' test() que no pasan por el envoltorio');
-    assert.ok((s.match(/^t\(/gm) || []).length > 5, archivo + ': se perdieron tests');
+    const envueltos = (zona.match(/^t\(/gm) || []).length;
+    assert.ok(mixto ? envueltos >= 1 : envueltos > 5, archivo + ': se perdieron tests');
   }
 });
 

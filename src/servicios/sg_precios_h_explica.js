@@ -61,8 +61,8 @@
 
 import {
   celdas, comparables, porCliente, referenciaEnCelda, percentil, sumar, fmtNum, fmtPlata, fmtPlataCorta, fmtPct,
-  ventanaTxt, itemTxt, corto, esc, escTip, texto, barraH, svgDoc, tablaHtml, kpi,
-  resultado, tipCliente, anchoTexto, ticksLindos, COLOR,
+  ventanaTxt, itemTxt, mesDe, corto, esc, escTip, texto, barraH, svgDoc, tablaHtml, kpi,
+  resultado, tipCliente, anchoTexto, cortarTexto, renglones, ticksLindos, COLOR,
 } from './sg_precios_analisis.js';
 
 // Gris pizarra para la diferencia: es el TOTAL del puente (los totales van en gris, como en
@@ -89,22 +89,20 @@ const conSigno = (v) => (v >= 0.5 ? '+' : '') + fmtPlata(v);
 // Un número con su signo, para las marcas y las etiquetas del gráfico (el $ lo dice el eje).
 const numSigno = (v) => (Math.round(v) > 0 ? '+' : '') + fmtNum(v);
 const masMenos = (v) => (v >= 0 ? 'más' : 'menos');
-const pct1 = (v) => fmtPct(v, Math.abs(v) < 10 ? 1 : 0);
+const pct1 = (v) => fmtPct(v, Math.abs(v) < 10 && Math.abs(v) >= 0.05 ? 1 : 0);
 
-// El mes de una ventana. Una semana es del mes de su JUEVES (la convención de las semanas
-// ISO): la del lunes 30/11 al domingo 6/12 es de diciembre, aunque empiece en noviembre.
-export function mesDe(ventana, momento) {
-  const v = String(ventana);
-  if (momento === 'semana' && /^\d{4}-\d{2}-\d{2}$/.test(v)) {
-    const d = new Date(v + 'T00:00:00Z');
-    if (!isNaN(d)) { d.setUTCDate(d.getUTCDate() + 3); return d.toISOString().slice(0, 7); }
-  }
-  return v.slice(0, 7);
-}
+// El mes de una ventana. Una semana es del mes de su JUEVES (mesDe de la base): la del lunes
+// 30/11 al domingo 6/12 es de diciembre. Un día o un mes, el suyo.
+const mesVentana = (v, momento) => (momento === 'semana' ? mesDe(v) : String(v).slice(0, 7));
+// Lo mismo es el producto EN SU ENVASE (la celda de la base es item|env|ventana): la caja de 10 kg
+// y la de 5 kg del mismo producto valen distinto por bulto, y llevar una u otra es mezcla.
+const claveProd = (cel) => cel.item + '|' + cel.env;
+// Los nombres en negrita (los elegidos) son un poco más anchos que lo que mide anchoTexto.
+const NEGRITA = 1.05;
 
 // ── LA CUENTA DE UN CLIENTE ─────────────────────────────────────────────────────────
 // Devuelve null si no se puede explicar, con el motivo en `afuera`.
-function explicarCliente(c, { qT, impT, porProd, suyas, comp, minOtros, momento }) {
+function explicarCliente(c, { qT, impT, porProd, suyas, comp, minOtros, momento, envaseDe }) {
   const qO = qT - c.qP;
   const pd = (impT - c.imp) / qO;
   // La mezcla: el precio de los demás por cada producto, en todo lo mirado (una celda de
@@ -117,25 +115,25 @@ function explicarCliente(c, { qT, impT, porProd, suyas, comp, minOtros, momento 
     const ref = referenciaEnCelda(cel, c.clave, { base: 'todos', minOtros: 1 });
     const pref = ref ? ref.precio : (mio ? mio.imp / mio.qP : null);
     if (pref == null) continue;   // nadie tiene precio de esto todavía
-    if (mio) prefDe.set(cel.item, pref);
+    if (mio) prefDe.set(claveProd(cel), pref);
     const wc = mio ? mio.qP / c.qP : 0;
     const qOtros = cel.tot.qP - (mio ? mio.qP : 0);
     const wo = qOtros > 0 ? qOtros / qO : 0;
     // El aporte de cada producto a la mezcla: lleva más (o menos) que los demás de algo que
     // vale más (o menos) que el bulto promedio de los demás. Suman exacto la mezcla.
     const aporte = (wc - wo) * (pref - pd);
-    if (Math.abs(aporte) > 1e-9) aportes.push({ item: cel.item, wc, wo, pref, aporte });
+    if (Math.abs(aporte) > 1e-9) aportes.push({ item: cel.item, env: cel.env, envase: envaseDe.get(claveProd(cel)) || '', wc, wo, pref, aporte });
   }
   let R = 0, E = 0, qSin = 0, sinComp = 0;
   const porMes = new Map();
   for (const { cel, x } of suyas) {
-    const pref = prefDe.get(cel.item);
+    const pref = prefDe.get(claveProd(cel));
     const ref = referenciaEnCelda(cel, c.clave, { base: 'todos', minOtros });
     R += pref * x.qP;
     if (ref) {
       E += ref.precio * x.qP;
       if (momento !== 'periodo') {
-        const mes = mesDe(cel.ventana, momento);
+        const mes = mesVentana(cel.ventana, momento);
         porMes.set(mes, (porMes.get(mes) || 0) + (ref.precio - pref) * x.qP);
       }
     } else {
@@ -147,7 +145,7 @@ function explicarCliente(c, { qT, impT, porProd, suyas, comp, minOtros, momento 
   const o = comp.get(c.clave);
   const pc = c.imp / c.qP, r = R / c.qP, e = E / c.qP;
   const mezcla = r - pd, mom = e - r, precio = pc - e;
-  aportes.sort((a, b) => (Math.abs(b.aporte) - Math.abs(a.aporte)) || (a.item < b.item ? -1 : 1));
+  aportes.sort((a, b) => (Math.abs(b.aporte) - Math.abs(a.aporte)) || (a.item + '|' + a.env < b.item + '|' + b.env ? -1 : 1));
   // Lo que más empuja la mezcla para su lado, y el mes que más empuja el momento.
   const mezclaPor = Math.abs(mezcla) >= 0.5 ? aportes.find((a) => Math.sign(a.aporte) === Math.sign(mezcla)) || null : null;
   let momentoMes = null, mejor = 0;
@@ -160,8 +158,9 @@ function explicarCliente(c, { qT, impT, porProd, suyas, comp, minOtros, momento 
     pc, pd, r, e,
     dif: pc - pd, mezcla, momento: mom, precio,
     sinComp: sinComp / c.qP, qSinComp: qSin,
-    indice: o.indice, ic: o.ic, brecha: o.brecha, qComp: o.qComp, nCeldas: o.celdas.length,
+    indice: o.indice, ic: o.ic, brecha: o.brecha, qComp: o.qComp, nCeldas: o.celdas.length, momentoCmp: o.momento,
     cobertura: o.cobertura, pocaBase: o.pocaBase, firme: o.firme, solido: o.solido,
+    provisorio: o.provisorio, cobPrecio: o.cobPrecio,
     aportes: aportes.slice(0, 5).map((a) => ({ ...a, pd })), mezclaPor: mezclaPor ? { ...mezclaPor, pd } : null,
     momentoMes,
   };
@@ -178,7 +177,7 @@ export function porcentajesQueSuman(fr) {
 }
 
 // ── QUÉ ENTRA AL GRÁFICO Y EN QUÉ ORDEN ─────────────────────────────────────────────
-// Los TOPE_FILAS de más volumen (o todos), más los elegidos aunque sean chicos. El resto está
+// Los TOPE_FILAS de más volumen valorizado (o todos), más los elegidos aunque sean chicos. El resto está
 // en la tabla, y el gráfico lo dice.
 export function elegirFilas(d, op = {}) {
   const todos = d.clientes;
@@ -188,8 +187,10 @@ export function elegirFilas(d, op = {}) {
   return { lista: ordenar(lista, op.orden), resto: todos.length - lista.length };
 }
 export function ordenar(xs, orden) {
-  const f = orden === 'diferencia' ? (c) => c.dif : orden === 'precio' ? (c) => c.precio : (c) => c.q;
-  return xs.slice().sort((a, b) => (f(b) - f(a)) || porClave(a, b));
+  // El volumen es el VALORIZADO (porCliente().vv: cada bulto a lo que valía esa semana), como en la
+  // matriz: así se suman familias distintas (un bin de sandía no es una caja de damasco).
+  const f = orden === 'diferencia' ? (c) => c.dif : orden === 'precio' ? (c) => c.precio : (c) => c.vv;
+  return xs.slice().sort((a, b) => (f(b) - f(a)) || (b.q - a.q) || porClave(a, b));
 }
 
 // ── LA ESCALA: la misma para las cuatro columnas, simétrica alrededor del cero ─────────
@@ -210,26 +211,15 @@ export function escalaSimetrica(valores) {
   return { M: techoLindo(max), recorta: false };
 }
 
-// Texto partido en renglones que entran en `ancho` (como mucho `max`; el último se corta).
-// Con `parejo`, si salen dos renglones se corta donde quedan más parejos: «contra lo que
-// pagaron / los demás por bulto» y no «contra lo que pagaron los demás por / bulto».
+// Texto partido en renglones que entran en `ancho` (como mucho `max`; el último termina en «…»):
+// los renglones de la base (factor: la negrita, un poco más ancha que lo que mide anchoTexto).
+// Lo que agrega: con `parejo`, si salen dos renglones se corta donde quedan más parejos: «contra
+// lo que pagaron / los demás por bulto» y no «contra lo que pagaron los demás por / bulto».
 export function partir(s, ancho, tam, max = 2, factor = 1, parejo = false) {
   const pal = String(s).split(/\s+/).filter(Boolean);
   const mide = (t) => anchoTexto(t, tam) * factor;
-  const out = [];
-  let cur = '';
-  for (const p of pal) {
-    const prueba = cur ? cur + ' ' + p : p;
-    if (!cur || mide(prueba) <= ancho) cur = prueba;
-    else { out.push(cur); cur = p; }
-  }
-  if (cur) out.push(cur);
-  if (out.length > max) {
-    const r = out.slice(0, max);
-    const nCar = Math.max(4, Math.floor(ancho / (tam * 0.56 * factor)));
-    r[max - 1] = corto(out.slice(max - 1).join(' '), nCar);
-    return r;
-  }
+  const out = renglones(s, ancho / factor, tam);
+  if (out.length > max) return renglones(s, ancho / factor, tam, max);
   if (parejo && out.length === 2) {
     let mejor = null;
     for (let k = 1; k < pal.length; k++) {
@@ -245,7 +235,8 @@ export function partir(s, ancho, tam, max = 2, factor = 1, parejo = false) {
 // ── LOS TEXTOS QUE EXPLICAN ─────────────────────────────────────────────────────────
 export function mezclaTxt(a) {
   if (!a) return '';
-  return 'lleva ' + (a.wc > a.wo ? 'más' : 'menos') + ' ' + itemTxt(a.item) + ' que los demás (' + pct1(a.wc * 100)
+  // El envase se nombra sólo si ese producto viene en más de uno (si no, sobra).
+  return 'lleva ' + (a.wc > a.wo ? 'más' : 'menos') + ' ' + itemTxt(a.item) + (a.envase ? ' en ' + a.envase : '') + ' que los demás (' + pct1(a.wc * 100)
     + ' de sus bultos; en los demás, ' + pct1(a.wo * 100) + '), que vale ' + (a.pref > a.pd ? 'más' : 'menos') + ' que el bulto promedio';
 }
 export function momentoTxt(c) {
@@ -272,8 +263,9 @@ export function notaEngania(k, vuelta, enMomento) {
   return n;
 }
 
+// El mismo orden que el hueco (!solido) y que tipCliente: poca base, provisorio, casualidad.
 function confianzaTxt(c) {
-  const base = c.pocaBase ? 'Poca base' : !c.firme ? 'Puede ser casualidad' : 'Firme';
+  const base = c.pocaBase ? 'Poca base' : c.provisorio ? 'Provisorio' : !c.firme ? 'Puede ser casualidad' : 'Firme';
   return c.cobertura < MIN_COBERTURA ? base + ' · ' + fmtPct((1 - c.cobertura) * 100) + ' sin comparar' : base;
 }
 
@@ -286,7 +278,10 @@ function tipResumen(c, enMomento) {
   if (c.brecha != null) l.push((c.brecha >= 0 ? 'De más: ' : 'De menos: ') + fmtPlata(Math.abs(c.brecha)) + ' en lo que se está mirando');
   l.push(fmtNum(c.qP) + ' bultos con precio' + (c.q > c.qP ? ' (de ' + fmtNum(c.q) + ' remitidos: lo sin precio no entra en esta cuenta)' : ''));
   if (c.pocaBase) l.push('⚠ Poca base: tomarlo con pinzas');
-  else if (!c.firme) l.push('El precio todavía puede ser casualidad');
+  else {
+    if (c.provisorio) l.push('⚠ Provisorio: ' + fmtPct((1 - (c.cobPrecio || 0)) * 100) + ' de sus bultos todavía no tiene precio');
+    if (!c.firme) l.push('El precio todavía puede ser casualidad');
+  }
   if (c.cobertura < MIN_COBERTURA) l.push('⚠ ' + fmtPct((1 - c.cobertura) * 100) + ' de sus bultos no tuvo con quién compararse ' + enMomento + ': lo de esos bultos queda en «momento» y puede ser precio');
   l.push('Un clic abre su ficha, producto por producto');
   return l.join('\n');
@@ -307,7 +302,8 @@ function tipColumna(col, c, enMomento) {
       + '\nNo es bueno ni malo: es cuándo compra.';
   }
   return tipCliente({ nombre: c.nombre, q: c.q, qP: c.qP, indice: c.indice, ic: c.ic, brecha: c.brecha, qComp: c.qComp,
-    celdas: { length: c.nCeldas }, cobertura: c.cobertura, pocaBase: c.pocaBase, firme: c.firme },
+    celdas: { length: c.nCeldas }, momento: c.momentoCmp, cobertura: c.cobertura, pocaBase: c.pocaBase, firme: c.firme,
+    provisorio: c.provisorio, cobPrecio: c.cobPrecio },
   ['Por el precio: ' + conSigno(c.precio) + ' por bulto (' + enMomento + ')']);
 }
 
@@ -355,10 +351,13 @@ const explica = {
     '**Por la mezcla** (azul): lleva productos más caros o más baratos que los demás, como la caja de 10 kg contra la de 5. **Por el momento** (azul): compra cuando la fruta vale más o menos, como julio contra el pico. Las dos **explican** la diferencia: no son ni buenas ni malas.',
     '**Por el precio**: lo que paga distinto que los demás **por el mismo producto en el mismo momento**. Verde azulado si paga más, rojo si paga menos. **Es la que importa**: por todos sus bultos da la misma plata de más o de menos que la matriz.',
     'Mezcla + momento + precio suman **exacto** la diferencia por bulto.',
-    'Una barra de precio **hueca** tiene poca base o una diferencia que puede ser casualidad. Una de momento hueca tiene muchos bultos que nadie más llevó en ese momento: ahí el momento y el precio no se pueden separar.',
-    'Entran los 15 de más volumen y los elegidos; el resto está en la tabla. Lo que no tiene precio todavía no entra en esta cuenta. Un clic en un cliente abre su ficha.',
+    'Una barra de precio **hueca** tiene poca base, más de la mitad de sus bultos sin precio todavía (provisorio) o una diferencia que puede ser casualidad. Una de momento hueca tiene muchos bultos que nadie más llevó en ese momento: ahí el momento y el precio no se pueden separar.',
+    'Entran los 15 de más volumen y los elegidos; el resto está en la tabla. El volumen es **valorizado**: cada bulto a lo que valía esa semana, así se suman familias distintas. Lo que no tiene precio todavía no entra en esta cuenta. Un clic en un cliente abre su ficha.',
   ],
   usa: ['momento'],
+  // El aviso de «el mismo mes» / «todo el período» lo da esta herramienta, más preciso que el
+  // del catálogo: acá lo que se pierde es la columna del momento, que queda adentro del precio.
+  avisaMomento: true,
   controles: [
     { id: 'orden', t: 'Ordenar por', tipo: 'seg', def: 'volumen', opciones: [{ v: 'volumen', t: 'Volumen' }, { v: 'diferencia', t: 'Diferencia por bulto' }, { v: 'precio', t: 'Precio de verdad' }] },
     { id: 'cuantos', t: 'Clientes', tipo: 'seg', def: '15', opciones: [{ v: '15', t: 'Los 15 de más volumen' }, { v: 'todos', t: 'Todos' }] },
@@ -375,6 +374,24 @@ const explica = {
     const comp = comparables(ctx, momento, 'todos', ctx.minOtros);
     let qT = 0, impT = 0;
     for (const c of pc.values()) { qT += c.qP; impT += c.imp; }
+    // Cómo se llama cada envase (el texto que más bultos trae), para decirlo sólo en los productos
+    // que vienen en más de uno: «lleva más DAMASCO · CAJA en CAJA 10 KG».
+    const cuentaEnv = new Map(), envsDe = new Map();
+    for (const r of ctx.filas) {
+      const k = r.item + '|' + r.env;
+      if (!cuentaEnv.has(k)) cuentaEnv.set(k, new Map());
+      const m = cuentaEnv.get(k);
+      m.set(r.envase, (m.get(r.envase) || 0) + r.q);
+      if (!envsDe.has(r.item)) envsDe.set(r.item, new Set());
+      envsDe.get(r.item).add(r.env);
+    }
+    const envaseDe = new Map();
+    for (const [k, m] of cuentaEnv) {
+      const item = k.slice(0, k.lastIndexOf('|'));
+      if (envsDe.get(item).size < 2) continue;
+      const [txt] = [...m.entries()].sort((a, b) => (b[1] - a[1]) || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))[0];
+      envaseDe.set(k, txt.trim() || 'sin envase');
+    }
     const suyas = new Map();
     for (const cel of C.values()) {
       for (const [k, x] of cel.cli) {
@@ -384,9 +401,9 @@ const explica = {
       }
     }
     const clientes = [], afuera = [];
-    const ordenados = [...pc.values()].sort((a, b) => (b.q - a.q) || porClave(a, b));
+    const ordenados = [...pc.values()].sort((a, b) => (b.vv - a.vv) || (b.q - a.q) || porClave(a, b));
     for (const c of ordenados) {
-      const fila = { clave: c.clave, nombre: c.nombre, seguido: ctx.esSeguido(c.clave), q: c.q, qP: c.qP, qSin: c.qSin, qRaro: c.qRaro, imp: c.imp };
+      const fila = { clave: c.clave, nombre: c.nombre, seguido: ctx.esSeguido(c.clave), q: c.q, vv: c.vv, qP: c.qP, qSin: c.qSin, qRaro: c.qRaro, imp: c.imp };
       if (!(c.qP > 0)) {
         afuera.push({ ...fila, motivo: c.qRaro > 0 && !c.qSin ? 'sus precios quedaron afuera por raros' : 'todo sin precio todavía' });
         continue;
@@ -400,7 +417,7 @@ const explica = {
         afuera.push({ ...fila, pc: c.imp / c.qP, motivo: 'nadie más llevó lo mismo ' + enMomento });
         continue;
       }
-      clientes.push({ ...fila, ...explicarCliente(c, { qT, impT, porProd, suyas: suyas.get(c.clave) || [], comp, minOtros: ctx.minOtros, momento }) });
+      clientes.push({ ...fila, ...explicarCliente(c, { qT, impT, porProd, suyas: suyas.get(c.clave) || [], comp, minOtros: ctx.minOtros, momento, envaseDe }) });
     }
 
     // De TODAS las diferencias por bulto entre clientes (pesadas por sus bultos), cuánto es
@@ -439,7 +456,7 @@ const explica = {
   },
 
   dibujar(d, { ancho = 900, op = {} } = {}) {
-    if (!d.clientes.length) return vacio(d);
+    if (!d.clientes.length) return vacio(d, ancho);
     const W = Math.max(320, Math.min(1800, Math.round(Number(ancho) || 900)));
     const angosto = W < 640;
     const nCol = angosto ? 2 : 4;
@@ -447,12 +464,14 @@ const explica = {
     const porK = new Map(d.clientes.map((c) => [c.clave, c]));
 
     // ── Medidas ──
-    // El nombre se mide y se recorta con la MISMA vara (0,6 del tamaño por letra, un poco más
-    // que anchoTexto, porque van en mayúsculas y los elegidos en negrita).
-    const TAM_N = 11.5, LETRA = TAM_N * 0.6 * 1.06;
-    const largo = Math.max(...lista.map((c) => String(c.nombre).length * LETRA));
+    // El nombre se mide y se recorta con la MISMA vara: anchoTexto letra por letra (una «W» no
+    // mide lo que una «I»), un poco más ancho en los elegidos, que van en negrita.
+    const TAM_N = 11.5;
+    const factorN = (c) => (c.seguido ? NEGRITA : 1);
+    const largo = Math.max(...lista.map((c) => anchoTexto(c.nombre, TAM_N) * factorN(c)));
     const nombreW = Math.round(Math.max(76, Math.min(angosto ? W * 0.3 : Math.min(230, W * 0.2), largo + 16)));
-    const nCar = Math.max(6, Math.floor((nombreW - 14) / LETRA));
+    // Va apoyado a la derecha en nombreW − 10: entra en nombreW − 12 (2 px de aire a la izquierda).
+    const nombreTxt = (c) => cortarTexto(c.nombre, (nombreW - 12) / factorN(c), TAM_N);
     const gap = angosto ? 10 : 16;
     const der = 8;
     const panelW = (W - nombreW - gap * (nCol - 1) - der) / nCol;
@@ -518,7 +537,7 @@ const explica = {
         const yRow = yR + i * rowH;
         cuerpo.push('<g class="cpr-m" data-tip="' + escTip(tipResumen(c, enMomento)) + '" data-clave="' + esc(c.clave) + '">'
           + '<rect x="0" y="' + n1(yRow) + '" width="' + (nombreW - 4) + '" height="' + rowH + '" fill="transparent" class="cpr-hit"/>'
-          + texto(nombreW - 10, yRow + rowH / 2 + 4, corto(c.nombre, nCar), { tam: TAM_N, color: COLOR.tinta, ancla: 'end', peso: c.seguido ? 700 : 400 })
+          + texto(nombreW - 10, yRow + rowH / 2 + 4, nombreTxt(c), { tam: TAM_N, color: COLOR.tinta, ancla: 'end', peso: c.seguido ? 700 : 400 })
           + '</g>');
       }
       y = yFin + 24 + (bi < bandas.length - 1 ? 14 : 0);
@@ -569,7 +588,10 @@ const explica = {
     notas.push('El bulto promedio de todos los clientes salió ' + fmtPlata(d.general.precio) + '. Cada cliente se compara con lo que pagaron **los demás, sin él**, así que la vara cambia un poco de uno a otro (más en los grandes): si se lo contara, el grande arrastraría el promedio hacia su propio precio.');
 
     const avisos = [];
+    // Lo que el catálogo avisa con el mes y el período (AVISO_MOMENTO), dicho para esta herramienta:
+    // lo que se pierde es justo la columna del momento.
     if (d.momento === 'periodo') avisos.push('Comparando **todo el período junto** no se puede separar el momento: lo que es por comprar en otra época queda adentro de «por el precio». Para separar los tres, elegí «la misma semana».');
+    if (d.momento === 'mes') avisos.push('Comparando **el mismo mes**, «por el momento» separa sólo un mes de otro: si adentro del mes el precio subió o bajó, lo que es por comprar en la semana cara o en la barata queda adentro de «por el precio». Para separar los tres, elegí «la misma semana».');
     // Lo que se sugiere es la ventana que sigue, más ancha: nunca la que ya está elegida.
     const masAncha = { dia: 'la misma semana', semana: 'el mismo mes' }[d.momento];
     if (d.sinComparar.frac > 0.1) {
@@ -627,7 +649,7 @@ export function tablaExplica(d, op, W) {
   let columnas, celdas, celdasAfuera, pie;
   if (modo === 'completa') {
     columnas = [
-      { t: 'Cliente', a: 'l', w: '17%' },
+      { t: 'Cliente', a: 'l', w: '17%', partir: true },
       { t: 'Bultos con precio', a: 'r', w: '7.5%', tip: 'Lo que no tiene precio todavía cuenta en el volumen, pero no en esta cuenta' },
       { t: 'Por bulto', a: 'r', w: '8.5%', tip: 'Lo que pagó por bulto, en promedio' },
       { t: 'Los demás', a: 'r', w: '8.5%', tip: 'Lo que pagaron por bulto los demás clientes, sin él' },
@@ -636,7 +658,7 @@ export function tablaExplica(d, op, W) {
       { t: 'Por el momento', a: 'r', w: '8.5%', tip: 'Compra cuando la fruta vale más o menos ($ por bulto)' },
       { t: 'Por el precio', a: 'r', w: '10%', tip: 'Paga distinto por lo mismo en el mismo momento ($ por bulto); abajo, el % por lo mismo, igual que el índice de la matriz' },
       { t: 'De más / de menos', a: 'r', w: '11%', tip: 'Por el precio, por todos sus bultos: lo que pagó contra lo que habrían pagado los demás por lo mismo' },
-      { t: 'Confianza', a: 'l', w: '11.5%' },
+      { t: 'Confianza', a: 'l', w: '11.5%', partir: true },
     ];
     celdas = (c) => [{ h: link(c), tip: tipCli(c) }, { t: fmtNum(c.qP), tip: fmtNum(c.q) + ' bultos remitidos, ' + fmtNum(c.qP) + ' con precio' },
       fmtPlata(c.pc), fmtPlata(c.pd), dif(c), conSigno(c.mezcla), conSigno(c.momento), precio(c), plata(c), { t: confianzaTxt(c), tip: confianzaTxt(c) }];
@@ -646,7 +668,7 @@ export function tablaExplica(d, op, W) {
     pie = ['Promedio de todos los clientes', fmtNum(d.general.qP), fmtPlata(d.general.precio), '', '', '', '', '', '', ''];
   } else if (modo === 'media') {
     columnas = [
-      { t: 'Cliente (por bulto contra los demás)', a: 'l', w: '30%' },
+      { t: 'Cliente (por bulto contra los demás)', a: 'l', w: '30%', partir: true },
       { t: 'Diferencia', a: 'r', w: '14%', tip: 'Por bulto contra los demás; abajo, en % de lo que pagaron los demás por bulto' },
       { t: 'Por la mezcla', a: 'r', w: '12%' },
       { t: 'Por el momento', a: 'r', w: '12%' },
@@ -658,7 +680,7 @@ export function tablaExplica(d, op, W) {
     pie = ['Todos: ' + fmtPlata(d.general.precio) + ' por bulto', '', '', '', '', ''];
   } else {
     columnas = [
-      { t: 'Cliente ($ por bulto)', a: 'l', w: '40%' },
+      { t: 'Cliente ($ por bulto)', a: 'l', w: '40%', partir: true },
       { t: 'Diferencia', a: 'r', w: '20%' },
       { t: 'Mezcla / momento', a: 'r', w: '20%' },
       { t: 'Precio', a: 'r', w: '20%' },
@@ -671,21 +693,22 @@ export function tablaExplica(d, op, W) {
   const filas = ordenar(d.clientes, op.orden).map((c) => ({ clave: c.clave,
     clase: c.solido && c.cobertura >= MIN_COBERTURA ? '' : 'cpr-at-dudoso', celdas: celdas(c) }));
   for (const a of d.afuera) filas.push({ clave: a.clave, clase: 'cpr-at-afuera', celdas: celdasAfuera(a) });
-  return tablaHtml({ columnas, filas, pie });
+  return tablaHtml({ columnas, filas, pie, ancho: W });
 }
 function confianzaCorta(c) {
-  const base = c.pocaBase ? 'poca base' : !c.firme ? 'quizá casualidad' : 'firme';
+  const base = c.pocaBase ? 'poca base' : c.provisorio ? 'provisorio' : !c.firme ? 'quizá casualidad' : 'firme';
   return c.cobertura < MIN_COBERTURA ? base + ' · ' + fmtPct((1 - c.cobertura) * 100) + ' sin comparar' : base;
 }
 
 // Cuando no hay nada que dibujar, se dice por qué, y lo que hay va a la tabla con su motivo.
-function vacio(d) {
+function vacio(d, ancho = null) {
   // En %, como la otra tabla: con anchos fijos en px, a 320 px el nombre se quedaba sin lugar.
   const tablaAfuera = d.afuera.length ? tablaHtml({
-    columnas: [{ t: 'Cliente', a: 'l', w: '38%' }, { t: 'Bultos', a: 'r', w: '14%' }, { t: 'Con precio', a: 'r', w: '14%' }, { t: 'Por qué no entra', a: 'l', w: '34%' }],
+    columnas: [{ t: 'Cliente', a: 'l', w: '38%', partir: true }, { t: 'Bultos', a: 'r', w: '14%' }, { t: 'Con precio', a: 'r', w: '14%' }, { t: 'Por qué no entra', a: 'l', w: '34%' }],
     filas: d.afuera.map((a) => ({ clave: a.clave, clase: 'cpr-at-afuera', celdas: [
       { h: '<a class="cpr-at-cli" data-clave="' + esc(a.clave) + '">' + esc(a.nombre) + '</a>', tip: a.nombre }, fmtNum(a.q), fmtNum(a.qP),
       { t: a.motivo, tip: a.motivo }] })),
+    ancho,
   }) : '';
   let titulo, txt;
   if (!d.hayRemitos) {

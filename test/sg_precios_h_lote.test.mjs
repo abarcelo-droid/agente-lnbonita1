@@ -110,7 +110,7 @@ test('la partida manda: el mismo producto, el mismo día, de otra partida no se 
   assert.equal((g.tabla.match(/nadie más llevó sus lotes con precio/g) || []).length, 2);
 });
 
-test('el producto también: la misma partida en otro envase es otro lote', () => {
+test('el producto también: la misma partida de otro producto es otro lote', () => {
   const { d } = correr([R({ cliente: 'A', producto: 'CAJA 5', precio: 100 }), R({ cliente: 'B', producto: 'CAJA 10', precio: 200 })]);
   assert.equal(d.lotes.length, 0);
   assert.equal(d.resumen.lotesConPrecio, 2);
@@ -327,13 +327,161 @@ test('un clic en un punto, una barra o un nombre de la tabla abre la ficha: todo
 });
 
 test('en un teléfono la tabla esconde las columnas de apoyo y deja quién pagó más y cuánto', () => {
-  const g = correr(lotes(3, () => [{ cliente: 'A', precio: 110 }, { cliente: 'B', precio: 100 }])).r();
-  const css = /@container \(max-width:560px\)\{(.*?)\}<\/style>/.exec(g.tabla)[1];
-  const escondidas = (t) => [...css.matchAll(new RegExp('\\.cpr-lote-' + t + ' tr>:nth-child\\((\\d)\\)', 'g'))].map((m) => Number(m[1]));
-  const encabezados = (cls) => [...new RegExp('<div class="' + cls + '"><table[\\s\\S]*?</thead>').exec(g.tabla)[0].matchAll(/<th [^>]*>([^<]*)<\/th>/g)]
+  // La marca `chica: false` de tablaHtml (la de la base): con menos de TABLA_ANGOSTA px se sacan.
+  const { r } = correr(lotes(3, () => [{ cliente: 'A', precio: 110 }, { cliente: 'B', precio: 100 }]));
+  const encabezados = (g, cls) => [...new RegExp('<div class="' + cls + '"><table[\\s\\S]*?</thead>').exec(g.tabla)[0].matchAll(/<th [^>]*>([^<]*)<\/th>/g)]
     .map((m) => m[1].replace(/\u00ad/g, ''));
-  assert.deepEqual(escondidas('tl').map((n) => encabezados('cpr-lote-tl')[n - 1]), ['Bultos', 'Mínimo', 'Máximo']);
-  assert.deepEqual(escondidas('tc').map((n) => encabezados('cpr-lote-tc')[n - 1]), ['Lotes', 'Bultos comparados', 'Margen 90%']);
+  const margen = 'Margen ' + A.fmtPct(A.NIVEL_MARGEN * 100);
+  const ancha = r(900), tel = r(360);
+  assert.deepEqual(encabezados(ancha, 'cpr-lote-tl'), ['Lote', 'Clientes (contra el promedio del lote)', 'Bultos', 'Mínimo', 'Máximo', 'Diferencia']);
+  assert.deepEqual(encabezados(ancha, 'cpr-lote-tc'), ['Cliente', 'Lotes', 'Bultos comparados', 'Índice', margen, 'De más / de menos', 'Confianza']);
+  assert.deepEqual(encabezados(tel, 'cpr-lote-tl'), ['Lote', 'Clientes (contra el promedio del lote)', 'Diferencia']);
+  assert.deepEqual(encabezados(tel, 'cpr-lote-tc'), ['Cliente', 'Índice', 'De más / de menos', 'Confianza']);
+  // Y cada renglón lleva las mismas celdas que su encabezado (nada corrido de columna).
+  for (const g of [ancha, tel]) {
+    for (const cls of ['cpr-lote-tl', 'cpr-lote-tc']) {
+      const t = new RegExp('<div class="' + cls + '">([\\s\\S]*?)</table>').exec(g.tabla)[1];
+      const n = encabezados(g, cls).length;
+      assert.equal((t.match(/<col[ >]/g) || []).length, n);
+      for (const tr of t.split('<tbody>')[1].split('</tr>').filter((x) => x.includes('<td'))) assert.equal((tr.match(/<td/g) || []).length, n, cls);
+    }
+  }
+  assert.ok(!/@container/.test(tel.tabla), 'sin consulta de contenedor propia: la de la base');
+});
+
+test('el margen de error es el de la base: el mismo método, al 95%, y nunca «90%» escrito a mano', () => {
+  // A paga 106 a 111 contra B a 100, en 6 lotes de 3 semanas distintas (dos lotes por semana).
+  const sem = ['2026-11-02', '2026-11-09', '2026-11-16'];
+  const filas = lotes(6, (i) => [{ cliente: 'A', fecha: sem[i >> 1], precio: 106 + i }, { cliente: 'B', fecha: sem[i >> 1], precio: 100 }]);
+  const { d, r } = correr(filas, { vista: 'clientes' });
+  const a = cli(d, 'A');
+  assert.equal(a.ic.nivel, A.NIVEL_MARGEN);
+  assert.equal(A.NIVEL_MARGEN, 0.95);
+  // Lo que se sortea: lo de A en cada lote, puesto en su semana; con 3 semanas, semanas enteras.
+  assert.equal(a.ic.porVentanas, true, 'tres semanas: se sortean semanas enteras');
+  const unidades = (k) => d.lotes.flatMap((l) => l.clientes.filter((c) => c.clave === k).map((c) => ({
+    lote: l.lote, ventana: A.ventanaDe(l.d0, 'semana'), imp: c.imp, aRef: c.ref * c.qP, qP: c.qP })));
+  const disp = A.dispersion(['A', 'B'].map(unidades));
+  assert.deepEqual(d.dispersion, disp);
+  assert.deepEqual(a.ic, A.margenIndice(unidades('A'), { semilla: A.hashTexto('A'), sigma: disp }), 'margenIndice de la base, con el piso de la cartera');
+  // Sin el piso de la cartera el margen no es nunca más ancho.
+  const sinPiso = A.margenIndice(unidades('A'), { semilla: A.hashTexto('A') });
+  assert.ok(a.ic.hi - a.ic.lo >= sinPiso.hi - sinPiso.lo - 1e-9);
+  // En pantalla: «Margen de error: entre X y Y (19 de cada 20 veces)» y la columna «Margen 95%».
+  const g = r(900);
+  const tip = desEsc(/<g class="cpr-m" data-tip="([^"]*)" data-clave="A">/.exec(g.svg)[1]);
+  assert.ok(tip.includes('Margen de error: entre ' + A.fmtIndice(a.ic.lo) + ' y ' + A.fmtIndice(a.ic.hi) + ' (' + A.nivelTxt() + ')'), tip);
+  assert.ok(g.tabla.includes('>Margen ' + A.fmtPct(A.NIVEL_MARGEN * 100) + '<'));
+  for (const s of [g.svg, g.tabla, JSON.stringify(g.kpis), JSON.stringify(g.notas), JSON.stringify(g.avisos), JSON.stringify(g.leyenda), JSON.stringify(LOTE.comoSeLee)]) {
+    assert.ok(!/(^|[^\d,.])90\s?%|9 de cada 10/.test(s), 'dice «90%»: ' + (/.{0,40}(90\s?%|9 de cada 10).{0,20}/.exec(s) || [])[0]);
+  }
+});
+
+test('provisorio: si le falta liquidar más de la mitad de lo que se llevó, la barra va hueca y se dice', () => {
+  // P va en 4 lotes a 110 contra Q a 100 (40 bultos con precio), y además se llevó 41 sin precio.
+  const filas = lotes(4, () => [{ cliente: 'P', precio: 110 }, { cliente: 'Q', precio: 100 }]);
+  filas.push(R({ cliente: 'P', partida: 'P1', remito: 'RS', cantidad: 41, precio: 0, total: 0 }));
+  const { d, r } = correr(filas, { vista: 'clientes' });
+  const p = cli(d, 'P');
+  assert.equal(p.pocaBase, false);
+  assert.equal(p.firme, true, 'paga 10% más en todos: firme');
+  assert.equal(p.provisorio, true, '40 con precio de 81: menos de la mitad');
+  assert.equal(p.solido, false);
+  cerca(p.indice, 110, 1e-9);
+  const g = r(900);
+  const b = barras(g.svg).find((x) => x.clave === 'P');
+  assert.equal(b.fill, '#fff', 'hueca');
+  assert.match(g.tabla, /data-clave="P">P<\/a>[\s\S]*?Provisorio/);
+  assert.match(desEsc(/<g class="cpr-m" data-tip="([^"]*)" data-clave="P">/.exec(g.svg)[1]), /⚠ Provisorio: 51% de sus bultos todavía no tiene precio/);
+  // Con 40 sin precio (la mitad justa) todavía no es provisorio.
+  filas[filas.length - 1] = R({ cliente: 'P', partida: 'P1', remito: 'RS', cantidad: 40, precio: 0, total: 0 });
+  assert.equal(cli(correr(filas).d, 'P').provisorio, false);
+  assert.equal(A.COBERTURA_MINIMA, 0.5);
+});
+
+test('«más de la mitad de las barras son huecas» cuenta sólo las barras que se dibujan', () => {
+  // B lleva 100 en todos los lotes. S1..S30: 6 lotes cada uno, pagan 110 a 112 (firmes, con base).
+  // H1..H40: un solo lote de 5 bultos cada uno (poca base). Se dibujan 30: B y los S de más bultos.
+  const filas = [];
+  for (let s = 1; s <= 30; s++) {
+    for (let i = 0; i < 6; i++) {
+      const partida = 'S' + s + '-' + i;
+      filas.push(R({ cliente: 'S' + s, partida, remito: partida + 'a', cantidad: 10 + s, precio: 110 + (i % 3) }), R({ cliente: 'B', partida, remito: partida + 'b', precio: 100 }));
+    }
+  }
+  for (let h = 1; h <= 40; h++) {
+    const partida = 'H' + h;
+    filas.push(R({ cliente: 'H' + h, partida, remito: partida + 'a', cantidad: 5, precio: 105 }), R({ cliente: 'B', partida, remito: partida + 'b', precio: 100 }));
+  }
+  const { d, r } = correr(filas, { vista: 'clientes' });
+  assert.equal(d.clientes.length, 71);
+  assert.ok(d.clientes.filter((c) => !c.solido).length > d.clientes.length / 2, 'en total, más de la mitad son dudosos');
+  const g = r(900);
+  assert.equal(g.datos.dibujados.length, L.MAX_CLIENTES_GRAFICO);
+  const dib = d.clientes.filter((c) => g.datos.dibujados.includes(c.clave));
+  assert.ok(dib.filter((c) => !c.solido).length <= dib.length / 2, 'de las dibujadas, no');
+  assert.ok(!g.avisos.some((a) => /Más de la mitad de las barras/.test(a)), 'el aviso no habla de barras que no se ven');
+  // Y con las dibujadas huecas, sí avisa.
+  const pocas = correr(lotes(3, () => [{ cliente: 'A', cantidad: 5, precio: 110 }, { cliente: 'B', cantidad: 5, precio: 100 }]), { vista: 'clientes' }).r();
+  assert.ok(pocas.avisos.some((a) => /Más de la mitad de las barras son \*\*huecas\*\*/.test(a)));
+});
+
+test('cómo se lee: los números del texto son los del código', () => {
+  const txt = LOTE.comoSeLee.join(' ');
+  assert.match(txt, new RegExp('más de ' + L.DIAS_LOTE + ' días'));
+  assert.match(txt, new RegExp('menos de ' + A.MIN_CELDAS + ' lotes o de ' + A.MIN_BULTOS_COMPARABLES + ' bultos'));
+  assert.equal(A.COBERTURA_MINIMA, 0.5, 'el texto dice «más de la mitad»');
+  assert.match(txt, /más de la mitad de lo que llevó todavía sin precio/);
+  assert.match(txt, /la misma partida del mismo producto en el mismo envase/);
+});
+
+// ── EL ENVASE Y UN CASO A MANO ─────────────────────────────────────────────────────
+test('el envase también: la misma partida y el mismo producto en otra caja es otro lote; la misma caja escrita distinto, no', () => {
+  const base = { familia: 'DURAZNO', producto: 'AMARILLO' };
+  const otro = correr([R({ ...base, cliente: 'A', envase: 'CAJA 5 KG', precio: 100 }), R({ ...base, cliente: 'B', envase: 'CAJA 10 KG', precio: 200 })]).d;
+  assert.equal(otro.lotes.length, 0, 'caja de 5 y de 10: no es el mismo bulto');
+  assert.equal(otro.resumen.lotesConPrecio, 2);
+  const igual = correr([R({ ...base, cliente: 'A', envase: 'CAJA 5 KG.', precio: 110 }), R({ ...base, cliente: 'B', envase: 'CAJA CARTON 5KG', precio: 100 })]).d;
+  assert.equal(igual.lotes.length, 1, '«CAJA 5 KG.» y «CAJA CARTON 5KG» son la misma caja');
+  cerca(cli(igual, 'A').indice, 110);
+});
+
+test('un caso a mano: dos envases, un lote partido por semana y uno con consignación', () => {
+  // Partida « L7 » (con espacios: la base la recorta), DURAZNO AMARILLO.
+  //   A: CAJA 10 KG, lunes 16/11, 8 a 150 (1.200).   B: CAJA CARTON 10KG, 18/11, 12 a 140 (1.680) y 13 sin precio.
+  //   C: CAJA 10 KG, 19/11, 20 a 130 (2.600).         D: BIN, 18/11, 2 a 900 (otro lote, solo).
+  //   E: CAJA 10 KG, 30/11, 10 a 100: el lote va del 16 al 30 (14 días) → se parte por semana y E queda solo.
+  const f = (cliente, envase, fecha, cantidad, precio) => R({ cliente, remito: cliente + fecha + envase, fecha, partida: ' L7 ',
+    familia: 'DURAZNO', producto: 'AMARILLO', envase, cantidad, precio });
+  const { d, r } = correr([f('A', 'CAJA 10 KG', '2026-11-16', 8, 150), f('B', 'CAJA CARTON 10KG', '2026-11-18', 12, 140),
+    f('B', 'CAJA CARTON 10KG', '2026-11-18', 13, 0), f('C', 'CAJA 10 KG', '2026-11-19', 20, 130), f('D', 'BIN', '2026-11-18', 2, 900),
+    f('E', 'CAJA 10 KG', '2026-11-30', 10, 100)], { vista: 'clientes' });
+  assert.equal(d.lotes.length, 1);
+  const l = d.lotes[0];
+  assert.equal(l.partida, 'L7');
+  assert.equal(l.partido, true);
+  assert.equal(l.q, 53);                       // 8 + 25 + 20
+  assert.equal(l.qP, 40);
+  cerca(l.promedio, 137);                      // 5.480 / 40
+  cerca(l.dif, 20 / 137 * 100);                // 14,6%
+  cerca(enLote(l, 'A').pos, (150 / 137 - 1) * 100);
+  // Contra los demás sin él: A → (1.680 + 2.600) / 32 = 133,75; 1.200 / 1.070 = 112,15.
+  cerca(cli(d, 'A').indice, 1200 / 1070 * 100);
+  cerca(cli(d, 'A').plata, 130);
+  cerca(cli(d, 'B').indice, 1680 / (3800 / 28 * 12) * 100);   // 103,16
+  cerca(cli(d, 'C').indice, 2600 / 2880 * 100);              // 90,28: los demás pagaron 144
+  cerca(cli(d, 'C').plata, -280);
+  assert.equal(cli(d, 'B').provisorio, true, '12 con precio de 25');
+  assert.equal(cli(d, 'A').provisorio, false);
+  assert.deepEqual(d.afuera.map((a) => a.clave + ': ' + a.motivo),
+    ['E: otros llevaron sus lotes, pero no en la misma semana', 'D: nadie más llevó sus lotes con precio']);
+  assert.equal(d.resumen.lotesConPrecio, 2);
+  cerca(d.resumen.cobertura, 40 / 52);
+  assert.equal(d.peor, 'C');
+  // El envase va en el rótulo porque la partida L7 salió en dos (caja y bin).
+  const g = correr([f('A', 'CAJA 10 KG', '2026-11-16', 8, 150), f('C', 'CAJA 10 KG', '2026-11-19', 20, 130), f('D', 'BIN', '2026-11-18', 2, 900)]).r(900);
+  assert.ok(textos(g.svg).some((t) => t.s === 'DURAZNO · AMARILLO · CAJA 10 KG'));
+  assert.ok(textos(r(900).svg).some((t) => t.s === 'C'), 'el nombre del de la ficha «el que más paga de menos»');
 });
 
 // ── LAS FICHAS DE ARRIBA ───────────────────────────────────────────────────────────
@@ -414,8 +562,11 @@ test('lo que trae el Excel no se cuela: nombres, partidas y productos con < " & 
   const filas = [];
   for (let i = 0; i < 3; i++) {
     const partida = '<b>9</b>' + i, producto = '<svg onload=x>';
-    filas.push(R({ cliente: malo, clave: 'MALO', remito: 'M' + i, partida, producto, precio: 120 }),
-      R({ cliente: 'B', remito: 'B' + i, partida, producto, precio: 100 }));
+    const envase = '<i>CAJA</i> "&\' 5 KG';
+    filas.push(R({ cliente: malo, clave: 'MALO', remito: 'M' + i, partida, producto, envase, precio: 120 }),
+      R({ cliente: 'B', remito: 'B' + i, partida, producto, envase, precio: 100 }),
+      // La misma partida en otro envase (con su veneno): el rótulo muestra el envase.
+      R({ cliente: 'C', remito: 'C' + i, partida, producto, envase: '<script>BIN</script>', precio: 50 }));
   }
   for (const vista of ['lotes', 'clientes']) {
     const { d, r } = correr(filas, { vista }, { seguidos: ['MALO'] });
@@ -425,7 +576,10 @@ test('lo que trae el Excel no se cuela: nombres, partidas y productos con < " & 
       assert.ok(!txt.includes('<img'), vista + ': se coló una etiqueta');
       assert.ok(!txt.includes('<svg onload'), vista + ': se coló el producto');
       assert.ok(!txt.includes('<b>9</b>'), vista + ': se coló la partida');
+      assert.ok(!txt.includes('<i>CAJA') && !txt.includes('<script'), vista + ': se coló el envase');
     }
+    assert.ok(d.lotes.every((l) => l.verEnvase), 'la partida salió en dos envases');
+    assert.ok(g.tabla.includes('&lt;i&gt;CAJA&lt;/i&gt; &quot;&amp;&#39; 5 KG'), 'el envase escrito como texto');
     assert.ok(g.svg.includes('&lt;img') && g.tabla.includes('&lt;img'));
     // En el globito (data-tip) las comillas también van escapadas: ningún atributo se corta.
     assert.ok(!/data-tip="[^"]*"[^ >]/.test(g.svg.replace(/data-tip="[^"]*"/g, 'data-tip=""')));
@@ -455,13 +609,19 @@ test('analizar es pura: no toca los renglones, no usa la hora ni el azar, y da s
 
 // ── EL ANCHO ───────────────────────────────────────────────────────────────────────
 test('se dibuja al ancho que llega (320 a 1800) y ningún texto se sale, ni en un teléfono', () => {
-  const nombres = ['DISTRIBUIDORA FRUTIHORTICOLA DEL OESTE SRL', 'ROMERO S.R.L.', 'BENDITA TIERRA SRL', 'AGRO JP S.A.S.'];
-  const filas = lotes(30, (i) => nombres.map((n, j) => ({ cliente: n, cantidad: 10 + i, precio: 100 + ((i + j) % 4) * 7 - 10,
-    producto: 'LNB 10 CUBETAS BANDEJA CARTON MUY LARGO', fecha: j % 2 ? '2026-11-03' : '2026-11-05' })));
+  const LARGO = 'BANDEJA <b>"&\' DE TELGOPOR CON FILM MUY MUY MUY LARGA';
+  const nombres = ['DISTRIBUIDORA FRUTIHORTICOLA DEL OESTE SRL', 'ROMERO S.R.L.', 'BENDITA TIERRA SRL', 'AGRO JP S.A.S.',
+    '<img src=x onerror=alert(1)> "&\' WWWWWWWWWWMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM'];
+  const filas = lotes(30, (i) => nombres.map((n, j) => ({ cliente: n, cantidad: 10 + i, precio: 100 + ((i + j) % 5) * 7 - 10,
+    producto: 'LNB 10 CUBETAS BANDEJA CARTON MUY LARGO', envase: LARGO, fecha: j % 2 ? '2026-11-03' : '2026-11-05' })))
+    // La misma partida en otro envase: el rótulo muestra el larguísimo (y lo tiene que recortar).
+    .concat(lotes(30, () => [{ cliente: 'OTRO', producto: 'LNB 10 CUBETAS BANDEJA CARTON MUY LARGO', remito: 'X' }]));
   for (const vista of ['lotes', 'clientes']) {
     for (const ancho of [200, 320, 360, 720, 1400, 1800, 5000]) {
-      const g = correr(filas, { vista }, { seguidos: nombres.slice(0, 3).map((n) => n.toUpperCase().replace(/[^A-Z0-9Ñ]+/g, ' ').trim()) }).r(ancho);
+      const g = correr(filas, { vista }, { seguidos: [nombres[0], nombres[1], nombres[4]] }).r(ancho);
       const W = Math.max(320, Math.min(1800, ancho));
+      // Con un producto tan largo el envase no entra en el rótulo (se corta con «…»), pero va en el globito.
+      if (vista === 'lotes') assert.ok(desEsc(/<g data-tip="([^"]*)"><rect x="0"/.exec(g.svg)[1]).includes(' · ' + LARGO), 'el envase en el globito del lote');
       assert.match(g.svg, new RegExp('^<svg [^>]*width="' + W + '"'), vista + ' a ' + ancho);
       for (const t of textos(g.svg)) {
         const w = A.anchoTexto(t.s, t.tam);

@@ -67,7 +67,7 @@
 //     afuera del 25-75 vuelve a ser el precio de uno solo.
 
 import {
-  ventanaDe, ventanaTxt, itemTxt, fmtDia, unidadCelda, dispersion, margenIndice,
+  ventanaDe, ventanaTxt, valorDeBulto, itemTxt, fmtDia, unidadCelda, dispersion, margenIndice,
   hashTexto, sumar, MIN_BULTOS_COMPARABLES, MIN_CELDAS, COBERTURA_MINIMA, NIVEL_MARGEN, nivelTxt,
   fmtNum, fmtPlata, fmtPlataCorta, fmtPct, fmtIndice, COLOR, esc, escTip, texto, svgDoc,
   anchoTexto, cortarTexto, escalaLineal, ejeX, ejeY, punto, tablaHtml, kpi,
@@ -173,18 +173,31 @@ export function semanaAnterior(lunes) {
 
 // El corredor con que se juzga a k en una celda (o el publicado, con k = null): la semana si
 // alcanza; si no, la semana con la anterior; si tampoco, null.
-function corredorPara(celda, previa, k) {
+function corredorPara(celda, previa, k, falta = null) {
   const s = corredorSemana(celda.rs, k);
   if (s.ok) return s;
-  return corredorDosSemanas(celda.rs, previa ? previa.rs : [], k);
+  const dos = corredorDosSemanas(celda.rs, previa ? previa.rs : [], k);
+  if (!dos && falta) { if (s.n >= MIN_CLIENTES) falta.bultos = true; else falta.clientes = true; }
+  return dos;
 }
 
+// El mínimo, dicho siempre entero: los clientes Y los bultos (un texto que nombra sólo a los
+// clientes es falso cuando lo que faltó fueron bultos).
+const MINIMO_TXT = MIN_CLIENTES + ' clientes con precio que sumen ' + MIN_BULTOS + ' bultos';
 const MOTIVO_SIN = 'todo sin precio todavía';
-function motivoAfuera(c, base) {
+// LA razón de que a un cliente con precio no se lo pudo juzgar nunca (regla 9: un motivo falso no
+// va). falta: { clientes, bultos } — en alguna semana faltaron otros clientes / había otros 4 o
+// más pero no sumaban los bultos. «Tampoco sumando la anterior» es cierto siempre: si alcanzaba,
+// se lo juzgaba.
+function motivoAfuera(c, base, falta = {}) {
   if (!(c.qP > 0)) return c.qRaro > 0 && !(c.qSin > 0) ? 'su precio quedó afuera por raro' : MOTIVO_SIN;
-  return base === 'elegidos'
-    ? 'nunca hubo otros ' + MIN_CLIENTES + ' elegidos con lo mismo la misma semana (ni sumando la anterior)'
-    : 'nunca hubo otros ' + MIN_CLIENTES + ' clientes con lo mismo la misma semana (ni sumando la anterior)';
+  const quienes = base === 'elegidos' ? 'elegidos' : 'clientes';
+  const que = falta.bultos && !falta.clientes
+    ? 'hubo otros ' + MIN_CLIENTES + ' ' + quienes + ' con precio en lo mismo la misma semana, pero entre ellos no llegaron a ' + MIN_BULTOS + ' bultos'
+    : falta.bultos
+      ? 'nunca hubo otros ' + MIN_CLIENTES + ' ' + quienes + ' con precio que sumaran ' + MIN_BULTOS + ' bultos de lo mismo la misma semana'
+      : 'nunca hubo otros ' + MIN_CLIENTES + ' ' + quienes + ' con precio en lo mismo la misma semana';
+  return que + ', y sumando la anterior tampoco alcanzó';
 }
 
 function nombreProducto(p) {
@@ -222,42 +235,50 @@ const corredor = {
     const base = ctx.base;
     const entra = (k) => base !== 'elegidos' || ctx.esSeguido(k);
     // Lo de cada cliente (lo remitido, con y sin precio): la misma cuenta que porCliente() de la
-    // base, sin lo que acá no se usa (el valor del bulto y los kilos, que son lo caro).
+    // base, sin los kilos, que acá no se usan y son lo caro (la herramienta tarda el doble).
+    // El volumen VALORIZADO (regla 5: un bin y una caja no son «2») sale de valorDeBulto() de la
+    // base, pedido una vez por celda y no por renglón: el valor de un bulto depende sólo del
+    // producto, el envase y la semana, que son la celda.
     const pc = new Map();
 
     // 1) Los renglones de cada celda (producto × envase × semana), de los que entran.
     const celdas = new Map(), productos = new Map();
     let noElegidos = 0;
     const vistos = new Set();
-    // El lunes de cada fecha, una vez por fecha (son pocas; los renglones, miles).
-    const lunes = new Map();
-    const semanaDe = (f) => { if (!lunes.has(f)) lunes.set(f, ventanaDe(f, 'semana')); return lunes.get(f); };
     for (const r of ctx.filas) {
       let o = pc.get(r.clave);
-      if (!o) { o = { clave: r.clave, nombre: ctx.nombre(r.clave), q: 0, qP: 0, qSin: 0, qRaro: 0 }; pc.set(r.clave, o); }
+      if (!o) { o = { clave: r.clave, nombre: ctx.nombre(r.clave), q: 0, qP: 0, qSin: 0, qRaro: 0, vv: 0 }; pc.set(r.clave, o); }
       o.q += r.q;
       if (r.conPrecio) o.qP += r.q; else if (r.raro) o.qRaro += r.q; else o.qSin += r.q;
       if (!entra(r.clave)) { if (!vistos.has(r.clave)) { vistos.add(r.clave); noElegidos++; } continue; }
-      const v = semanaDe(r.fecha);
+      const v = ventanaDe(r.fecha, 'semana');
       const prod = r.item + '|' + r.env;
       const k = prod + '|' + v;
       let c = celdas.get(k);
       if (!c) {
-        c = { key: k, prod, item: r.item, env: r.env, ventana: v, rs: [], qP: 0, qSin: 0, qRaro: 0 };
+        c = { key: k, prod, item: r.item, env: r.env, familia: r.familia, ventana: v, rs: [], qP: 0, qSin: 0, qRaro: 0, muestra: r, qCli: new Map() };
         celdas.set(k, c);
       }
       let p = productos.get(prod);
       if (!p) {
-        p = { prod, item: r.item, env: r.env, familia: r.familia, producto: r.producto, q: 0, qP: 0, qSin: 0, envases: new Map(), celdas: [] };
+        p = { prod, item: r.item, env: r.env, familia: r.familia, producto: r.producto, q: 0, qP: 0, qSin: 0, vv: 0, envases: new Map(), celdas: [] };
         productos.set(prod, p);
       }
       p.q += r.q;
+      c.qCli.set(r.clave, (c.qCli.get(r.clave) || 0) + r.q);
       p.envases.set(r.envase, (p.envases.get(r.envase) || 0) + r.q);
       if (r.conPrecio) { c.rs.push({ clave: r.clave, p: r.imp / r.q, q: r.q, imp: r.imp }); c.qP += r.q; p.qP += r.q; }
       else if (r.raro) c.qRaro += r.q;
       else { c.qSin += r.q; p.qSin += r.q; }
     }
-    for (const c of celdas.values()) c.rs.sort(porPrecio);
+    const valor = valorDeBulto(ctx);
+    for (const c of celdas.values()) {
+      c.rs.sort(porPrecio);
+      const vb = valor(c.muestra) || 0;
+      for (const [k, q] of c.qCli) { pc.get(k).vv += q * vb; productos.get(c.prod).vv += q * vb; }
+      delete c.muestra; delete c.qCli;
+    }
+    for (const o of pc.values()) o.cobPrecio = o.q > 0 ? o.qP / o.q : 0;
     // El nombre de cada producto: si el mismo producto viene en dos envases, va con el envase.
     const porItem = new Map();
     for (const p of productos.values()) porItem.set(p.item, (porItem.get(p.item) || 0) + 1);
@@ -273,12 +294,15 @@ const corredor = {
     const cli = (k) => {
       let o = clientes.get(k);
       if (!o) {
-        o = { clave: k, nombre: ctx.nombre(k), qJ: 0, qAprox: 0, por: ceros(), plata: 0, imp: 0, aObj: 0, cs: [] };
+        o = { clave: k, nombre: ctx.nombre(k), qJ: 0, qAprox: 0, por: ceros(), plata: 0, plataAprox: 0, imp: 0, aObj: 0, cs: [] };
         clientes.set(k, o);
       }
       return o;
     };
-    const tot = { qJ: 0, qAprox: 0, por: ceros(), plata: 0, imp: 0, aObj: 0 };
+    const tot = { qJ: 0, qAprox: 0, por: ceros(), plata: 0, plataAprox: 0, imp: 0, aObj: 0 };
+    const familiasJ = new Set();
+    // Por qué no se pudo juzgar a cada uno (para que el motivo de «afuera» sea LA razón).
+    const faltas = new Map();
     for (const c of celdas.values()) {
       const previa = celdas.get(c.prod + '|' + semanaAnterior(c.ventana)) || null;
       c.nClientes = cuantos(c.rs);
@@ -286,9 +310,11 @@ const corredor = {
       c.previa = previa ? previa.ventana : null;
       c.por = ceros(); c.qJ = 0; c.plata = 0; c.juzgados = new Map();
       for (const k of [...new Set(c.rs.map((x) => x.clave))].sort(cmp)) {
-        const cor = corredorPara(c, previa, k);
+        if (!faltas.has(k)) faltas.set(k, {});
+        const cor = corredorPara(c, previa, k, faltas.get(k));
         if (!cor) continue;
         const o = cli(k);
+        familiasJ.add(c.familia);
         const x = { q: 0, imp: 0, aObj: 0, por: ceros(), plata: 0, cor };
         for (const r of c.rs) {
           if (r.clave !== k) continue;
@@ -302,7 +328,7 @@ const corredor = {
         o.plata += x.plata; c.plata += x.plata; tot.plata += x.plata;
         o.qJ += x.q; c.qJ += x.q; tot.qJ += x.q;
         o.imp += x.imp; o.aObj += x.aObj; tot.imp += x.imp; tot.aObj += x.aObj;
-        if (cor.nivel === 'dos') { o.qAprox += x.q; tot.qAprox += x.q; }
+        if (cor.nivel === 'dos') { o.qAprox += x.q; tot.qAprox += x.q; o.plataAprox += x.plata; tot.plataAprox += x.plata; }
         o.cs.push({ key: c.key, ventana: c.ventana, imp: x.imp, aRef: x.aObj, qP: x.q });
       }
     }
@@ -312,10 +338,9 @@ const corredor = {
     const juzgados = [], afuera = [];
     for (const c of pc.values()) {
       if (!entra(c.clave)) continue;
-      c.cobPrecio = c.q > 0 ? c.qP / c.q : 0;
       const o = clientes.get(c.clave);
-      const comun = { clave: c.clave, nombre: c.nombre, q: c.q, qP: c.qP, qSin: c.qSin, qRaro: c.qRaro, cobPrecio: c.cobPrecio, seguido: ctx.esSeguido(c.clave) };
-      if (!o || !(o.qJ > 0)) { afuera.push({ ...comun, motivo: motivoAfuera(c, base) }); continue; }
+      const comun = { clave: c.clave, nombre: c.nombre, q: c.q, qP: c.qP, qSin: c.qSin, qRaro: c.qRaro, vv: c.vv, cobPrecio: c.cobPrecio, seguido: ctx.esSeguido(c.clave) };
+      if (!o || !(o.qJ > 0)) { afuera.push({ ...comun, motivo: motivoAfuera(c, base, faltas.get(c.clave)) }); continue; }
       o.cs.sort((a, b) => cmp(a.key, b.key));
       const ic = margenIndice(o.cs, { semilla: hashTexto('corredor|' + c.clave), sigma: disp });
       const pocaBase = o.qJ < MIN_BULTOS_COMPARABLES || o.cs.length < MIN_CELDAS;
@@ -324,7 +349,7 @@ const corredor = {
       const parte = {};
       for (const t of TRAMOS) parte[t.id] = o.por[t.id] / o.qJ;
       juzgados.push({
-        ...comun, qJ: o.qJ, qAprox: o.qAprox, por: o.por, parte, plata: o.plata, imp: o.imp, aObj: o.aObj,
+        ...comun, qJ: o.qJ, qAprox: o.qAprox, por: o.por, parte, plata: o.plata, plataAprox: o.plataAprox, imp: o.imp, aObj: o.aObj,
         cumplimiento: o.aObj > 0 ? o.imp / o.aObj * 100 : null, ic, nCeldas: o.cs.length,
         semanas: new Set(o.cs.map((x) => x.ventana)).size,
         pocaBase, provisorio, firme, solido: !pocaBase && firme && !provisorio,
@@ -342,7 +367,7 @@ const corredor = {
       p.guia = [...p.celdas].reverse().find((c) => c.corredor) || null;
       p.semanasConCorredor = p.celdas.filter((c) => c.corredor).length;
     }
-    listaProd.sort((a, b) => (b.qP - a.qP) || (b.q - a.q) || cmp(a.prod, b.prod));
+    listaProd.sort((a, b) => (b.vv - a.vv) || (b.q - a.q) || cmp(a.prod, b.prod));
 
     const qTot = sumar(juzgados, (x) => x.q) + sumar(afuera, (x) => x.q);
     const qP = sumar(juzgados, (x) => x.qP) + sumar(afuera, (x) => x.qP);
@@ -350,7 +375,7 @@ const corredor = {
     const vista = op.vista === 'productos' ? 'productos' : 'clientes';
     const tope = op.filas === 'todos' ? null : (Number(op.filas) > 0 ? Math.floor(Number(op.filas)) : FILAS_DEF);
     return {
-      vista, tope, base, noElegidos, nElegidos: ctx.seguidos.length,
+      vista, tope, base, noElegidos, nElegidos: ctx.seguidos.length, familiasJuzgadas: familiasJ.size,
       clientes: juzgados, afuera, productos: listaProd,
       tot: { ...tot, cumplimiento: tot.aObj > 0 ? tot.imp / tot.aObj * 100 : null, qTot, qP, qSin },
       hayFilas: ctx.filas.length > 0,
@@ -365,14 +390,21 @@ const corredor = {
       return sinDatos('No hay remitos para mirar', 'No hay remitos en lo que se está mirando. Probá con otras fechas u otra familia.');
     }
     const avisos = avisosDe(d);
-    if (!d.clientes.length) {
-      return resultado({ vacio: { titulo: 'No hay con qué armar el corredor', texto: textoVacio(d) },
-        tabla: tablaClientes(d, W), avisos });
-    }
-    const dib = d.vista === 'productos' ? dibujoProductos(d, W) : dibujoClientes(d, W);
-    if (!dib) {
-      return resultado({ vacio: { titulo: 'Ningún producto tuvo corredor', texto: 'Ninguna semana hubo ' + MIN_CLIENTES + ' clientes con precio en el mismo producto. Probá con más fechas.' },
-        tabla: tablaProductos(d, W), avisos });
+    // «Productos» se dibuja aunque no se haya podido juzgar a nadie: con 4 clientes justos la
+    // franja de la semana se publica (van todos), pero a cada uno le quedan 3 para juzgarlo.
+    let dib;
+    if (d.vista === 'productos') {
+      dib = dibujoProductos(d, W);
+      if (!dib) {
+        return resultado({ vacio: { titulo: 'Ningún producto tuvo corredor', texto: textoVacio(d, true) },
+          tabla: tablaProductos(d, W), avisos });
+      }
+    } else {
+      if (!d.clientes.length) {
+        return resultado({ vacio: { titulo: 'No hay con qué armar el corredor', texto: textoVacio(d) },
+          tabla: tablaClientes(d, W), avisos });
+      }
+      dib = dibujoClientes(d, W);
     }
     return resultado({
       svg: dib.svg, alto: dib.alto, kpis: kpisDe(d), avisos, notas: notasDe(d, dib), leyenda: dib.leyenda,
@@ -386,7 +418,9 @@ const corredor = {
 const FILA = 30, BARRA = 22, CABEZA = 38;
 
 function clientesVisibles(d) {
-  const porQ = d.clientes.slice().sort((a, b) => (b.qJ - a.qJ) || cmp(a.nombre, b.nombre) || cmp(a.clave, b.clave));
+  // «Los que más llevan»: por volumen VALORIZADO (cada bulto a lo que se pagó por lo mismo esa
+  // semana), no por bultos: un bin de sandía y una caja de damasco no son «2» (regla 5).
+  const porQ = d.clientes.slice().sort((a, b) => (b.vv - a.vv) || (b.qJ - a.qJ) || cmp(a.nombre, b.nombre) || cmp(a.clave, b.clave));
   const ven = new Set(porQ.filter((c, i) => d.tope == null || i < d.tope || c.seguido).map((c) => c.clave));
   return d.clientes.filter((c) => ven.has(c.clave))
     .sort((a, b) => (b.parte.rojo - a.parte.rojo) || (b.qJ - a.qJ) || cmp(a.nombre, b.nombre) || cmp(a.clave, b.clave));
@@ -602,7 +636,7 @@ function tipCliente(c) {
   l.push('Juzgados: ' + fmtNum(c.qJ) + ' bultos en ' + plural(c.nCeldas, unidadCelda('semana', 1), unidadCelda('semana', 2))
     + (c.qP > 0 ? ' (' + fmtPct(c.qJ / c.qP * 100) + ' de lo que tiene precio)' : ''));
   for (const t of TRAMOS) l.push(t.t + ': ' + fmtPct(c.parte[t.id] * 100) + ' (' + fmtNum(c.por[t.id]) + ' bultos)');
-  if (c.plata > 0.5) l.push('Faltó para llegar al piso: ' + fmtPlata(c.plata));
+  if (c.plata > 0.5) l.push(plataTxt(c));
   if (c.cumplimiento != null) l.push('Contra el objetivo: ' + fmtIndice(c.cumplimiento) + ' (' + fmtPct(c.cumplimiento - 100, 1, true) + ')');
   if (c.ic) l.push('Margen de error: entre ' + fmtIndice(c.ic.lo) + ' y ' + fmtIndice(c.ic.hi));
   if (c.qAprox > 0) l.push(fmtPct(c.qAprox / c.qJ * 100) + ' juzgado con la semana anterior (aproximado)');
@@ -611,19 +645,26 @@ function tipCliente(c) {
   l.push('Clic: abre su ficha');
   return l.join('\n');
 }
+// La plata que faltó, y cuánto de eso salió de un corredor aproximado (con la semana anterior):
+// la plata es literal contra el piso, pero ese piso es una estimación (regla 10).
+function plataTxt(c) {
+  return 'Faltó para llegar al piso: ' + fmtPlata(c.plata)
+    + (c.plataAprox > 0.5 ? ' (' + (c.plataAprox >= c.plata - 0.5 ? 'todo' : fmtPlata(c.plataAprox)) + ' estimado con la semana anterior)' : '');
+}
 function tipTramo(c, t) {
   return [c.nombre + ' · ' + t.t,
     fmtPct(c.parte[t.id] * 100) + ' de sus bultos juzgados (' + fmtNum(c.por[t.id]) + ' de ' + fmtNum(c.qJ) + ')']
-    .concat(t.id === 'rojo' && c.plata > 0.5 ? ['Faltó para llegar al piso: ' + fmtPlata(c.plata)] : [])
+    .concat(t.id === 'rojo' && c.plata > 0.5 ? [plataTxt(c)] : [])
+    .concat(c.cumplimiento != null ? ['Contra el objetivo: ' + fmtIndice(c.cumplimiento) + ' (' + fmtPct(c.cumplimiento - 100, 1, true) + ')'] : [])
     .concat(c.solido ? [] : ['⚠ ' + confianzaTxt(c)], ['Clic: abre su ficha']).join('\n');
 }
 function tipPlata(c) {
   return [c.nombre, c.plata > 0.5
-    ? 'Faltó para llegar al piso: ' + fmtPlata(c.plata) + ' (lo que habrían pagado sus ' + fmtNum(c.por.rojo) + ' bultos en rojo al precio del piso, menos lo que pagaron)'
+    ? plataTxt(c) + '\nEs lo que habrían pagado sus ' + fmtNum(c.por.rojo) + ' bultos en rojo al precio del piso, menos lo que pagaron'
     : 'Ningún bulto debajo del piso', 'Clic: abre su ficha'].join('\n');
 }
 function tipGuia(p) {
-  if (!p.guia) return p.nombre + '\nNinguna semana hubo ' + MIN_CLIENTES + ' clientes con precio (ni sumando la anterior)';
+  if (!p.guia) return p.nombre + '\nNinguna semana hubo ' + MINIMO_TXT + ', y sumando la anterior tampoco alcanzó';
   const g = p.guia, k = g.corredor;
   return [p.nombre, 'Lo que pagaron los clientes la última semana con datos (' + ventanaTxt(g.ventana, 'semana') + '):',
     'piso ' + fmtPlata(k.piso) + ' · objetivo ' + fmtPlata(k.objetivo) + ' · techo ' + fmtPlata(k.techo),
@@ -682,7 +723,7 @@ function avisosDe(d) {
   const av = [];
   if (d.base === 'elegidos') {
     av.push('Se compara **sólo entre los clientes elegidos**: el corredor se arma con lo que pagaron ellos y cada uno se juzga contra los otros elegidos.'
-      + (d.noElegidos > 0 ? ' Los otros ' + plural(d.noElegidos, 'cliente no entra', 'clientes no entran') + '.' : '')
+      + (d.noElegidos === 1 ? ' El otro cliente no entra.' : d.noElegidos > 1 ? ' Los otros ' + fmtNum(d.noElegidos) + ' clientes no entran.' : '')
       + ' Hacen falta ' + (MIN_CLIENTES + 1) + ' elegidos o más que lleven lo mismo la misma semana.');
   }
   const T = d.tot;
@@ -692,11 +733,17 @@ function avisosDe(d) {
   }
   if (T.qJ > 0 && T.qAprox / T.qJ > 0.2) {
     av.push('**' + fmtPct(T.qAprox / T.qJ * 100) + ' de los bultos juzgados** se juzgó con la semana anterior sumada, porque esa semana no hubo otros '
-      + MIN_CLIENTES + ' clientes con precio: es **aproximado**.');
+      + MINIMO_TXT + ': es **aproximado**.');
+  }
+  // Regla 5: si lo juzgado es de familias distintas, las barras y las fichas suman bultos que no
+  // son iguales (un bin y una caja cuentan uno cada uno). Se dice.
+  if (d.familiasJuzgadas > 1) {
+    av.push('Lo juzgado es de **' + fmtNum(d.familiasJuzgadas) + ' familias**: ' + (d.vista === 'clientes' ? 'las partes de cada barra y la ficha «Debajo del piso» cuentan' : 'la ficha «Debajo del piso» cuenta')
+      + ' bultos, y un bin y una caja cuentan uno cada uno. Para leer el % de una familia, elegila arriba. La plata sí se puede sumar.');
   }
   const vis = d.vista === 'clientes' ? clientesVisibles(d) : [];
   if (vis.length && vis.filter((c) => !c.solido).length > vis.length / 2) {
-    av.push('Más de la mitad de las barras son **huecas** (poca base, mucho sin precio todavía, o una diferencia que puede ser casualidad). Con más fechas la comparación se afirma.');
+    av.push('Más de la mitad de las barras son **huecas**: poca base, mucho sin precio todavía, o un precio tan parecido al de los demás que la diferencia puede ser casualidad. No decidir con ellas.');
   }
   for (const f of d.faltan) av.push('**' + f.nombre + '** (elegido) no tiene remitos en lo que se está mirando.');
   for (const a of d.afuera) if (a.seguido) av.push('**' + a.nombre + '** (elegido) no se pudo juzgar: ' + a.motivo + '.');
@@ -710,12 +757,12 @@ function notasDe(d, dib) {
       .sort((a, b) => (b.parte.rojo - a.parte.rojo) || cmp(a.clave, b.clave));
     notas.push(mitad.length
       ? '**Más de la mitad debajo del piso** (con base firme): ' + mitad.slice(0, 5).map((c) => c.nombre + ' (' + fmtPct(c.parte.rojo * 100) + ')').join(', ')
-        + (mitad.length > 5 ? ' y ' + (mitad.length - 5) + ' más' : '') + '. Ahí está la plata que queda en la mesa.'
+        + (mitad.length > 5 ? ' y ' + fmtNum(mitad.length - 5) + ' más' : '') + '. Ahí está la plata que queda en la mesa.'
       : 'Ningún cliente con base firme compró más de la mitad debajo del piso.');
   } else {
     notas.push('**La franja es la de todos los clientes**; a cada uno se lo juzga con la de los demás, sin él: por eso un punto justo en el borde puede ser rojo.');
     const sinCorr = d.productos.filter((p) => !p.semanasConCorredor).length;
-    if (sinCorr) notas.push(plural(sinCorr, 'producto no tuvo', 'productos no tuvieron') + ' corredor ninguna semana (menos de ' + MIN_CLIENTES + ' clientes con precio): ' + (sinCorr === 1 ? 'está' : 'están') + ' en la tabla.');
+    if (sinCorr) notas.push(plural(sinCorr, 'producto no tuvo', 'productos no tuvieron') + ' corredor ninguna semana (nunca hubo ' + MINIMO_TXT + '): ' + (sinCorr === 1 ? 'está' : 'están') + ' en la tabla.');
     if (d.seguidos.length > MAX_PUNTOS) {
       const nombre = (k) => ([...d.clientes, ...d.afuera, ...d.faltan].find((c) => c.clave === k) || { nombre: k }).nombre;
       const otros = d.seguidos.slice(MAX_PUNTOS).map(nombre);
@@ -728,18 +775,21 @@ function notasDe(d, dib) {
   notas.push('**El corredor muestra lo que se hizo, no lo que se podría lograr:** si todos venden barato, el piso queda bajo. Conviene mirarlo al lado del Mercado Central.');
   notas.push('**Un rojo puede ser calidad:** si esa partida era de otra calidad, mirala en «Mismo lote». Y los pisos se ponen de a poco: de golpe, dejan en riesgo muchas ventas.');
   const T = d.tot;
-  if (T.qJ > 0 && T.qAprox > 0 && T.qAprox / T.qJ <= 0.2) notas.push(fmtPct(T.qAprox / T.qJ * 100) + ' de los bultos juzgados usó la semana anterior sumada (aproximado), porque esa semana no hubo otros ' + MIN_CLIENTES + ' clientes con precio.');
-  if (dib.ocultos > 0 && d.vista === 'clientes') notas.push('Se ven los ' + d.tope + ' clientes con más bultos juzgados y los elegidos; los otros ' + dib.ocultos + ' están en la tabla.');
+  if (T.qJ > 0 && T.qAprox > 0 && T.qAprox / T.qJ <= 0.2) notas.push(fmtPct(T.qAprox / T.qJ * 100) + ' de los bultos juzgados usó la semana anterior sumada (aproximado), porque esa semana no hubo otros ' + MINIMO_TXT + '.');
+  if (dib.ocultos > 0 && d.vista === 'clientes') notas.push('Se ven los ' + fmtNum(d.tope) + ' clientes que más llevan (cada bulto a lo que valía esa semana) y los elegidos; los otros ' + fmtNum(dib.ocultos) + ' están en la tabla.');
   return notas;
 }
 
-function textoVacio(d) {
-  if (d.base === 'elegidos' && d.nElegidos < MIN_CLIENTES + 1) {
-    return 'Comparando «sólo entre los elegidos» hacen falta al menos ' + (MIN_CLIENTES + 1) + ' clientes elegidos que lleven lo mismo la misma semana (el cliente y otros ' + MIN_CLIENTES + '). Elegí más, o compará contra todos.';
+// publicar: el corredor de la semana (con todos) y no el de juzgar a uno (con los demás).
+function textoVacio(d, publicar = false) {
+  const n = publicar ? MIN_CLIENTES : MIN_CLIENTES + 1;
+  if (d.base === 'elegidos' && d.nElegidos < n) {
+    return 'Comparando «sólo entre los elegidos» hacen falta al menos ' + n + ' clientes elegidos que lleven lo mismo la misma semana'
+      + (publicar ? '' : ' (el cliente y otros ' + MIN_CLIENTES + ')') + '. Elegí más, o compará contra todos.';
   }
   if (!(d.tot.qP > 0)) return 'Todo lo que hay en lo que se está mirando está sin precio todavía (consignación sin liquidar): cuenta en lo remitido, pero no hay precios para armar el corredor.';
-  if (d.afuera.length === 1) return 'Hay un solo cliente en lo que se está mirando: no hay con quién armarle el corredor. Probá con más fechas o con todas las familias.';
-  return 'Ninguna semana hubo otros ' + MIN_CLIENTES + ' clientes con precio en el mismo producto (ni sumando la semana anterior). Probá con más fechas o con todas las familias.';
+  if (d.afuera.length + d.clientes.length === 1) return 'Hay un solo cliente en lo que se está mirando: no hay con quién armarle el corredor. Probá con más fechas o con todas las familias.';
+  return 'Ninguna semana hubo ' + (publicar ? '' : 'otros ') + MINIMO_TXT + ' en el mismo producto, y sumando la semana anterior tampoco alcanzó. Probá con más fechas o con todas las familias.';
 }
 
 // ══ LAS TABLAS GEMELAS ══════════════════════════════════════════════════════════════════
@@ -858,7 +908,7 @@ function tablaProductos(d, W) {
       valor: (f) => (f.c.qJ > 0 ? fmtPct(f.c.por.rojo / f.c.qJ * 100) : '—'),
       celda: (f) => (f.c.qJ > 0 ? { t: fmtPct(f.c.por.rojo / f.c.qJ * 100), tip: fmtNum(f.c.por.rojo) + ' de ' + fmtNum(f.c.qJ) + ' bultos juzgados' } : '—') },
     { t: 'Cómo se armó', a: 'l', partir: true, valor: como,
-      celda: (f) => ({ t: como(f), tip: !f.k ? 'Hacen falta ' + MIN_CLIENTES + ' clientes con precio y ' + MIN_BULTOS + ' bultos (o sumando la semana anterior)' : como(f) }) },
+      celda: (f) => ({ t: como(f), tip: !f.k ? 'Hacen falta ' + MINIMO_TXT + ' (o sumando la semana anterior)' : como(f) }) },
   ];
   return tablaQueEntra(W, cols, filas, { vacio: 'No hay productos en lo que se está mirando' });
 }

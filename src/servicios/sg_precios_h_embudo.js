@@ -30,16 +30,20 @@
 //     se dibuja.) Cuenta celdas y no bultos sueltos: los bultos de una misma semana se parecen
 //     entre sí. Diez celdas parejas valen 10; diez donde una pesa el 90%, poco más de 1.
 //   · DISPERSIÓN TÍPICA σ: cuánto salta el precio de un cliente de una celda a otra
-//     ALREDEDOR DE SU PROPIO NIVEL, juntando a todos los clientes (la varianza «dentro» de
-//     cada cliente, con la corrección por grados de libertad: cada cliente gasta uno en su
-//     propio nivel). NO se mide alrededor de 100: el que paga siempre 10% más no «salta», es
-//     así, y eso es justo lo que se quiere encontrar. Medida alrededor de 100 (como pedía la
-//     especificación), σ mezclaría las diferencias de verdad con la casualidad: en los datos de
-//     prueba daba 10,1% en vez de 5,5%, el embudo salía casi el doble de ancho y escondía a
-//     más de la mitad de los que pagan distinto (marcaba 14 en vez de 32).
-//   · EL EMBUDO para una base n: 100·exp(±z·σ/√n), z = 1,96 (95%) y 3,09 (99,8%). Con ~50
-//     clientes, al 95% caen afuera unos 2 ó 3 por casualidad; al 99,8%, ninguno: por eso las
-//     dos curvas.
+//     ALREDEDOR DE SU PROPIO NIVEL, juntando a todos los clientes. Es la de la base,
+//     dispersion().celdas (la misma que pone el piso del margen de la matriz): varianza «dentro»
+//     de cada cliente, con la corrección por grados de libertad. NO se mide alrededor de 100: el
+//     que paga siempre 10% más no «salta», es así, y eso es justo lo que se quiere encontrar.
+//     Medida alrededor de 100, σ mezclaría las diferencias de verdad con la casualidad: en los
+//     datos de prueba daba 10,1% en vez de 5,5% y escondía a más de la mitad de los que pagan
+//     distinto. (Hasta la revisión del 12/12 el embudo tenía su propia cuenta, que juntaba a los
+//     clientes pesando sus grados de libertad en vez de su plata: daba lo mismo salvo décimas.)
+//     NO se usa sigmaModerada (el σ de cada cliente completado con el de la cartera): el embudo
+//     es UNA curva para todos, y eso pide una sola casualidad. Con la de cada cliente, cada uno
+//     tendría su propio embudo y no habría curva que dibujar.
+//   · EL EMBUDO para una base n: 100·exp(±z·σ/√n), z = el del margen de la base (NIVEL_MARGEN,
+//     95%) y 3,09 (99,8%). Con ~50 clientes, al 95% caen afuera unos 2 ó 3 por casualidad; al
+//     99,8%, ninguno: por eso las dos curvas.
 //
 // «EMBUDO: AJUSTADO» (lo normal). La cuenta de arriba supone que cada celda es independiente
 // de las otras. Si los productos de una misma semana de un cliente se mueven juntos (le tocó
@@ -66,28 +70,41 @@
 // POCA BASE (menos de 3 celdas o de 20 bultos comparables, la regla de la base): se dibujan
 // huecos y no reciben veredicto, caigan donde caigan. Una celda sola puede ser una partida de
 // otra calidad, y con tan poco el supuesto de que la casualidad «se porta normal» no aguanta.
+// PROVISORIO (más de la mitad de sus bultos sin precio todavía, o.provisorio de la base): lo
+// mismo. Lo que se liquida primero no tiene por qué parecerse a lo que falta, y eso no es
+// casualidad que el embudo pueda medir.
+//
+// En pantalla no se dice «celda»: se dice «producto-semana» (unidadCelda de la base).
 
 import {
   comparables, porCliente, sumar, fmtNum, fmtPlata, fmtPlataCorta, fmtPct, fmtIndice, escalaLineal, escalaLog,
   ejeX, ejeY, lineaRef, punto, texto, ubicarEtiquetas, svgDoc, tablaHtml, kpi, resultado, COLOR,
-  corto, esc, anchoTexto,
+  corto, esc, anchoTexto, unidadCelda, NIVEL_MARGEN, zDe as zNivel, MIN_CELDAS, MIN_BULTOS_COMPARABLES,
+  TABLA_ANGOSTA,
 } from './sg_precios_analisis.js';
 
-export const Z95 = 1.96;
-export const Z998 = 3.09;
+// La curva de adentro es el MISMO nivel que el margen de la matriz (95%); la de afuera, la de
+// Spiegelhalter (99,8%, unos «3 desvíos»).
+export const Z95 = zNivel(NIVEL_MARGEN);
+export const Z998 = zNivel(0.998);
+export const P95 = fmtPct(NIVEL_MARGEN * 100, 1).replace(/,0%$/, '%');   // «95%»
+export const P998 = fmtPct(99.8, 1);                                       // «99,8%»
 export const RECORTE = 0.1;         // Spiegelhalter: el 10% de cada punta, recortado
 export const MIN_CLIENTES = 5;      // menos clientes que esto, φ no se puede medir
 export const POCOS_GL = 10;         // menos «celdas repetidas» que esto, la casualidad es aproximada
 
 const MODOS = ['si', 'no', 'comun'];
+const POCA = 'Poca base: no alcanza para decir';
+const PROVISORIO = 'Provisorio: falta precio en más de la mitad';
 export const VEREDICTOS = {
   casualidad: { mas: 'Paga más, de verdad', menos: 'Paga menos, de verdad', adentro: 'Puede ser casualidad',
-    poca: 'Poca base: no alcanza para decir' },
+    poca: POCA, provisorio: PROVISORIO },
   comun: { mas: 'Paga más que lo común', menos: 'Paga menos que lo común', adentro: 'Dentro de lo común',
-    poca: 'Poca base: no alcanza para decir' },
+    poca: POCA, provisorio: PROVISORIO },
 };
-const UNIDAD = { dia: 'producto × día', semana: 'producto × semana', mes: 'producto × mes', periodo: 'por producto' };
 const QUE = { dia: 'días', semana: 'semanas', mes: 'meses', periodo: 'momentos' };
+const MISMO = { dia: 'un mismo día', semana: 'una misma semana', mes: 'un mismo mes', periodo: 'un mismo momento' };
+const pocaTxt = (m) => 'menos de ' + MIN_CELDAS + ' ' + unidadCelda(m, MIN_CELDAS) + ' o de ' + MIN_BULTOS_COMPARABLES + ' bultos comparables';
 
 // ══ LAS CUENTAS (puras: se prueban sueltas) ═════════════════════════════════════════
 const salto = (c) => Math.log(c.precio / c.ref);
@@ -108,22 +125,16 @@ function mediaPesada(cs) {
   return A > 0 ? sumar(cs, (c) => c.aRef * salto(c)) / A : 0;
 }
 
-// La casualidad: cuánto salta cada celda alrededor del nivel de SU cliente, juntando a todos.
-// grupos: [[celda, ...], ...] — uno por cliente. Devuelve σ (en logaritmo: 0,05 ≈ 5%) y los
-// grados de libertad con que se midió (Σ(n−1)): sin ninguno, σ es null.
-export function dispersionDentro(grupos) {
-  let num = 0, gl = 0;
+// Con cuántos «grados de libertad» se midió la casualidad (la σ es la de la base,
+// dispersion().celdas): cada cliente con dos celdas o más aporta su base efectiva menos una
+// (gasta una en su propio nivel). Con menos de POCOS_GL, el embudo es aproximado.
+export function gradosDe(grupos) {
+  let gl = 0;
   for (const cs0 of grupos || []) {
     const cs = (cs0 || []).filter(celdaValida);
-    if (cs.length < 2) continue;
-    const A = sumar(cs, (c) => c.aRef);
-    const n = baseEfectiva(cs);
-    const m = mediaPesada(cs);
-    // n·Σa(x−m)²/A es (n−1) veces la varianza insesgada con pesos de confiabilidad.
-    num += n * sumar(cs, (c) => c.aRef * (salto(c) - m) ** 2) / A;
-    gl += n - 1;
+    if (cs.length >= 2) gl += baseEfectiva(cs) - 1;
   }
-  return gl > 1e-9 ? { sigma: Math.sqrt(Math.max(0, num / gl)), gl } : { sigma: null, gl: 0 };
+  return gl;
 }
 
 // Los límites del embudo para una base n.
@@ -212,9 +223,11 @@ export function phiEntre(puntos, sigma) {
   return zs.length >= MIN_CLIENTES ? phiRecortado(zs) : null;
 }
 
-function motivoAfuera(c) {
+// El motivo tiene que ser LA razón. Con «sólo los elegidos», el que se queda sin con quién
+// compararse es porque ningún OTRO ELEGIDO llevó lo mismo (los demás quizá sí).
+function motivoAfuera(c, base) {
   if (!(c.qP > 0)) return c.qRaro > 0 && !(c.qSin > 0) ? 'sus precios quedaron afuera por raros' : 'todo sin precio todavía';
-  return 'nadie más llevó lo mismo en el mismo momento';
+  return base === 'elegidos' ? 'ningún otro elegido llevó lo mismo en el mismo momento' : 'nadie más llevó lo mismo en el mismo momento';
 }
 
 const lleno = (p) => p.veredicto === 'mas' || p.veredicto === 'menos';
@@ -232,10 +245,10 @@ const embudo = {
   pregunta: '¿Qué diferencias de precio son de verdad y cuáles pueden ser casualidad, según cuánta base hay detrás?',
   comoSeLee: [
     'Cada punto es un cliente. **Hacia arriba**, paga más que los demás por el mismo producto en el mismo momento (100 = lo que pagan los demás). **Hacia la derecha**, más base: más semanas y productos comparados.',
-    'Las dos curvas son el **embudo**: hasta dónde puede llegar un cliente **por pura casualidad** con esa base. La cortada es el 95%; la punteada, el 99,8%. La zona sombreada es lo que queda adentro del 95%.',
+    'Las dos curvas son el **embudo**: hasta dónde puede llegar un cliente **por pura casualidad** con esa base. La cortada es el ' + P95 + '; la punteada, el ' + P998 + '. La zona sombreada es lo que queda adentro del ' + P95 + '.',
     'El embudo **se angosta hacia la derecha**: con poca base, una diferencia grande puede ser casualidad; con mucha, hasta una chica es de verdad.',
-    'Punto **lleno**: cae afuera del embudo y la diferencia es de verdad (verde azulado, paga más; rojo, paga menos). Punto **hueco gris**: cae adentro y puede ser casualidad, o tiene poca base.',
-    'Con muchos clientes, alguno cae afuera del 95% por casualidad; afuera del **99,8%** ya no hay duda.',
+    'Punto **lleno**: cae afuera del embudo y la diferencia es de verdad (verde azulado, paga más; rojo, paga menos). Punto **hueco gris**: cae adentro y puede ser casualidad, tiene poca base, o le falta precio a más de la mitad de lo que llevó (provisorio).',
+    'Con muchos clientes, alguno cae afuera del ' + P95 + ' por casualidad; afuera del **' + P998 + '** ya no hay duda.',
     '**Ajustado** (lo normal) abre el embudo si los productos de una misma semana de un cliente se mueven juntos: la casualidad es más grande de lo que parece. **Contra lo común** lo abre hasta lo normal entre clientes y marca sólo a los que se salen de eso: adentro no quiere decir que pague igual.',
     'Un clic en un punto abre la ficha del cliente, producto por producto.',
   ],
@@ -256,7 +269,7 @@ const embudo = {
       if (ctx.base === 'elegidos' && !ctx.esSeguido(c.clave)) { noElegidos++; continue; }
       const o = comp.get(c.clave);
       if (!o || o.indice == null) {
-        afuera.push({ clave: c.clave, nombre: c.nombre, q: c.q, qP: c.qP, qSin: c.qSin, motivo: motivoAfuera(c) });
+        afuera.push({ clave: c.clave, nombre: c.nombre, q: c.q, qP: c.qP, qSin: c.qSin, motivo: motivoAfuera(c, ctx.base) });
         continue;
       }
       const cs = o.celdas.filter(celdaValida);
@@ -264,11 +277,15 @@ const embudo = {
       puntos.push({
         clave: c.clave, nombre: c.nombre, q: c.q, qP: c.qP, qSin: c.qSin,
         indice: o.indice, brecha: o.brecha, qComp: o.qComp, nCeldas: cs.length, cobertura: o.cobertura,
-        nef: baseEfectiva(cs), pocaBase: !!o.pocaBase, seguido: ctx.esSeguido(c.clave),
+        nef: baseEfectiva(cs), pocaBase: !!o.pocaBase, provisorio: !!o.provisorio, cobPrecio: o.cobPrecio,
+        seguido: ctx.esSeguido(c.clave), firmeMatriz: !!o.solido,
       });
     }
 
-    const disp = dispersionDentro(grupos);
+    // La casualidad es la de la base (la misma que el piso del margen de la matriz).
+    const gl = gradosDe(grupos);
+    const s0 = comp.dispersion ? comp.dispersion.celdas : null;
+    const disp = s0 != null && gl > 1e-9 ? { sigma: s0, gl } : { sigma: null, gl: 0 };
     const ruido = disp.sigma > 0 ? phiRuido(grupos, disp.sigma) : { phi: null, k: 0 };
     const sigmaAjustada = disp.sigma == null ? null : disp.sigma * Math.sqrt(Math.max(1, ruido.phi == null ? 1 : ruido.phi));
     // Contra lo común: σ·√φ = √(promedio recortado de ln²(índice/100)·n), que no depende de σ.
@@ -285,7 +302,7 @@ const embudo = {
       p.z = zDe(p.indice, p.nef, sigmaUsada);
       p.lado = p.indice > p.lim95.hi ? 'mas' : p.indice < p.lim95.lo ? 'menos' : null;
       p.muyClaro = p.indice > p.lim998.hi || p.indice < p.lim998.lo;
-      p.veredicto = p.pocaBase ? 'poca' : (p.lado || 'adentro');
+      p.veredicto = p.pocaBase ? 'poca' : p.provisorio ? 'provisorio' : (p.lado || 'adentro');
     }
 
     const de = (v) => puntos.filter((p) => p.veredicto === v);
@@ -294,7 +311,11 @@ const embudo = {
       menos: { n: de('menos').length, brecha: sumar(de('menos'), (p) => p.brecha) },
       adentro: de('adentro').length,
       poca: de('poca').length,
+      provisorio: de('provisorio').length,
       muyClaro: puntos.filter((p) => lleno(p) && p.muyClaro).length,
+      // Los que la matriz ve distinto (firme allá y hueco acá, o al revés): se nombran en una nota.
+      distintosMatriz: modo === 'comun' ? [] : puntos.filter((p) => p.veredicto !== 'sinmedir' && lleno(p) !== p.firmeMatriz)
+        .sort((a, b) => (b.q - a.q) || a.clave.localeCompare(b.clave)).map((p) => ({ clave: p.clave, nombre: p.nombre, aca: lleno(p) })),
     };
 
     // El ejemplo para las notas: el más apartado de los que PUEDEN ser casualidad, contra el
@@ -321,7 +342,8 @@ const embudo = {
 
   dibujar(d, { ancho = 900 } = {}) {
     const V = VEREDICTOS[d.modo === 'comun' ? 'comun' : 'casualidad'];
-    const tabla = tablaEmbudo(d, V);
+    const W = Math.max(320, Math.min(1800, Math.round(Number(ancho) || 900)));
+    const tabla = tablaEmbudo(d, V, W);
     const avisos = avisosDe(d);
     if (!d.puntos.length) {
       let t;
@@ -333,12 +355,11 @@ const embudo = {
     if (d.sigmaUsada == null) {
       return resultado({
         vacio: { titulo: 'Todavía no se puede medir la casualidad',
-          texto: 'Para saber cuánto salta el precio por casualidad hace falta que algún cliente tenga al menos dos celdas comparables (el mismo producto en dos ' + QUE[d.momento] + ', o dos productos). Probá con más fechas.' },
+          texto: 'Para saber cuánto salta el precio por casualidad hace falta que algún cliente tenga al menos dos ' + unidadCelda(d.momento, 2) + ' comparables (el mismo producto en dos ' + QUE[d.momento] + ', o dos productos). Probá con más fechas.' },
         tabla, avisos,
       });
     }
 
-    const W = Math.max(320, Math.min(1800, Math.round(Number(ancho) || 900)));
     const H = Math.round(Math.max(360, Math.min(640, W * 0.56)));
     const angosto = W < 560;
     const M = { l: angosto ? 54 : 66, r: angosto ? 10 : 18, t: 24, b: 54 };
@@ -383,8 +404,8 @@ const embudo = {
 
     s += ejeY(sy, { x: X0, x1: X1, ticks: sy.ticks(angosto ? 5 : 6), fmt: (v) => fmtNum(v), titulo: 'Precio comparable (100 = los demás)' });
     const fmtX = (v) => fmtNum(v, v < 10 && Math.abs(v % 1) > 1e-9 ? 1 : 0);
-    const tLargo = 'Base comparable: celdas ' + UNIDAD[d.momento] + (log ? ' (escala logarítmica)' : '');
-    const tCorto = 'Base: celdas ' + UNIDAD[d.momento];
+    const tLargo = 'Base comparable: ' + unidadCelda(d.momento, 2) + (log ? ' (escala logarítmica)' : '');
+    const tCorto = 'Base: ' + unidadCelda(d.momento, 2);
     s += ejeX(sx, { y: Y1, y0: Y0, ticks: log ? sx.ticks() : sx.ticks(angosto ? 4 : 6), fmt: fmtX,
       titulo: anchoTexto(tLargo, 11.5) <= X1 - X0 ? tLargo : tCorto });
 
@@ -446,7 +467,7 @@ const embudo = {
       const [x, y] = pos.get(p.clave);
       const color = p.veredicto === 'mas' ? COLOR.mas : p.veredicto === 'menos' ? COLOR.menos : COLOR.neutro;
       const fuera = p.indice > ymax || p.indice < ymin;
-      s += punto(x, y, { r: 5.5, color, hueco: !lleno(p), tip: tipEmbudo(p, V, fuera), clave: p.clave });
+      s += punto(x, y, { r: 5.5, color, hueco: !lleno(p), tip: tipEmbudo(p, V, fuera, d.momento), clave: p.clave });
       if (fuera) s += texto(x + 9, y + 4, p.indice > ymax ? '▲' : '▼', { tam: 10, color: COLOR.tinta2 });
     }
 
@@ -467,7 +488,7 @@ const embudo = {
       return '';
     };
     const rotularPar = (a, b, txt) => rotular(a, txt, true) || rotular(b, txt, false) || rotular(a, txt, true, true) || rotular(b, txt, false, true);
-    const rot = rotularPar(c998a, c998b, '99,8%') + rotularPar(c95a, c95b, '95%');
+    const rot = rotularPar(c998a, c998b, P998) + rotularPar(c95a, c95b, P95);
     s += et100 + rot;
 
     // Los nombres de algunos: los elegidos, los que caen afuera del 99,8% y los 6 de más volumen.
@@ -484,7 +505,16 @@ const embudo = {
     d.puntos.filter((p) => lleno(p) && p.muyClaro).sort((a, b) => (Math.abs(b.z) - Math.abs(a.z)) || a.clave.localeCompare(b.clave)).forEach(sumarCand);
     const importantes = new Set(cand.map((c) => c.clave));
     porQ.slice(0, 6).forEach(sumarCand);
-    const puestas = ubicarEtiquetas(cand, { x0: X0 + 2, y0: Y0 + 2, x1: X1 - 2, y1: Y1 - 2 }, ocupados);
+    // Los nombres tampoco se ponen arriba de una curva (se leía «CLIENTE 19» tachado por el 99,8%):
+    // cada tramo de curva es una cajita ocupada.
+    const tramos = [];
+    for (const pts of curvas) {
+      for (let i = 1; i < pts.length; i++) {
+        const [xa, ya] = pts[i - 1], [xb, yb] = pts[i];
+        tramos.push({ x: Math.min(xa, xb), y: Math.min(ya, yb) - 1, w: Math.abs(xb - xa) + 0.01, h: Math.abs(yb - ya) + 2 });
+      }
+    }
+    const puestas = ubicarEtiquetas(cand, { x0: X0 + 2, y0: Y0 + 2, x1: X1 - 2, y1: Y1 - 2 }, ocupados.concat(tramos));
     for (const e of puestas) s += texto(e.x, e.y, e.texto, { tam: 11, color: COLOR.tinta, ancla: e.ancla, halo: true, clase: 'cpr-lbl-pt' });
     const sinNombre = [...importantes].filter((k) => !puestas.some((e) => e.clave === k)).length;
 
@@ -496,38 +526,44 @@ const embudo = {
       svg, alto: H, kpis: kpisDe(d, V), tabla, avisos, notas: notasDe(d, V, sinNombre),
       leyenda: d.modo === 'comun'
         ? [{ color: COLOR.mas, t: 'Paga más que lo común' }, { color: COLOR.menos, t: 'Paga menos que lo común' },
-          { color: COLOR.neutro, hueco: true, t: 'Hueco: dentro de lo común, o poca base' }]
+          { color: COLOR.neutro, hueco: true, t: 'Hueco: dentro de lo común, poca base o provisorio' }]
         : [{ color: COLOR.mas, t: 'Paga más, de verdad (afuera del embudo)' }, { color: COLOR.menos, t: 'Paga menos, de verdad' },
-          { color: COLOR.neutro, hueco: true, t: 'Hueco: adentro del embudo (puede ser casualidad), o poca base' }],
+          { color: COLOR.neutro, hueco: true, t: 'Hueco: adentro del embudo (puede ser casualidad), poca base o provisorio' }],
       datos: { sigma: d.sigma, sigmaUsada: d.sigmaUsada, phiRuido: d.phiRuido, phiEntre: d.phiEntre, resumen: d.resumen },
     });
   },
 };
 
 // ── el globito de cada punto ──
-// Propio y no el de la base: el de la base trae el margen de la matriz, que mide la casualidad
-// con las semanas de cada cliente solo y puede no coincidir con el embudo. Dos medidas en el
-// mismo globito se contradirían.
-function tipEmbudo(p, V, fuera) {
+// Propio y no tipCliente de la base: el de la base trae el margen de la matriz («Margen de error:
+// entre X y Y», que además sortea las semanas del cliente) y su «puede ser casualidad»; acá el
+// veredicto es el del embudo. Dos medidas en el mismo globito se contradirían.
+function tipEmbudo(p, V, fuera, momento) {
   const l = [p.nombre];
   l.push(fmtNum(p.q) + ' bultos remitidos' + (p.q > p.qP ? ' (' + fmtNum(p.qP) + ' con precio)' : ''));
   l.push('Precio comparable: ' + fmtIndice(p.indice) + ' (' + fmtPct(p.indice - 100, 1, true) + ' contra los demás)' + (fuera ? ', fuera de escala' : ''));
-  l.push('Base: ' + fmtNum(p.nef, 1) + ' (' + fmtNum(p.qComp) + ' bultos en ' + p.nCeldas + (p.nCeldas === 1 ? ' celda comparable)' : ' celdas comparables)'));
-  if (p.lim95) l.push('Embudo del 95% con esa base: de ' + fmtIndice(p.lim95.lo) + ' a ' + fmtIndice(p.lim95.hi));
-  l.push((V[p.veredicto] || '') + (lleno(p) && p.muyClaro ? ' (afuera también del 99,8%)' : ''));
+  l.push('Base: ' + fmtNum(p.nef, 1) + ' (' + fmtNum(p.qComp) + ' bultos en ' + fmtNum(p.nCeldas) + ' ' + unidadCelda(momento, p.nCeldas) + ' comparados)');
+  if (p.lim95) l.push('Embudo del ' + P95 + ' con esa base: de ' + fmtIndice(p.lim95.lo) + ' a ' + fmtIndice(p.lim95.hi));
+  // Poca base y provisorio se dicen abajo, con el porqué (una vez).
+  if (!p.pocaBase && !p.provisorio) l.push((V[p.veredicto] || '') + (lleno(p) && p.muyClaro ? ' (afuera también del ' + P998 + ')' : ''));
   if (p.brecha != null) l.push((p.brecha >= 0 ? 'Pagó de más: ' : 'Pagó de menos: ') + fmtPlata(Math.abs(p.brecha)));
-  if (p.pocaBase) l.push('⚠ Poca base: menos de 3 celdas o de 20 bultos comparables');
+  if (p.pocaBase) l.push('⚠ Poca base: ' + pocaTxt(momento));
+  else if (p.provisorio) l.push('⚠ Provisorio: ' + fmtPct((1 - (p.cobPrecio || 0)) * 100) + ' de sus bultos todavía no tiene precio');
   return l.join('\n');
 }
 
 function kpisDe(d, V) {
   const r = d.resumen;
   const comun = d.modo === 'comun';
-  const extra = r.poca ? ' · ' + r.poca + ' más con poca base' : '';
+  const huecos = [r.poca ? r.poca + ' con poca base' : '', r.provisorio ? r.provisorio + (r.provisorio === 1 ? ' provisorio' : ' provisorios') : '']
+    .filter(Boolean).join(' y ');
+  const extra = huecos ? ' · ' + huecos + ', sin veredicto' : '';
+  const u1 = unidadCelda(d.momento, 1);
+  const de1aOtro = 'de un ' + u1 + ' a otro';
   let sub;
-  if (comun) sub = 'por celda; la casualidad sola es ' + fmtSigma(d.sigmaAjustada);
-  else if (d.modo === 'si' && d.phiRuido > 1) sub = 'lo que salta por casualidad el precio de un cliente de una celda a otra (ajustado ×' + fmtNum(Math.sqrt(d.phiRuido), 2) + ')';
-  else sub = 'lo que salta por casualidad el precio de un cliente de una celda a otra';
+  if (comun) sub = 'por ' + u1 + '; la casualidad sola es ' + fmtSigma(d.sigmaAjustada);
+  else if (d.modo === 'si' && d.phiRuido > 1) sub = 'lo que salta por casualidad el precio de un cliente ' + de1aOtro + ' (ajustado ×' + fmtNum(Math.sqrt(d.phiRuido), 2) + ')';
+  else sub = 'lo que salta por casualidad el precio de un cliente ' + de1aOtro;
   return [
     kpi(comun ? 'Pagan más que lo común' : 'Pagan más, de verdad', clientes(r.mas.n),
       'afuera del embudo, por arriba' + (r.mas.brecha > 0 ? ': ' + fmtPlataCorta(r.mas.brecha) + ' de más' : ''), 'mas'),
@@ -541,6 +577,7 @@ function kpisDe(d, V) {
 function notasDe(d, V, sinNombre) {
   const notas = [];
   const comun = d.modo === 'comun';
+  const m = d.momento;
   notas.push(comun
     ? '**Qué es el embudo, contra lo común:** hasta dónde llega un cliente si se aparta como se apartan muchos otros, según su base. Lo que queda afuera se sale de lo común; **adentro no quiere decir que pague igual**: puede tener una diferencia de verdad, del tamaño de las de muchos otros.'
     : '**Qué es el embudo:** hasta dónde puede llegar el precio de un cliente por pura casualidad —le tocó una semana cara, un producto que justo ese día valía más— según cuánta base tiene. Con poca base el embudo es ancho; con mucha, angosto.');
@@ -554,13 +591,13 @@ function notasDe(d, V, sinNombre) {
     notas.push('**Por qué un chico en 120 puede no significar nada y un grande en 97 sí:** con esta casualidad, un cliente de base 2 puede caer entre '
       + fmtIndice(a.lo) + ' y ' + fmtIndice(a.hi) + ' sin que signifique nada; uno de base 50, sólo entre ' + fmtIndice(b.lo) + ' y ' + fmtIndice(b.hi) + '.');
   }
-  const conVeredicto = d.puntos.filter((p) => !p.pocaBase).length;
+  const conVeredicto = d.puntos.filter((p) => !p.pocaBase && !p.provisorio).length;
   if (conVeredicto && !comun) {
-    const e95 = conVeredicto * 0.05;
-    notas.push('**Con muchos clientes, alguno cae afuera por casualidad:** con ' + clientes(conVeredicto) + ', al 95% pueden caer afuera '
-      + (e95 < 1.5 ? 'uno o ninguno' : 'unos ' + Math.round(e95)) + ' sin que signifique nada; afuera del 99,8%, ninguno. '
-      + (d.resumen.muyClaro === 1 ? 'Hay 1 afuera del 99,8%: ése es de verdad sin duda.'
-        : 'Hay ' + d.resumen.muyClaro + ' afuera del 99,8%' + (d.resumen.muyClaro ? ': ésos son de verdad sin duda.' : '.')));
+    const e95 = conVeredicto * (1 - NIVEL_MARGEN);
+    notas.push('**Con muchos clientes, alguno cae afuera por casualidad:** con ' + clientes(conVeredicto) + ', al ' + P95 + ' pueden caer afuera '
+      + (e95 < 1.5 ? 'uno o ninguno' : 'unos ' + Math.round(e95)) + ' sin que signifique nada; afuera del ' + P998 + ', ninguno. '
+      + (d.resumen.muyClaro === 1 ? 'Hay 1 afuera del ' + P998 + ': ése es de verdad sin duda.'
+        : 'Hay ' + d.resumen.muyClaro + ' afuera del ' + P998 + (d.resumen.muyClaro ? ': ésos son de verdad sin duda.' : '.')));
   }
   // Lo que dice φ entre clientes: de lo que se separan los clientes, la parte que no es
   // casualidad es (φ−1)/φ. «La mayoría son de verdad» recién cuando φ pasa de 2.
@@ -579,71 +616,97 @@ function notasDe(d, V, sinNombre) {
   }
   if (d.modo === 'si') {
     if (d.phiRuido == null) {
-      notas.push('**Ajuste:** ' + (d.momento === 'periodo'
+      notas.push('**Ajuste:** ' + (m === 'periodo'
         ? 'con todo el período junto cada cliente tiene un solo momento y no se puede medir si sus semanas se parecen: el embudo va sin ajustar.'
-        : 'hacen falta al menos ' + MIN_CLIENTES + ' clientes con dos ' + QUE[d.momento] + ' o más para medir si sus celdas se mueven juntas; hay ' + d.kRuido + ': el embudo va sin ajustar.'));
+        : 'hacen falta al menos ' + MIN_CLIENTES + ' clientes con dos ' + QUE[m] + ' o más para medir si sus productos de ' + MISMO[m] + ' se mueven juntos; hay ' + d.kRuido + ': el embudo va sin ajustar.'));
     } else if (d.phiRuido > 1) {
-      notas.push('**Ajuste:** se midió cuánto se mueven juntas las celdas de un mismo cliente, partiendo sus ' + QUE[d.momento]
-        + ' en dos mitades salteadas: la casualidad da ' + fmtNum(Math.sqrt(d.phiRuido), 2) + ' veces la que se ve celda por celda, y el embudo se abrió eso.');
+      notas.push('**Ajuste:** se midió cuánto se mueven juntos los productos de ' + MISMO[m] + ' de cada cliente, partiendo sus ' + QUE[m]
+        + ' en dos mitades salteadas: la casualidad da ' + fmtNum(Math.sqrt(d.phiRuido), 2) + ' veces la que se ve en cada ' + unidadCelda(m, 1) + ' suelto, y el embudo se abrió eso.');
     } else {
-      notas.push('**Ajuste:** se probó si las celdas de un mismo cliente se mueven juntas (partiendo sus ' + QUE[d.momento]
+      notas.push('**Ajuste:** se probó si los productos de ' + MISMO[m] + ' de cada cliente se mueven juntos (partiendo sus ' + QUE[m]
         + ' en dos mitades salteadas) y no: el embudo no necesitó abrirse.');
     }
   } else if (d.modo === 'no') {
-    notas.push('**Sin ajustar:** el embudo supone que cada celda es independiente de las otras.'
-      + (d.phiRuido > 1 ? ' Con «Ajustado», que mide cuánto se mueven juntas, se abriría ' + fmtNum(Math.sqrt(d.phiRuido), 2) + ' veces.' : ''));
+    notas.push('**Sin ajustar:** el embudo supone que cada ' + unidadCelda(m, 1) + ' es independiente de los otros.'
+      + (d.phiRuido > 1 ? ' Con «Ajustado», que mide cuánto se mueven juntos, se abriría ' + fmtNum(Math.sqrt(d.phiRuido), 2) + ' veces.' : ''));
   } else if (d.phiEntre != null && d.phiEntre > 1) {
     notas.push('**Contra lo común:** el embudo se abrió ' + fmtNum(Math.sqrt(d.phiEntre), 1) + ' veces, hasta lo normal entre clientes. Para saber qué es casualidad, volvé a «Ajustado».');
   }
-  if (!comun) notas.push('**Puede no coincidir con la matriz:** el embudo mide la casualidad con la de todos los clientes juntos; el margen de la matriz, sólo con lo de cada cliente. Para un cliente chico, el del embudo es más estable.');
+  const dm = d.resumen.distintosMatriz || [];
+  if (!comun && dm.length) {
+    const nom = dm.slice(0, 3).map((x) => corto(x.nombre, 28)).join(', ') + (dm.length > 3 ? ' y ' + (dm.length - 3) + ' más' : '');
+    notas.push('**No coincide con la matriz en ' + dm.length + ' de ' + clientes(d.puntos.length) + '** (' + nom + '): ' + notaMatriz(m));
+  }
   if (sinNombre > 0) notas.push(sinNombre === 1 ? '1 nombre no entró en el gráfico sin pisarse: está en el globito y en la tabla.'
     : sinNombre + ' nombres no entraron en el gráfico sin pisarse: están en el globito y en la tabla.');
   return notas;
 }
+// Embudo y matriz miden la casualidad con la MISMA vara (dispersion() de la base) y al mismo
+// nivel, pero la matriz además sortea las semanas de cada cliente y toma lo más ancho, y completa
+// su vaivén con el de la cartera: por eso en el borde puede haber alguno que sea firme en uno y
+// no en el otro. En los datos de prueba (semillas 3, 7, 11 y 23; por día, semana y mes)
+// coinciden lleno/firme y hueco/hueco en 42 a 47 de 46-47 clientes; por semana, en 45 a 47.
+// Donde más se separan es cuando los productos de una misma semana se COMPENSAN (uno sube y otro
+// baja): la matriz, que suma la semana entera, ve poca casualidad y declara firme; el embudo
+// nunca la achica por debajo de la de cada producto-semana suelto. Por eso la nota no dice «en
+// el borde»: cuenta y nombra a los que difieren, que es lo único que es cierto siempre.
+const A_A = { dia: 'día a día', semana: 'semana a semana', mes: 'mes a mes' };
+export function notaMatriz(momento) {
+  return (A_A[momento] ? 'la matriz mira además cómo saltó el precio de cada uno ' + A_A[momento] + ', con todos sus productos juntos'
+    : 'la matriz mira además cuánto saltó el precio de cada uno, sólo con lo suyo')
+    + '; el embudo usa la misma casualidad para todos, producto por producto, y por eso es una sola curva.';
+}
 
 function avisosDe(d) {
   const avisos = [];
-  if (d.momento === 'periodo') avisos.push('Comparar **todo el período junto** mezcla el principio y el pico de la temporada: el que compró temprano va a parecer que paga más. Para decidir, mejor «la misma semana».');
-  if (d.sigma != null && d.gl < POCOS_GL) avisos.push('La casualidad se midió con **muy pocas celdas repetidas**: el embudo es aproximado. Con más fechas se afirma.');
-  if (d.puntos.length && d.resumen.poca > d.puntos.length / 2) avisos.push('Más de la mitad de los clientes tienen **poca base** (menos de 3 celdas o de 20 bultos comparables): van huecos y sin veredicto. Con más fechas, o con «el mismo mes», la comparación se afirma.');
+  // «Todo el período» y «el mismo mes» los avisa el catálogo (AVISO_MOMENTO), con el mismo texto
+  // en todas las herramientas.
+  if (d.sigma != null && d.gl < POCOS_GL) avisos.push('La casualidad se midió con **muy pocos ' + unidadCelda(d.momento, 2) + ' repetidos**: el embudo es aproximado. Con más fechas se afirma.');
+  if (d.puntos.length && d.resumen.poca > d.puntos.length / 2) avisos.push('Más de la mitad de los clientes tienen **poca base** (' + pocaTxt(d.momento) + '): van huecos y sin veredicto. Con más fechas, o con «el mismo mes», la comparación se afirma.');
   if (d.noElegidos > 0 && !d.faltanElegidos) avisos.push('Se comparan sólo entre los clientes elegidos; ' + (d.noElegidos === 1 ? 'el otro cliente no entra' : 'los otros ' + d.noElegidos + ' clientes no entran') + '. Para verlos a todos, elegí «Contra: todos los demás clientes».');
   return avisos;
 }
 
 // ── la tabla: la versión del gráfico para leer sin colores ──
-const ORDEN_VER = { menos: 0, mas: 1, adentro: 2, poca: 3, sinmedir: 4 };
-function tablaEmbudo(d, V) {
+const ORDEN_VER = { menos: 0, mas: 1, adentro: 2, poca: 3, provisorio: 4, sinmedir: 5 };
+function tablaEmbudo(d, V, ancho) {
   const filas = [];
+  const angosta = ancho < TABLA_ANGOSTA;
   const orden = d.puntos.slice().sort((a, b) => (ORDEN_VER[a.veredicto] - ORDEN_VER[b.veredicto])
     || (Math.abs(b.brecha || 0) - Math.abs(a.brecha || 0)) || a.clave.localeCompare(b.clave));
+  const cli = (x) => ({ h: '<a class="cpr-at-cli" data-clave="' + esc(x.clave) + '">' + esc(x.nombre) + '</a>', tip: x.nombre });
   for (const p of orden) {
-    const ver = p.veredicto === 'sinmedir' ? 'No se pudo medir la casualidad' : V[p.veredicto] + (lleno(p) && p.muyClaro ? ' · muy claro' : '');
+    const ver = p.veredicto === 'sinmedir' ? 'No se pudo medir la casualidad'
+      : (angosta && p.veredicto === 'provisorio' ? 'Provisorio' : angosta && p.veredicto === 'poca' ? 'Poca base' : V[p.veredicto])
+        + (lleno(p) && p.muyClaro ? ' · muy claro' : '');
+    const porQue = p.pocaBase ? ' (' + pocaTxt(d.momento) + ')'
+      : p.provisorio ? ' (' + fmtPct((1 - (p.cobPrecio || 0)) * 100) + ' de sus bultos todavía sin precio)' : '';
     filas.push({ clave: p.clave, clase: lleno(p) ? '' : 'cpr-at-dudoso', celdas: [
-      { h: '<a class="cpr-at-cli" data-clave="' + esc(p.clave) + '" title="' + esc(p.nombre) + '">' + esc(p.nombre) + '</a>' },
+      cli(p),
       fmtNum(p.q),
       { h: '<b>' + fmtIndice(p.indice) + '</b>' },
-      { t: fmtNum(p.nef, 1), tip: p.nCeldas + (p.nCeldas === 1 ? ' celda' : ' celdas') + ' comparables, ' + fmtNum(p.qComp) + ' bultos' },
+      { t: fmtNum(p.nef, 1), tip: fmtNum(p.nCeldas) + ' ' + unidadCelda(d.momento, p.nCeldas) + ' comparados, ' + fmtNum(p.qComp) + ' bultos' },
       p.lim95 ? fmtIndice(p.lim95.lo) + ' a ' + fmtIndice(p.lim95.hi) : '—',
-      { t: ver, tip: ver + (p.pocaBase ? ' (menos de 3 celdas o de 20 bultos comparables)' : '') },
+      { t: ver, tip: (p.veredicto === 'sinmedir' ? ver : V[p.veredicto]) + porQue },
       p.brecha == null ? '—' : { h: '<span style="color:' + (p.brecha >= 0 ? COLOR.mas : COLOR.menos) + '">' + (p.brecha >= 0 ? '+' : '−') + esc(fmtPlata(Math.abs(p.brecha))) + '</span>' },
     ] });
   }
   for (const a of d.afuera) {
     filas.push({ clave: a.clave, clase: 'cpr-at-afuera', celdas: [
-      { h: '<a class="cpr-at-cli" data-clave="' + esc(a.clave) + '" title="' + esc(a.nombre) + '">' + esc(a.nombre) + '</a>' },
-      fmtNum(a.q), '—', '—', '—', { t: 'No se puede comparar: ' + a.motivo, tip: 'No entra en el embudo: ' + a.motivo }, '—',
+      cli(a), fmtNum(a.q), '—', '—', '—', { t: 'No se puede comparar: ' + a.motivo, tip: 'No entra en el embudo: ' + a.motivo }, '—',
     ] });
   }
   return tablaHtml({
+    ancho,
     columnas: [
-      { t: 'Cliente', a: 'l' },
-      { t: 'Bultos', a: 'r', w: '9%' },
-      { t: 'Índice', a: 'r', w: '8%', tip: '100 = lo que pagan los demás por lo mismo, en el mismo momento' },
-      { t: 'Base', a: 'r', w: '7%', tip: 'Cuántas celdas comparables (producto y momento) tiene, contando cuánto pesa cada una' },
-      { t: 'Embudo 95%', a: 'r', w: '13%', tip: d.modo === 'comun' ? 'Hasta dónde llega lo común entre clientes con esa base'
+      { t: 'Cliente', a: 'l', partir: true },
+      { t: 'Bultos', a: 'r', w: '9%', chica: false },
+      { t: 'Índice', a: 'r', w: angosta ? '13%' : '8%', tip: '100 = lo que pagan los demás por lo mismo, en el mismo momento' },
+      { t: 'Base', a: 'r', w: '7%', chica: false, tip: 'Cuántos ' + unidadCelda(d.momento, 2) + ' comparables tiene, contando cuánto pesa cada uno' },
+      { t: 'Embudo ' + P95, a: 'r', w: angosta ? '22%' : '13%', tip: d.modo === 'comun' ? 'Hasta dónde llega lo común entre clientes con esa base'
         : 'Hasta dónde puede llegar por casualidad un cliente con esa base' },
-      { t: 'Veredicto', a: 'l', w: '24%' },
-      { t: 'De más / de menos', a: 'r', w: '14%', tip: 'Lo que pagó contra lo que habrían pagado los demás por lo mismo' },
+      { t: 'Veredicto', a: 'l', w: '24%', partir: true },
+      { t: 'De más / de menos', a: 'r', w: angosta ? '18%' : '14%', tip: 'Lo que pagó contra lo que habrían pagado los demás por lo mismo' },
     ],
     filas,
     vacio: 'No hay clientes con remitos en lo que se está mirando',

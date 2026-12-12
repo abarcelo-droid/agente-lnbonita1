@@ -63,7 +63,7 @@ function mercado(modas, { especie = 'DAMASCO', piso = (m) => m * 0.875, variedad
 const cerca = (a, b, eps = 1e-6) => assert.ok(Math.abs(a - b) < eps, a + ' no es ' + b);
 const OP = (o = {}) => ({ ver: 'clientes', cuantos: '25', ...o });
 const ctxDe = (filas, mcba, opc = {}) => A.armarContexto(filas, { ...opc,
-  fuentes: { mcba, mcbaEstado: { dias: new Set((mcba || []).map((m) => m.fecha)).size }, kg: new Map(), ...(opc.fuentes || {}) } });
+  fuentes: { mcba, mcbaEstado: { dias: new Set((mcba || []).filter((m) => m && m.fecha).map((m) => m.fecha)).size }, kg: new Map(), ...(opc.fuentes || {}) } });
 function correr(filas, mcba, opc = {}, op = {}, ancho = 1000) {
   const ctx = ctxDe(filas, mcba, opc);
   const d = MCBA.analizar(ctx, OP(op));
@@ -291,9 +291,12 @@ test('con «el mismo mes», cada venta va contra el mercado de su semana: el que
   assert.ok(columnas(r.tabla).includes('Plata (estimada)'));
   assert.ok(textos(r.svg).some((t) => t.t === '(estimada)'));
   assert.ok(r.avisos.some((a) => /^Comparando \*\*el mismo mes\*\*, cada venta se pone al lado del Mercado Central de su semana/.test(a)));
-  // Todo el período, lo mismo.
+  // Todo el período, lo mismo: contra su semana, y la plata también estimada.
   const p = correr(f, mc, { momento: 'periodo' });
   cerca(por(p.d, 'A').indice, 110);
+  assert.equal(p.d.estimada, true);
+  assert.match(tipDe(p.r.svg, 'A'), /\nDe más \(estimado\): \$ 6\.000\n/);
+  assert.ok(columnas(p.r.tabla).includes('Plata (estimada)'));
   assert.ok(p.r.avisos.some((a) => /^Comparando \*\*todo el período junto\*\*/.test(a)));
   // Y con la misma semana o el mismo día, ese aviso no va.
   for (const momento of ['semana', 'dia']) assert.ok(!correr(f, mc, { momento }).r.avisos.some((a) => /^Comparando/.test(a)), momento);
@@ -359,6 +362,9 @@ test('lo que no tiene kilos por bulto no se pone al lado del Mercado Central: se
   assert.equal(r.kpis[2].v, '75%');
   assert.match(r.kpis[2].s, /lo demás está sin kilos por bulto$/);
   for (const c of ['D', 'E']) assert.equal(d.afuera.find((a) => a.clave === c).motivo, 'sus bultos no tienen los kilos cargados');
+  // La ficha no dice que son «sin con quién comparar»: dice cuántos no se pueden comparar (el
+  // motivo de cada uno está en la tabla).
+  assert.equal(r.kpis[1].s, 'todos en el gráfico · 2 no se pueden comparar');
   assert.deepEqual(filaDe(r.tabla, 'D').slice(-1), ['Afuera: sus bultos no tienen los kilos cargados']);
   // Con los kilos cargados en «Kilos por bulto» (8 kg la jaula), entran.
   const kg = new Map([['MELON|ROCIO DE MIEL', 8]]);
@@ -627,6 +633,11 @@ test('semana a semana: las semanas con poco dato van huecas y punteadas (comoSeL
   assert.equal(huecos.length, 1);
   assert.ok(r.leyenda.some((l) => l.hueco && /^Hueco y punteado: semana con poco dato \(menos de 20 bultos con precio\)$/.test(l.t)));
   assert.match(r.tabla, /<i style="color:#64748b">90%<\/i>/);
+  // «Menos de 20»: una semana con 20 cajas justas (10 y 10) ya no es poco dato; con 19, sí.
+  const borde = (qB) => correr([R({ cliente: 'A' }), R({ cliente: 'B', cantidad: qB })], mercado([400]), {}, { ver: 'semanas' }).d.series[0].puntos[0];
+  assert.equal(borde(10).q, 20);
+  assert.equal(borde(10).poco, false);
+  assert.equal(borde(9).poco, true);
 });
 
 test('cuando cambia lo que vende el Mercado Central (entra una variedad cara), la línea se corta: ese salto es del mercado, no de la cartera', () => {
@@ -643,7 +654,12 @@ test('cuando cambia lo que vende el Mercado Central (entra una variedad cara), l
   const dam = d.series.find((s) => s.id === 'DAMASCO');
   // Diez semanas son nueve tramos; sin el 4→5 y el 5→6, siete.
   assert.equal(segmentos(r.svg, dam.color).length, 7);
-  assert.equal(segmentos(r.svg, d.series.find((s) => s.id === 'DURAZNO').color).length, 9);
+  const durS = segmentos(r.svg, d.series.find((s) => s.id === 'DURAZNO').color);
+  assert.equal(durS.length, 9);
+  // Y son JUSTO esos dos: el que llega a la semana del cambio (4→5) y el que sale de ella hacia una
+  // semana que también cambió (5→6). El 6→7 está: la 7 vende lo mismo que la 6.
+  const desde = (segs) => segs.map((s) => durS.findIndex((x) => Math.abs(x.x1 - s.x1) < 0.2));
+  assert.deepEqual(desde(segmentos(r.svg, dam.color)), [0, 1, 2, 3, 6, 7, 8]);
   assert.ok(r.notas.some((n) => n.startsWith('**La línea se corta** donde cambió lo que vendía el Mercado Central')
     && n.includes('DAMASCO (sem. 9/11, sem. 16/11)')));
   // Con un salto en el medio, el principio y el final de damasco no se comparan.
@@ -819,6 +835,197 @@ test('el ancho: de 320 a 1.800 px nada se sale ni se pisa, en las dos vistas, y 
   assert.match(tabla(360), /<td style="text-align:left;white-space:normal;overflow-wrap:anywhere" title="(Firme|Puede ser casualidad|Poca base|Provisorio: falta precio)">(Firme|Dudoso|Poca base|Provisorio)<\/td>/);
 });
 
+// ══ MÁS CUENTAS A MANO (las del revisor) ═════════════════════════════════════════
+// El Mercado Central como lo guarda el lector: null donde no hay dato (no 0).
+const MCN = (o) => Object.assign({ fecha: '2026-10-06', especie: 'DAMASCO', variedad: 'OUARDY', procedencia: null, envase: null, kg: null,
+  calidad: null, tamano: null, grado: null, max_bulto: null, mo_bulto: null, min_bulto: null, max_kg: null, mo_kg: 400, min_kg: null, promedio: null }, o);
+const mercadoN = (modas, o = {}) => modas.flatMap((mo, i) => [0, 1, 2].map((dd) => MCN({ fecha: dia(i, dd), mo_kg: mo, ...o })));
+
+test('a mano: el color va por «contra el resto», no por la moda; y el punto es lo comparado, no todo lo suyo', () => {
+  // Moda 400 el kilo, cajas de 10 kg. A paga 3.800 (95% de la moda), B y C 3.400 (85%).
+  //   A: el resto (B y C) cobró 3.400 → rayita en 85; contra el resto 3.800 ÷ 3.400 = 111,76;
+  //      de más: 10 × (3.800 − 3.400) = 4.000. Paga MENOS que la moda y MÁS que el resto: verde azulado.
+  //   B: el resto (A y C) cobró 3.600 → rayita en 90; 3.400 ÷ 3.600 = 94,44; de menos: 2.000. Rojo.
+  //   La cartera: 106.000 ÷ (300 kg × 400) = 88,33% de la moda. Debajo del mínimo (350): B y C, 200 de 300 kg.
+  const f = [R({ cliente: 'A', precio: 3800 }), R({ cliente: 'B', precio: 3400 }), R({ cliente: 'C', precio: 3400 })];
+  const { d, r } = correr(f, mercado([400]));
+  cerca(por(d, 'A').dot, 95); cerca(por(d, 'A').tick, 85); cerca(por(d, 'A').indice, 3800 / 3400 * 100); cerca(por(d, 'A').brecha, 4000);
+  cerca(por(d, 'B').dot, 85); cerca(por(d, 'B').tick, 90); cerca(por(d, 'B').indice, 3400 / 3600 * 100); cerca(por(d, 'B').brecha, -2000);
+  cerca(d.cartera.nivel, 106000 / 120000 * 100);
+  cerca(d.cartera.pctDebajo, 2 / 3);
+  assert.equal(puntoDe(r.svg, 'A').stroke, A.COLOR.mas, 'A está debajo de la moda pero paga más que el resto');
+  assert.ok(puntoDe(r.svg, 'A').x < x100(r.svg));
+  assert.equal(puntoDe(r.svg, 'B').stroke, A.COLOR.menos);
+  // A además lleva 10 cajas de un producto que nadie más lleva, a 6.000 (150% de la moda): no tiene
+  // con quién compararse, así que no mueve el punto (95) ni el número; sí su nivel contra el mercado.
+  const g = f.concat([R({ cliente: 'A', producto: 'SOLO EL', precio: 6000, remito: 'solo' })]);
+  const { d: dg, r: rg } = correr(g, mercado([400]));
+  cerca(por(dg, 'A').dot, 95);
+  cerca(por(dg, 'A').indice, por(dg, 'A').dot / por(dg, 'A').tick * 100);
+  cerca(por(dg, 'A').nivel, (38000 + 60000) / 80000 * 100);
+  assert.equal(filaDe(rg.tabla, 'A')[4], '95%');
+});
+
+test('a mano: el mismo producto en otro envase es otra cosa (la caja de 5 kg se compara con la de 5 kg)', () => {
+  // OUARDY en caja de 5 kg a 2.500 (500 el kilo) y en caja de 10 kg a 4.000 (400 el kilo); moda 400.
+  // A lleva sólo la de 5; B sólo la de 10; C y D las dos. Todos pagan lo mismo por lo mismo: 100.
+  //   A: 25.000 ÷ (50 kg × 400) = 125% de la moda; el resto, por la caja de 5, también 125%.
+  //   C: (25.000 + 40.000) ÷ (150 kg × 400) = 108,33%. La cartera: 195.000 ÷ 180.000 = 108,33%.
+  // Sin el envase, A daría 25.000 ÷ (20.000 × 170.000 / 160.000) = 117,6: «pagaría más» sin pagar más.
+  const E5 = { producto: 'OUARDY', envase: 'CAJA 5 KG' }, E10 = { producto: 'OUARDY', envase: 'CAJA 10 KG' };
+  const f = [R({ cliente: 'A', ...E5, precio: 2500 }), R({ cliente: 'B', ...E10 }),
+    R({ cliente: 'C', ...E5, precio: 2500, remito: 'c1' }), R({ cliente: 'C', ...E10, remito: 'c2' }),
+    R({ cliente: 'D', ...E5, precio: 2500, remito: 'd1' }), R({ cliente: 'D', ...E10, remito: 'd2' })];
+  const { d } = correr(f, mercado([400]));
+  for (const c of ['A', 'B', 'C', 'D']) cerca(por(d, c).indice, 100);
+  cerca(por(d, 'A').dot, 125); cerca(por(d, 'A').tick, 125);
+  cerca(por(d, 'C').dot, 65000 / 60000 * 100);
+  cerca(d.cartera.nivel, 195000 / 180000 * 100);
+});
+
+test('a mano: 20 bultos justos no es poca base y la mitad justa sin precio no es provisorio (como en la base)', () => {
+  // A: 8 + 6 + 6 = 20 cajas a 4.400 en tres semanas y 20 más sin precio (la mitad justa).
+  // B: 10 cajas por semana a 4.000. Contra el resto: A 110 (de más 20 × 400 = 8.000), B 90,9 (−12.000).
+  const f = [];
+  [8, 6, 6].forEach((q, w) => {
+    f.push(R({ cliente: 'A', fecha: dia(w), cantidad: q, precio: 4400, remito: 'a' + w }));
+    f.push(R({ cliente: 'B', fecha: dia(w), precio: 4000, remito: 'b' + w }));
+  });
+  f.push(R({ cliente: 'A', fecha: dia(0), cantidad: 20, precio: 0, total: 0, remito: 'consig' }));
+  const { ctx, d, r } = correr(f, mercado([400, 400, 400]));
+  const a = por(d, 'A');
+  cerca(a.indice, 110); cerca(a.brecha, 8000); cerca(por(d, 'B').brecha, -12000);
+  assert.equal(a.qComp, 20);
+  assert.equal(a.cobPrecio, 0.5);
+  assert.equal(a.pocaBase, false, '20 bultos justos alcanzan');
+  assert.equal(a.provisorio, false, 'la mitad justa sin precio no es «más de la mitad»');
+  assert.equal(a.solido, true);
+  assert.equal(puntoDe(r.svg, 'A').hueco, false);
+  const b = A.comparables(ctx, 'semana').get('A');
+  assert.deepEqual([a.pocaBase, a.provisorio, a.solido], [b.pocaBase, b.provisorio, b.solido]);
+});
+
+test('el Mercado Central con null donde no hay dato (como lo guarda el lector): no rompe nada y lo que falta no cuenta', () => {
+  // Damasco sin mínimo publicado (min_kg null); durazno con mínimo 350. A vende damasco a 340 el
+  // kilo y durazno a 300; B, los dos a 400. Debajo de lo más barato: sólo se mide el durazno
+  // (200 kg) y ahí A vendió 100 kg debajo: 50%. El damasco de A a 340 no cuenta: no hay mínimo.
+  const f = [R({ cliente: 'A', precio: 3400 }), R({ cliente: 'B' }),
+    R({ cliente: 'A', familia: 'DURAZNO', producto: 'P', precio: 3000, remito: 'x' }), R({ cliente: 'B', familia: 'DURAZNO', producto: 'P', remito: 'y' })];
+  const basura = [null, MCN({ fecha: null }), MCN({ especie: null }), MCN({ mo_kg: null }), MCN({ variedad: null, kg: null }), {}];
+  const mc = mercadoN([400]).concat(mercadoN([400], { especie: 'DURAZNO', min_kg: 350 }), basura);
+  const { d, r } = correr(f, mc);
+  assert.equal(M.referenciasMcba(mc).get('DAMASCO|' + sem(0)).piso, null);
+  assert.equal(M.referenciasMcba(mc).get('DAMASCO|' + sem(0)).moda, 400);
+  assert.equal(d.cartera.kg, 400);
+  assert.equal(d.cartera.kgPiso, 200);
+  assert.equal(d.cartera.kgDebajo, 100);
+  assert.equal(por(d, 'A').pctDebajo, 1);
+  assert.equal(r.kpis[3].v, '50%');
+  assert.equal(r.kpis[3].s, 'de los kilos se vendieron por debajo del precio más bajo de esa fruta en el Mercado Central esa semana (medido sobre el 50% de los kilos: el resto es de frutas sin mínimo publicado)');
+  // Con mínimo en todo, la ficha no lleva la aclaración.
+  assert.ok(!/medido sobre/.test(correr(TRES, mercado([400])).r.kpis[3].s));
+  // Sin ningún mínimo: no se inventa un porcentaje.
+  const sinMin = correr(TRES, mercadoN([400]));
+  assert.equal(sinMin.r.kpis[3].v, '—');
+  assert.equal(sinMin.r.kpis[3].s, 'el Mercado Central no trajo el mínimo de esas frutas');
+  assert.ok(sinMin.r.svg.startsWith('<svg'));
+  // Y sin nada puesto al lado del mercado, la ficha dice eso (no que faltó el mínimo).
+  const otra = correr(TRES, mercadoN([null, 400]));
+  assert.equal(otra.r.kpis[3].s, 'no hay nada puesto al lado del mercado');
+  // La vista semanal y la tabla, con los null, también.
+  const s = correr(f, mc, {}, { ver: 'semanas' });
+  assert.ok(s.r.svg.startsWith('<svg') && s.r.tabla.startsWith('<table'));
+});
+
+test('principio contra final: hacen falta 8 semanas con dato, y un cambio del mercado en una semana SIN ventas también lo corta', () => {
+  // Damasco a 90% de la moda (3.600 la caja de 10 kg, moda 400) en semanas 0 a 5: seis semanas, no se compara.
+  const seis = [];
+  for (let w = 0; w < 6; w++) for (const c of ['A', 'B']) seis.push(R({ cliente: c, fecha: dia(w), cantidad: 15, precio: 3600, remito: c + w }));
+  const r6 = correr(seis, mercado(Array(6).fill(400)), {}, { ver: 'semanas' });
+  assert.equal(r6.d.series[0].nSemanas, 6);
+  assert.equal(r6.d.series[0].primeras, null);
+  assert.ok(!r6.r.notas.some((n) => n.startsWith('**DAMASCO:**')));
+  // Ocho semanas: sí (90% y 90%).
+  const ocho = [];
+  for (let w = 0; w < 8; w++) for (const c of ['A', 'B']) ocho.push(R({ cliente: c, fecha: dia(w), cantidad: 15, precio: 3600, remito: c + w }));
+  assert.ok(correr(ocho, mercado(Array(8).fill(400)), {}, { ver: 'semanas' }).r.notas.includes('**DAMASCO:** 90% de la moda en las primeras 4 semanas con dato y 90% en las últimas 4.'));
+  // Diez semanas, pero la cartera no vende damasco la semana 5, que es justo cuando entra el
+  // CASTEL BRI a 1.000 y se queda: de la 5 en adelante lo del medio es 700. La semana 6 ya no
+  // cambia contra la 5, así que en las semanas CON ventas no hay ningún salto; pero el final
+  // queda medido contra otro mercado (3.600 ÷ 7.000 = 51%) y no se puede poner al lado del principio.
+  const f = [], mc = mercado(Array(10).fill(400));
+  for (let w = 0; w < 10; w++) {
+    if (w === 5) continue;
+    for (const c of ['A', 'B']) f.push(R({ cliente: c, fecha: dia(w), cantidad: 15, precio: 3600, remito: c + w }));
+  }
+  for (let w = 5; w < 10; w++) for (let dd = 0; dd < 5; dd++) mc.push(MC({ fecha: dia(w, dd), variedad: 'CASTEL BRI', kg: 5, mo_kg: 1000, min_kg: 900 }));
+  const { d, r } = correr(f, mc, {}, { ver: 'semanas' });
+  const dam = d.series[0];
+  assert.equal(dam.nSemanas, 9);
+  assert.ok(!dam.puntos.some((p) => p && p.salto), 'en las semanas con ventas no hay salto');
+  cerca(dam.puntos[9].indice, 3600 / 10 / 700 * 100);
+  assert.equal(dam.primeras, null);
+  assert.ok(!r.notas.some((n) => n.startsWith('**DAMASCO:**')));
+});
+
+test('las ayudas que se dicen sólo cuando son ciertas: la fruta más barata, los huecos, la tabla angosta, los elegidos', () => {
+  // La fruta que la cartera vende más barata contra la moda: se nombra sólo si está DEBAJO de la moda.
+  const dos = (pDam, pDur) => [R({ cliente: 'A', precio: pDam }), R({ cliente: 'B', precio: pDam }),
+    R({ cliente: 'A', familia: 'DURAZNO', producto: 'P', precio: pDur, remito: 'x' }), R({ cliente: 'B', familia: 'DURAZNO', producto: 'P', precio: pDur, remito: 'y' })];
+  const mc2 = mercado([400]).concat(mercado([400], { especie: 'DURAZNO' }));
+  const NOTA = /^\*\*La fruta que la cartera vende más barata contra la moda\*\* es /;
+  assert.ok(correr(dos(3600, 4800), mc2).r.notas.includes('**La fruta que la cartera vende más barata contra la moda** es DAMASCO (90%): ahí vende así toda la cartera, así que es tema de esa fruta (variedad, tamaño, calidad o canal), no de un cliente.'));
+  assert.ok(!correr(dos(4400, 4800), mc2).r.notas.some((n) => NOTA.test(n)), 'las dos arriba de la moda: no hay nada que revisar');
+  // «Más de la mitad de los puntos son huecos» habla de los puntos del GRÁFICO. 13 grandes que
+  // pagan 70% o 130% del resto (firmes) y 21 chicos (2 cajas: poca base) contra MERCADO, que lleva
+  // de todo: de los 35 medidos, 21 huecos; de los 25 del gráfico, 11.
+  const f = [];
+  for (let i = 0; i < 34; i++) {
+    const c = 'C' + String(i).padStart(2, '0'), grande = i < 13;
+    for (let w = 0; w < 3; w++) {
+      f.push(R({ cliente: c, producto: 'P' + i, fecha: dia(w), cantidad: grande ? 30 : 2, precio: grande ? (i % 2 ? 5200 : 2800) : 4000 + 10 * i, remito: c + w }));
+      f.push(R({ cliente: 'MERCADO', producto: 'P' + i, fecha: dia(w), cantidad: 30, precio: 4000, remito: 'M' + i + w }));
+    }
+  }
+  const HUECOS = /^Más de la mitad de los puntos son \*\*huecos\*\*/;
+  const g = correr(f, mercado([400, 400, 400]));
+  assert.equal(g.d.medidos.filter((m) => !m.solido).length, 21);
+  assert.equal(g.d.mostrados.filter((m) => !m.solido).length, 11);
+  assert.ok(!g.r.avisos.some((a) => HUECOS.test(a)), '11 de 25 en el gráfico no es más de la mitad');
+  const todos = correr(f, mercado([400, 400, 400]), {}, { cuantos: 'todos' });
+  assert.ok(todos.r.avisos.includes('Más de la mitad de los puntos son **huecos** (poca base, mucho sin precio todavía, o una diferencia que puede ser casualidad). Con más fechas, o con «el mismo mes» (ahí la plata es estimada), la comparación se afirma.'));
+  // Comparando ya por mes, no se le sugiere el mes.
+  const mes = correr(f, mercado([400, 400, 400]), { momento: 'mes' }, { cuantos: 'todos' });
+  const am = mes.r.avisos.find((a) => HUECOS.test(a));
+  assert.ok(!am || !/el mismo mes/.test(am), am);
+  // La tabla angosta no lleva pie: ninguna de sus columnas tiene un número de la cartera entera.
+  assert.ok(!correr(TRES, mercado([400]), {}, {}, 360).r.tabla.includes('<tfoot>'));
+  assert.match(correr(TRES, mercado([400]), {}, {}, 720).r.tabla, /<tfoot><tr>.*Toda la cartera.*100%/);
+  // Con «sólo los elegidos» y ningún elegido con remitos: se dice eso, no un motivo falso.
+  const nadie = correr(TRES, mercado([400]), { base: 'elegidos', seguidos: ['Z'] });
+  assert.equal(nadie.r.vacio.titulo, 'No hay clientes elegidos para comparar');
+  assert.equal(nadie.r.kpis[0].v, '0');
+  assert.equal(nadie.r.kpis[0].s, '3 no elegidos, sin medir');
+  assert.deepEqual(nadie.d.afuera, []);
+  // Con «sólo los elegidos» y lo de los elegidos todo sin precio: se habla de ellos, no de todo.
+  const sinP = TRES.map((x) => (x.cliente === 'C' ? x : { ...x, precio: 0, total: 0 }));
+  const el = correr(sinP, mercado([400]), { base: 'elegidos', seguidos: ['A', 'B'] });
+  assert.match(el.r.vacio.texto, /^Todo lo de los clientes elegidos está sin precio todavía/);
+});
+
+test('la flecha del borde va también cuando lo que se sale es la rayita y no el punto', () => {
+  // La caja de cubetas (5 kg): B y C pagan 10.000 (500% de la moda) y A 6.000 (300%). A queda
+  // adentro del dibujo, pero su rayita (lo que cobró el resto: 500%) se pasa: va la flecha en SU fila.
+  const f = [R({ cliente: 'A', producto: 'CUBETAS', envase: 'CAJA 5 KG.', precio: 6000 }),
+    R({ cliente: 'B', producto: 'CUBETAS', envase: 'CAJA 5 KG.', precio: 10000 }), R({ cliente: 'C', producto: 'CUBETAS', envase: 'CAJA 5 KG.', precio: 10000 })];
+  const { d, r } = correr(f, mercado([400]));
+  cerca(por(d, 'A').dot, 300); cerca(por(d, 'A').tick, 500);
+  const [lo, hi] = r.datos.escala;
+  assert.ok(por(d, 'A').dot <= hi && por(d, 'A').tick > hi && lo < 300);
+  const y = puntoDe(r.svg, 'A').y;
+  assert.ok(textos(r.svg).some((t) => t.t === '▶' && Math.abs(t.y - (y + 3)) < 0.2), 'la flecha en la fila de A');
+});
+
 // ══ LA HERRAMIENTA EN EL CATÁLOGO ════════════════════════════════════════════════
 test('la herramienta: lo que el panel necesita para armarla, sus valores por defecto y de punta a punta', async () => {
   assert.equal(MCBA.id, 'mcba');
@@ -893,6 +1100,8 @@ test('analizar es pura y repetible, sin reloj ni azar, y rápida con una tempora
   assert.equal(JSON.stringify(MCBA.dibujar(d1, { ancho: 900 })), JSON.stringify(MCBA.dibujar(d2, { ancho: 900 })));
   const src = fs.readFileSync(path.join(RAIZ, 'src/servicios/sg_precios_h_mcba.js'), 'utf8');
   assert.ok(!/Date\.now|Math\.random|new Date\(\s*\)/.test(src));
+  // Los renglones del pie se parten con la pieza de la base, no con una copia propia.
+  assert.ok(!/function renglones\b/.test(src) && /\brenglones\b[^;]*\} from '\.\/sg_precios_analisis\.js'/s.test(src));
   // Una temporada: 48 clientes, 24 semanas, 6 frutas, unos 14.000 renglones, y el mercado de todas.
   let s = 7;
   const azar = () => { s = (s * 1103515245 + 12345) % 2147483648; return s / 2147483648; };

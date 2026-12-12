@@ -232,15 +232,17 @@ async function importar(db, { desde, hasta, hoyTxt, pedirA, decir, leer, espera,
   for (const { link, mes } of pedidos) {
     decir('Bajando ' + link.archivo + ' (' + mesTxt(mes) + ')');
     let buf;
+    // El final del aviso («quedó como estaba») se pone al final: si la página trae OTRO ZIP del
+    // mismo mes y ése sí se leyó, el mes se actualizó y decir que quedó como estaba sería falso.
     try { buf = await pedir(pedirA, link.url, 'binario', espera); }
     catch (e) {
-      problemas.push({ falla: true, t: 'No se pudo bajar el ZIP de ' + mesTxt(mes) + ' (' + link.archivo + '): ' + motivo(e) + '. Lo guardado de ese mes quedó como estaba.' });
+      problemas.push({ falla: true, mes, t: 'No se pudo bajar el ZIP de ' + mesTxt(mes) + ' (' + link.archivo + '): ' + motivo(e) + '.' });
       continue;
     }
     let zip;
     try { zip = leerZip(buf); }
     catch (e) {
-      problemas.push({ falla: true, t: 'El ZIP de ' + mesTxt(mes) + ' (' + link.archivo + ') vino roto: ' + e.message + '. Lo guardado de ese mes quedó como estaba.' });
+      problemas.push({ falla: true, mes, t: 'El ZIP de ' + mesTxt(mes) + ' (' + link.archivo + ') vino roto: ' + e.message + '.' });
       continue;
     }
     leidos.add(mes);
@@ -306,8 +308,9 @@ async function importar(db, { desde, hasta, hoyTxt, pedirA, decir, leer, espera,
     } else if (p.vacia) {
       if (!llego(p.vacia)) avisosFallas.push(p.t);
     } else {
-      fallas.push(p.t);
-      avisosFallas.push(p.t);
+      const t = p.t + (leidos.has(p.mes) ? ' Ese mes se trajo de otro ZIP de la página.' : ' Lo guardado de ese mes quedó como estaba.');
+      fallas.push(t);
+      avisosFallas.push(t);
     }
   }
   if (!elegidas.length && fallas.length) {

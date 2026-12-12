@@ -40,7 +40,8 @@
 //     está sin precio (o con un precio raro). Hueco = no sólido.
 //   · SEMANA POR SEMANA: lo del cliente en cada ventana (porVentana de la base), todos sus
 //     productos juntos contra los demás en la misma ventana. No se le saca margen a una semana
-//     sola: un punto va HUECO si esa semana tuvo menos de 20 bultos comparados. La línea une
+//     sola: un punto va HUECO si esa semana tuvo menos de 20 bultos comparados, o si más de la
+//     mitad de lo que llevó esa semana está sin precio (provisorio, como el cliente). La línea une
 //     sólo ventanas SEGUIDAS: la semana siguiente, el mes siguiente o el día siguiente en que
 //     hubo remitos (un domingo sin movimiento no corta; un martes en que él llevó algo que no se
 //     pudo comparar, o en que otros compraron y él no, sí). No se inventa. Con «todo el período
@@ -50,7 +51,9 @@
 // semana entre todos), lo único que suma bien familias distintas. Los bultos se dan como cuenta
 // (diciendo de cuántas familias son) y, producto por producto, en la tabla: adentro de un
 // producto sí se suman. Lo SIN PRECIO TODAVÍA (consignación sin liquidar) cuenta en el volumen
-// y nunca en un precio. Los precios raros los aparta la base y el catálogo los avisa.
+// y nunca en un precio. Los precios raros los aparta la base; el aviso lo da la ficha y no el
+// catálogo (avisaRaros): sólo los DEL CLIENTE, con sus bultos. El aviso del catálogo cuenta los
+// renglones raros de todos, y en la ficha de un cliente sin ninguno hablaría de otros.
 //
 // LO QUE NO SE PUDO COMPARAR va a la tabla con SU motivo: todo sin precio todavía, el precio
 // quedó afuera por raro, nadie más (o ningún otro elegido) llevó lo mismo en el mismo momento, o
@@ -69,7 +72,7 @@ import {
   MIN_BULTOS_COMPARABLES, MIN_CELDAS, COBERTURA_MINIMA, NIVEL_MARGEN, nivelTxt,
   fmtNum, fmtPlata, fmtPlataCorta, fmtPct, fmtIndice, fmtDia,
   escalaLineal, ticksLindos, ejeX, ejeY, lineaRef, barraH, punto, texto, anchoTexto, cortarTexto, svgDoc,
-  tablaHtml, kpi, resultado, sinDatos, tipCliente, COLOR, esc, escTip, sumar, unidadCelda,
+  tablaHtml, kpi, resultado, sinDatos, tipCliente, COLOR, esc, escTip, sumar, unidadCelda, renglones,
 } from './sg_precios_analisis.js';
 
 export const TOPE_BARRAS = 15;          // productos con barra; el resto, en la tabla
@@ -111,17 +114,6 @@ function confianza(x) {
   return { largo: 'Puede ser casualidad', corto: 'Dudoso' };
 }
 const tonoDe = (x) => (x && x.solido ? (x.indice >= 100 ? 'mas' : 'menos') : '');
-// Parte un texto en renglones que entren en «ancho» px (para lo que va debajo del dibujo).
-function renglones(s, ancho, tam) {
-  const out = [];
-  let r = '';
-  for (const p of String(s).split(' ')) {
-    const prueba = r ? r + ' ' + p : p;
-    if (r && anchoTexto(prueba, tam) > ancho) { out.push(r); r = p; } else r = prueba;
-  }
-  if (r) out.push(r);
-  return out.map((l) => cortarTexto(l, ancho, tam));
-}
 
 // El nombre de un producto. Con una familia elegida, la familia sobra (es la misma en todos);
 // el envase se agrega cuando el cliente llevó el mismo producto en más de un envase.
@@ -213,11 +205,13 @@ const ficha = {
     'Al costado de cada barra, el índice y la **plata de más o de menos**: lo que pagó contra lo que habrían pagado los demás por lo mismo. La última barra, **todos sus productos**, es el mismo número de la matriz, y su plata es la suma de la de cada producto.',
     'En la tabla, **su precio** y **el de los demás** son por bulto, producto por producto: su precio dividido el de los demás da el índice. El precio por bulto de productos distintos nunca se promedia.',
     'Una barra **hueca** tiene poca base (menos de ' + MIN_BULTOS_COMPARABLES + ' bultos o de ' + MIN_CELDAS + ' semanas comparadas), más de la mitad sin precio todavía, o una diferencia que cabe en el margen de error del ' + fmtPct(NIVEL_MARGEN * 100) + ': no decidir con ella todavía.',
-    'Abajo, **semana por semana**: todos sus productos juntos, contra los demás en la misma semana. Un punto hueco es una semana con menos de ' + MIN_BULTOS_COMPARABLES + ' bultos comparados, y donde no hubo con qué comparar la línea se corta: no se inventa.',
+    'Abajo, **semana por semana**: todos sus productos juntos, contra los demás en la misma semana. Un punto hueco es una semana con menos de ' + MIN_BULTOS_COMPARABLES + ' bultos comparados o con más de la mitad sin precio todavía, y donde no hubo con qué comparar la línea se corta: no se inventa.',
     'Lo **sin precio todavía** cuenta en el volumen y nunca en el precio. Lo que no se pudo comparar está en la tabla, con el motivo.',
     'Mira lo mismo que la pantalla: las fechas, la familia y el producto elegidos, el momento y contra quién se compara.',
   ],
   usa: ['momento', 'base'],
+  // Los precios raros los cuenta ella (sólo los del cliente): el catálogo no agrega el suyo.
+  avisaRaros: true,
   // El panel no muestra controles para la ficha: «cliente» está para que la clave llegue a `op`.
   controles: [
     { id: 'cliente', t: 'Cliente', tipo: 'texto', def: '', max: 300 },
@@ -226,9 +220,12 @@ const ficha = {
   analizar(ctx, op = {}) {
     const clave = String(op.cliente == null ? '' : op.cliente);
     const d = { clave, momento: ctx.momento, base: ctx.base, minOtros: ctx.minOtros,
-      familia: (ctx.opc && ctx.opc.familia) || '', nElegidos: ctx.seguidos.length };
+      familia: (ctx.opc && ctx.opc.familia) || '', nElegidos: 0 };
     if (!clave) return { ...d, estado: 'sinCliente' };
     const pc = porCliente(ctx);
+    // Los elegidos que cuentan son los que tienen remitos en lo que se mira: uno elegido que no
+    // compró en estas fechas (o en esta familia) no es «otro cliente elegido» contra quien comparar.
+    d.nElegidos = ctx.seguidos.filter((k) => pc.has(k)).length;
     const c = pc.get(clave);
     if (!c) return { ...d, estado: 'sinRemitos' };
     const comp = comparables(ctx);
@@ -358,7 +355,11 @@ const ficha = {
       return { ventana: w.ventana, q: w.q, qP: w.qP, qSin: w.qSin, qRaro: w.qRaro,
         qComp: x ? x.qP : 0, nProd: nProd.get(w.ventana) || 0, imp: x ? x.imp : 0, aRef: x ? x.aRef : 0,
         indice: hay ? x.imp / x.aRef * 100 : null, brecha: hay ? x.imp - x.aRef : null,
-        pocaBase: hay ? x.qP < MIN_BULTOS_COMPARABLES : true, une: false, razon, motivo: hay ? null : motivoDe(razon, d) };
+        pocaBase: hay ? x.qP < MIN_BULTOS_COMPARABLES : true,
+        // La regla del cliente entero, en su semana: más de la mitad sin un precio que sirva
+        // (sin liquidar o raro) y el punto de esa semana es provisorio, hueco.
+        provisorio: hay && w.q > 0 && w.qP / w.q < COBERTURA_MINIMA,
+        une: false, razon, motivo: hay ? null : motivoDe(razon, d) };
     });
     // La línea une cada ventana con índice con la anterior con índice sólo si son seguidas.
     let previa = null;
@@ -443,9 +444,15 @@ function kpisDe(d) {
 }
 
 // ══ LO QUE HAY QUE SABER ═══════════════════════════════════════════════════════════
+export const AVISO_RARO = 'más del triple o menos de un tercio de lo que se pagó por lo mismo esa semana. Casi seguro son errores de carga; siguen contando en el volumen. Se ven en el «Mapa de precios».';
 function avisosDe(d) {
   const av = [];
-  const g = d.general;
+  const g = d.general, c = d.cli;
+  // Sus precios raros (los de los demás no son de esta ficha). No se dice si no se lo compara, ni
+  // cuando TODO lo suyo con precio es raro: eso ya lo cuenta el cartel de «nada que comparar».
+  if (c.qRaro > 0 && d.seCompara && (g || c.qP > 0)) {
+    av.push('Se dejaron **afuera del precio ' + fmtNum(c.qRaro) + (c.qRaro === 1 ? ' bulto suyo' : ' bultos suyos') + '** con un precio raro: ' + AVISO_RARO);
+  }
   if (!g) return av;
   if (g.provisorio) {
     // El porcentaje es el de la base (lo que no tiene precio que sirva: sin liquidar o raro). Si hay
@@ -811,7 +818,7 @@ function graficoEvolucion(d, W, yTop) {
   s += '<g pointer-events="none">' + texto(lugar.x, lugar.y, lRef, { tam: 11, color: COLOR.tinta2, ancla: lugar.ancla, peso: 600, halo: true }) + '</g>';
   pts.forEach((p, i) => {
     const x = sx(ts[i]), y = yDe(p.indice);
-    s += punto(x, y, { r: angosto ? 3.5 : 4, color: p.indice >= 100 ? COLOR.mas : COLOR.menos, hueco: p.pocaBase, tip: tipVentana(p, d) });
+    s += punto(x, y, { r: angosto ? 3.5 : 4, color: p.indice >= 100 ? COLOR.mas : COLOR.menos, hueco: p.pocaBase || p.provisorio, tip: tipVentana(p, d) });
     if (p.indice > ymax || p.indice < ymin) {
       const fl = p.indice > ymax ? '▲' : '▼';
       const der = x + 14 <= W - 2;
@@ -848,6 +855,7 @@ function tipVentana(w, d) {
   l.push('Comparado: ' + fmtNum(w.qComp) + ' bultos en ' + productosTxt(w.nProd));
   if (w.q > w.qComp) l.push('Remitido ' + ESA[d.momento] + ': ' + fmtNum(w.q) + ' bultos' + (w.qSin > 0 ? ' (' + fmtNum(w.qSin) + ' sin precio todavía)' : ''));
   if (w.pocaBase) l.push('⚠ Poca base: menos de ' + MIN_BULTOS_COMPARABLES + ' bultos comparados ' + ESA[d.momento]);
+  if (w.provisorio) l.push('⚠ Provisorio: ' + fmtPct((1 - w.qP / w.q) * 100) + ' de lo que llevó ' + ESA[d.momento] + ' todavía no tiene precio' + (w.qRaro > 0 ? ' o lo tiene raro' : ''));
   return l.join('\n');
 }
 
@@ -966,15 +974,17 @@ function tablaVentanas(d, W) {
       tip: (w.brecha >= 0 ? 'Pagó de más: ' : 'Pagó de menos: ') + fmtPlata(Math.abs(w.brecha)) };
     const nota = w.pocaBase
       ? { t: 'poca base', tip: 'Se compararon ' + fmtNum(w.qComp) + ' bultos ' + ESA[d.momento] + ': menos de ' + MIN_BULTOS_COMPARABLES }
-      : '';
-    return { clase: w.pocaBase ? 'cpr-at-dudoso' : '',
+      : w.provisorio
+        ? { t: 'provisorio', tip: fmtNum(w.q - w.qP) + ' de los ' + fmtNum(w.q) + ' bultos ' + ESA[d.momento] + ' todavía sin precio' + (w.qRaro > 0 ? ' o con un precio raro' : '') + ': más de la mitad' }
+        : '';
+    return { clase: w.pocaBase || w.provisorio ? 'cpr-at-dudoso' : '',
       celdas: modo === 'ancha' ? [t, fmtNum(w.q), fmtNum(w.qSin), fmtNum(w.qComp), fmtNum(w.nProd), idx, pla, nota]
         : modo === 'media' ? [t, fmtNum(w.q), fmtNum(w.qComp), idx, pla, nota] : [t, idx, pla, nota] };
   });
   const tCmp = 'Bultos con precio que encontraron con quién compararse';
   const tIdx = '100 = lo que pagaron los demás por lo mismo';
   const tPla = 'Lo que pagó contra lo que habrían pagado los demás por lo mismo';
-  const tNota = 'Poca base: menos de ' + MIN_BULTOS_COMPARABLES + ' bultos comparados (el punto hueco). Sin índice: por qué';
+  const tNota = 'Poca base: menos de ' + MIN_BULTOS_COMPARABLES + ' bultos comparados. Provisorio: más de la mitad sin precio todavía. Los dos, punto hueco. Sin índice: por qué';
   const columnas = modo === 'ancha'
     ? [{ t: unidad, a: 'l', w: '22%', partir: true }, { t: 'Bultos', a: 'r', w: '9%', tip: 'Remitidos, con precio o sin él' },
       { t: 'Sin precio', a: 'r', w: '9%', tip: 'Bultos en consignación sin liquidar' },

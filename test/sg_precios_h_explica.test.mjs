@@ -249,11 +249,91 @@ test('lo que se dice de la mezcla («lleva más X») sale de aportes que suman e
   }
 });
 
-test('el mes del momento: una semana es del mes de su jueves', () => {
-  assert.equal(MOD.mesDe('2026-11-30', 'semana'), '2026-12', 'del lunes 30/11 al domingo 6/12: diciembre');
-  assert.equal(MOD.mesDe('2026-07-06', 'semana'), '2026-07');
-  assert.equal(MOD.mesDe('2026-11-30', 'dia'), '2026-11');
-  assert.equal(MOD.mesDe('2026-11', 'mes'), '2026-11');
+test('el mes del momento: una semana es del mes de su jueves (mesDe de la base); un día, el suyo', () => {
+  // A compra caro sólo la semana del lunes 30/11 al domingo 6/12 (el lunes, en noviembre); B y C
+  // compran también una semana barata de octubre.
+  const f = [R({ cliente: 'A', fecha: '2026-11-30', precio: 300 }), R({ cliente: 'C', fecha: '2026-11-30', precio: 300 }),
+    R({ cliente: 'B', fecha: '2026-10-05', precio: 100 }), R({ cliente: 'C', fecha: '2026-10-06', precio: 100 })];
+  const sem_ = correr(f).por.A;
+  assert.ok(sem_.momento > 0);
+  assert.equal(sem_.momentoMes, A.mesDe('2026-11-30'));
+  assert.equal(sem_.momentoMes, '2026-12', 'del lunes 30/11 al domingo 6/12: diciembre');
+  assert.equal(MOD.momentoTxt(sem_), 'compra cuando lo mismo vale más, sobre todo en diciembre 2026');
+  assert.equal(correr(f, { momento: 'dia' }).por.A.momentoMes, '2026-11', 'por día, el 30/11 es de noviembre');
+  assert.ok(!('mesDe' in MOD), 'sin copia propia de mesDe');
+});
+
+test('lo mismo es el producto EN SU ENVASE: llevar la caja de 10 kg o la de 5 del mismo producto es mezcla', () => {
+  // Hecho a mano, un producto en dos envases y una sola semana. A lleva la caja de 10 kg a 200, B
+  // la de 5 kg a 100, C las dos al mismo precio que ellos («CAJA CARTON 10KG» es la de 10 kg).
+  const f = [R({ cliente: 'A', producto: 'DAMASCO', envase: 'CAJA 10 KG', precio: 200 }),
+    R({ cliente: 'C', producto: 'DAMASCO', envase: 'CAJA CARTON 10KG', precio: 200 }),
+    R({ cliente: 'B', producto: 'DAMASCO', envase: 'CAJA 5 KG', precio: 100 }),
+    R({ cliente: 'C', producto: 'DAMASCO', envase: 'CAJA 5KG.', precio: 100 })];
+  const { por } = correr(f);
+  // A: 200 por bulto; los demás (B y C) 4.000 / 30 = 133,33. Todo mezcla de envase.
+  cerca(por.A.dif, 200 - 4000 / 30);
+  cerca(por.A.mezcla, por.A.dif);
+  cerca(por.A.momento, 0);
+  cerca(por.A.precio, 0);
+  // C lleva de las dos como los demás y paga lo mismo: nada que explicar (si se mezclaran los
+  // envases, salía mezcla −50 y momento +50 en una sola semana).
+  cerca(por.C.dif, 0);
+  cerca(por.C.mezcla, 0);
+  cerca(por.C.momento, 0);
+  // Y el texto nombra el envase, porque ese producto viene en dos.
+  assert.equal(MOD.mezclaTxt(por.A.mezclaPor), 'lleva más DAMASCO · DAMASCO en CAJA 10 KG que los demás (100% de sus bultos; en los demás, 33%), que vale más que el bulto promedio');
+});
+
+test('el aviso del mes y del período lo da la herramienta (avisaMomento), más preciso, y una sola vez', () => {
+  assert.equal(H.avisaMomento, true);
+  const filas = mercado(3);
+  const av = (momento) => CAT.correrHerramienta('explica', filas, { momento }, { ancho: 900 }).avisos;
+  const mes = av('mes');
+  assert.ok(mes.some((a) => /^Comparando \*\*el mismo mes\*\*, «por el momento» separa sólo un mes de otro/.test(a)));
+  assert.ok(!mes.includes(CAT.AVISO_MOMENTO.mes), 'sin el del catálogo repetido');
+  const per = av('periodo');
+  assert.ok(per.some((a) => /^Comparando \*\*todo el período junto\*\* no se puede separar el momento/.test(a)));
+  assert.ok(!per.includes(CAT.AVISO_MOMENTO.periodo));
+  for (const m of ['semana', 'dia']) assert.ok(!av(m).some((a) => /el mismo mes\*\*|todo el período junto\*\*/.test(a)), m + ': no avisa del mes');
+});
+
+test('el provisorio (más de la mitad sin precio) va hueco y lo dicen la tabla y el globito, como en la matriz', () => {
+  // A: cada semana 10 bultos a 120 y 30 sin precio (75% sin precio); B y C, 10 a 100.
+  const f = [];
+  for (let w = 0; w < 4; w++) {
+    f.push(R({ cliente: 'A', remito: 'a' + w, fecha: sem(w), precio: 120 }));
+    f.push(R({ cliente: 'A', remito: 'z' + w, fecha: sem(w), cantidad: 30, precio: 0, total: 0 }));
+    for (const c of ['B', 'C']) f.push(R({ cliente: c, remito: c + w, fecha: sem(w), precio: 100 }));
+  }
+  const { ctx, d, por } = correr(f);
+  const o = A.comparables(ctx, 'semana', 'todos').get('A');
+  assert.equal(o.provisorio, true);
+  assert.equal(o.pocaBase, false);
+  assert.equal(o.firme, true, 'paga 20% más todas las semanas');
+  assert.equal(por.A.provisorio, true);
+  assert.equal(por.A.solido, false);
+  const r = dibujo(d, 1400);
+  assert.equal(barra(r.svg, 'precio', 'A').hueco, true);
+  assert.match(r.tabla, /data-clave="A"[\s\S]*?>Provisorio<\/td>/);
+  assert.match(dibujo(d, 720).tabla, /data-clave="A"[\s\S]*?provisorio<\/small>/);
+  // El globito de la barra de precio y el del nombre lo dicen con el % sin precio.
+  assert.match(r.svg, /⚠ Provisorio: 75% de sus bultos todavía no tiene precio/);
+  assert.match(r.svg, /data-tip="A&#10;Por bulto pagó[^"]*⚠ Provisorio: 75%/);
+});
+
+test('el globito del precio es el de la base: su margen (95%), su base y el momento elegido', () => {
+  const { ctx, d } = correr(mercado(3), { momento: 'dia' });
+  const c = d.clientes.find((x) => x.ic);
+  const o = A.comparables(ctx, 'dia', 'todos').get(c.clave);
+  assert.equal(o.ic.nivel, 0.95);
+  const r = dibujo(d, 1400);
+  const tip = new RegExp('<g data-col="precio"><g class="cpr-m" data-tip="([^"]*)" data-clave="' + c.clave + '"').exec(r.svg)[1];
+  assert.ok(tip.includes('Margen de error: entre ' + A.fmtIndice(o.ic.lo) + ' y ' + A.fmtIndice(o.ic.hi)));
+  assert.ok(tip.includes(A.unidadCelda('dia', o.celdas.length)), 'dice «productos-día», no «productos-semana»');
+  // Y en ningún lado un margen escrito a mano.
+  const fuente = H.dibujar.toString() + H.analizar.toString() + H.comoSeLee.join(' ');
+  assert.ok(!/90 ?%|9 de cada 10|1[.,]645/.test(fuente + r.svg + r.tabla + r.notas.join(' ') + r.avisos.join(' ')));
 });
 
 // ── contra quién ────────────────────────────────────────────────────────────────────
@@ -494,12 +574,28 @@ test('entran los 15 de más volumen y los elegidos; los demás, en la tabla y di
 test('ordenar: por volumen (de oficio), por la diferencia por bulto o por el precio de verdad', () => {
   const { d } = correr(mercado(6));
   const vol = dibujo(d, 1000).datos.filas;
-  assert.deepEqual(vol, d.clientes.slice().sort((a, b) => b.q - a.q).map((c) => c.clave));
+  assert.deepEqual(vol, d.clientes.slice().sort((a, b) => b.vv - a.vv).map((c) => c.clave));
+  const pc = A.porCliente(correr(mercado(6)).ctx);
+  for (const c of d.clientes) cerca(c.vv, pc.get(c.clave).vv);
   const porPrecio = dibujo(d, 1000, { orden: 'precio' }).datos.filas.map((k) => d.clientes.find((c) => c.clave === k).precio);
   assert.deepEqual(porPrecio, porPrecio.slice().sort((a, b) => b - a));
   const porDif = dibujo(d, 1000, { orden: 'diferencia' }).datos.filas.map((k) => d.clientes.find((c) => c.clave === k).dif);
   assert.deepEqual(porDif, porDif.slice().sort((a, b) => b - a));
   assert.equal(CAT.opcionesDe(H, { orden: '<script>' }).orden, 'volumen', 'una opción rara toma el valor de oficio');
+});
+
+test('el volumen es el VALORIZADO: 10 bins de melón pesan más que 100 cajas de damasco', () => {
+  // Hecho a mano. BIN lleva 10 jaulas de melón a 20.000 ($ 200.000); CAJA, 100 cajas de damasco a
+  // 100 ($ 10.000). En bultos CAJA es 10 veces más grande; en lo que vale, BIN es 20 veces más.
+  const f = [R({ cliente: 'BIN', familia: 'MELON', producto: 'JAULA', envase: 'JAULA', precio: 20000 }),
+    R({ cliente: 'OTRO', familia: 'MELON', producto: 'JAULA', envase: 'JAULA', precio: 20000 }),
+    R({ cliente: 'CAJA', cantidad: 100, precio: 100 }), R({ cliente: 'OTRO', remito: 'R2', precio: 100 })];
+  const { d, por } = correr(f);
+  cerca(por.BIN.vv, 200000);
+  cerca(por.CAJA.vv, 10000);
+  assert.deepEqual(d.clientes.map((c) => c.clave), ['OTRO', 'BIN', 'CAJA']);
+  assert.deepEqual(dibujo(d, 1000).datos.filas, ['OTRO', 'BIN', 'CAJA']);
+  assert.match(H.comoSeLee.join(' '), /El volumen es \*\*valorizado\*\*: cada bulto a lo que valía esa semana/);
 });
 
 test('una barra que se pasa de la escala no aplasta a las demás: llega al borde con un corte', () => {
@@ -533,20 +629,24 @@ test('los títulos de las columnas se parten parejo: no queda una palabra sola a
 
 test('a cualquier ancho, nada se sale del dibujo (de 320 a 1.800 px)', () => {
   const malo = '<img src=x onerror=alert(1)> "&';
-  const filas = mercado(9).map((r) => (r.clave === 'A' ? { ...r, cliente: 'DISTRIBUIDORA FRUTICOLA DEL GRAN BUENOS AIRES S.R.L.' } : r.clave === 'B' ? { ...r, cliente: malo } : r));
-  const { d } = correr(filas, { seguidos: ['A', 'B'] });
+  // Nombres larguísimos, de letras anchas («W», «M»: un recorte por cantidad de letras se salía) y
+  // elegidos (en negrita); lo raro también en el producto y el envase.
+  const nom = { A: 'DISTRIBUIDORA FRUTICOLA DEL GRAN BUENOS AIRES S.R.L.', B: malo, C: 'W'.repeat(60), D: 'MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM' };
+  const filas = mercado(9).map((r) => ({ ...r, cliente: nom[r.clave] || r.cliente, producto: r.familia === 'MELON' ? malo : r.producto, envase: r.familia === 'MELON' ? malo + "'" : r.envase }));
+  const { d } = correr(filas, { seguidos: ['A', 'B', 'C'] });
   const des = (s) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
-  for (const [pedido, W] of [[100, 320], [320, 320], [360, 360], [500, 500], [720, 720], [1000, 1000], [1400, 1400], [5000, 1800]]) {
+  for (const [pedido, W] of [[100, 320], [320, 320], [360, 360], [400, 400], [500, 500], [639, 639], [640, 640], [720, 720], [1000, 1000], [1400, 1400], [5000, 1800]]) {
     const r = dibujo(d, pedido);
     assert.match(r.svg, new RegExp('^<svg [^>]*width="' + W + '"'), 'dibuja al ancho recibido');
     for (const m of r.svg.matchAll(/ (x|x1|x2|cx)="(-?[\d.]+)"/g)) {
       const v = Number(m[2]);
       assert.ok(v >= -0.5 && v <= W + 0.5, W + ' px: ' + m[0]);
     }
-    for (const m of r.svg.matchAll(/<text x="(-?[\d.]+)" y="[-\d.]+" font-size="([\d.]+)" fill="[^"]*"(?: text-anchor="(\w+)")?[^>]*>([^<]*)<\/text>/g)) {
-      const x = Number(m[1]), w = A.anchoTexto(des(m[4]), Number(m[2]));
+    for (const m of r.svg.matchAll(/<text x="(-?[\d.]+)" y="[-\d.]+" font-size="([\d.]+)" fill="[^"]*"(?: text-anchor="(\w+)")?([^>]*)>([^<]*)<\/text>/g)) {
+      // La negrita (700) es un poco más ancha que lo que mide anchoTexto (semibold).
+      const x = Number(m[1]), w = A.anchoTexto(des(m[5]), Number(m[2])) * (/font-weight="700"/.test(m[4]) ? 1.05 : 1);
       const x0 = m[3] === 'middle' ? x - w / 2 : m[3] === 'end' ? x - w : x;
-      assert.ok(x0 >= -1 && x0 + w <= W + 1, W + ' px: se sale «' + des(m[4]) + '» (' + Math.round(x0) + ' a ' + Math.round(x0 + w) + ')');
+      assert.ok(x0 >= -1 && x0 + w <= W + 1, W + ' px: se sale «' + des(m[5]) + '» (' + Math.round(x0) + ' a ' + Math.round(x0 + w) + ')');
     }
   }
 });
@@ -557,8 +657,8 @@ test('nada de lo que trae el Excel se cuela como HTML: nombres con < " & se escr
   for (let w = 0; w < 4; w++) {
     f.push(R({ cliente: malo, clave: 'MALO', remito: 'm' + w, fecha: sem(w), cantidad: 30, precio: 120 }));
     f.push(R({ cliente: 'B', remito: 'b' + w, fecha: sem(w), cantidad: 30, precio: 100 }));
-    f.push(R({ cliente: 'C', remito: 'c' + w, fecha: sem(w), producto: malo, cantidad: 30, precio: 50 }));
-    f.push(R({ cliente: 'B', remito: 'd' + w, fecha: sem(w), producto: malo, cantidad: 30, precio: 60 }));
+    f.push(R({ cliente: 'C', remito: 'c' + w, fecha: sem(w), producto: malo, envase: malo, cantidad: 30, precio: 50 }));
+    f.push(R({ cliente: 'B', remito: 'd' + w, fecha: sem(w), producto: malo, envase: malo + ' 10 KG', cantidad: 30, precio: 60 }));
   }
   const { d } = correr(f, { seguidos: ['MALO'] });
   for (const ancho of [1400, 720, 360]) {
@@ -629,8 +729,11 @@ test('«Cómo se lee» dice lo que el código hace', () => {
   assert.match(lee, /misma plata de más o de menos que la matriz/);
   // «Entran los 15 de más volumen y los elegidos» → TOPE_FILAS.
   assert.match(lee, new RegExp('Entran los ' + MOD.TOPE_FILAS + ' de más volumen y los elegidos'));
+  assert.match(lee, /volumen es \*\*valorizado\*\*/);
   // Los colores que nombra son los que pinta.
   assert.match(lee, /\(gris\)/);
   assert.match(lee, /\(azul\)/);
   assert.match(lee, /Verde azulado si paga más, rojo si paga menos/);
+  // «hueca: poca base, provisorio o casualidad» → tests del hueco y del provisorio: el hueco es !solido de comparables().
+  assert.match(lee, /\*\*hueca\*\* tiene poca base, más de la mitad de sus bultos sin precio todavía \(provisorio\) o una diferencia que puede ser casualidad/);
 });

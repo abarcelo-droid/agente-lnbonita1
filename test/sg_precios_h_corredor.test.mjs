@@ -132,15 +132,20 @@ test('cómo se lee 3: hacen falta otros 4 clientes y 30 bultos con precio esa se
   assert.ok(d.productos[0].guia, 'la franja de la semana se publica');
   assert.equal(d.clientes.length, 0);
   assert.equal(d.afuera.length, 4);
-  assert.equal(fuera(d, 'A').motivo, 'nunca hubo otros 4 clientes con lo mismo la misma semana (ni sumando la anterior)');
+  assert.equal(fuera(d, 'A').motivo, 'nunca hubo otros 4 clientes con precio en lo mismo la misma semana, y sumando la anterior tampoco alcanzó');
   assert.equal(r.vacio.titulo, 'No hay con qué armar el corredor');
   assert.match(r.tabla, /nunca hubo otros 4 clientes/);
+  // En «Productos» la franja de esa semana sí se dibuja (con todos hay 4 clientes y 40 bultos).
+  const p4 = correr(cuatro, {}, { vista: 'productos' }).r;
+  assert.equal(p4.vacio, null);
+  assert.match(p4.svg, /Sem\. del 2\/11: piso \$ 100 · objetivo \$ 110 · techo \$ 120/);
   // 30 bultos: sin A quedan 7 + 7 + 7 + 8 = 29 y no alcanza; sin B quedan 10 + 7 + 7 + 8 = 32.
   const pocos = [R({ cliente: 'A', cantidad: 10, precio: 90 })]
     .concat([['B', 7], ['C', 7], ['D', 7], ['E', 8]].map(([k, q], i) => R({ cliente: k, cantidad: q, precio: 100 + i })));
   const x = correr(pocos).d;
   assert.deepEqual(M.corredorSemana(x.productos[0].celdas[0].rs, 'A'), { ok: false, n: 4, q: 29 });
-  assert.ok(fuera(x, 'A'));
+  // El motivo es LA razón: había otros 4 clientes; lo que faltó fueron bultos.
+  assert.equal(fuera(x, 'A').motivo, 'hubo otros 4 clientes con precio en lo mismo la misma semana, pero entre ellos no llegaron a 30 bultos, y sumando la anterior tampoco alcanzó');
   assert.ok(cli(x, 'B'));
   // Con 30 justos, alcanza.
   const justos = pocos.map((f) => (f.cliente === 'E' ? R({ ...f, cantidad: 9, total: null }) : f));
@@ -171,6 +176,10 @@ test('cómo se lee 3: si no alcanza se suma la semana anterior, cada precio cont
   // Se dice: en el aviso (todo lo juzgado fue aproximado), en el globito y en la tabla de productos.
   assert.ok(r.avisos.some((a) => /se juzgó con la semana anterior sumada.*\*\*aproximado\*\*/.test(a)));
   assert.match(r.svg, /% juzgado con la semana anterior \(aproximado\)/);
+  // Y la plata que faltó contra ese piso se dice estimada (regla 10: literal o «estimada»).
+  cerca(cli(d, 'A').plataAprox, 110);
+  assert.match(r.svg, /Faltó para llegar al piso: \$ 110 \(todo estimado con la semana anterior\)/);
+  assert.ok(!/Faltó para llegar al piso: \$ 100 \(/.test(correr(seis()).r.svg), 'con la semana sola la plata no es estimada');
   const p = correr(DOS, {}, { vista: 'productos' }).r;
   assert.match(p.tabla, /Con la anterior \(aprox\.\)/);
   assert.match(p.svg, /Sem\. del 2\/11 \(aprox\.\): piso \$ 99 · objetivo \$ 110 · techo \$ 132/);
@@ -278,6 +287,10 @@ test('cómo se lee 6: «Faltó para el piso» es lo que habrían pagado esos bul
   const x = correr(g);
   cerca(cli(x.d, 'G').cumplimiento, 96);
   assert.match(x.r.svg, /Contra el objetivo: 96,0 \(-4,0%\)/);
+  // «En el globito de cada barra»: el de la barra misma (cada pedazo de color), no sólo el del nombre.
+  const tipBarra = /<g class="cpr-m" data-tip="([^"]*)" data-clave="G" data-tramo="rojo">/.exec(x.r.svg);
+  assert.ok(tipBarra, 'falta la barra de G');
+  assert.match(tipBarra[1], /Contra el objetivo: 96,0 \(-4,0%\)/);
   assert.match(x.r.svg, /Faltó para llegar al piso: \$ 40/);
   // En la columna de la plata del dibujo, lo de cada uno; el que no tuvo rojo, una raya.
   const t = textos(r.svg);
@@ -440,7 +453,7 @@ test('contra «sólo los elegidos»: el corredor se arma entre ellos, los otros 
   // E, sin F: los otros son A 90, B 95, C 100 y D 105 → 90 / 95 / 100: E (110) paga arriba del techo.
   assert.deepEqual(terna(d.productos[0].celdas[0].juzgados.get('E').cor), [90, 95, 100]);
   assert.ok(!r.tabla.includes('data-clave="F"'));
-  assert.ok(r.avisos.some((a) => a.startsWith('Se compara **sólo entre los clientes elegidos**') && a.includes('Los otros 1 cliente no entra')));
+  assert.ok(r.avisos.some((a) => a.startsWith('Se compara **sólo entre los clientes elegidos**') && a.includes('El otro cliente no entra.')));
   const cuatro = correr(filas, { base: 'elegidos', seguidos: ['A', 'B', 'C', 'D'] }).r;
   assert.equal(cuatro.vacio.titulo, 'No hay con qué armar el corredor');
   assert.match(cuatro.vacio.texto, /hacen falta al menos 5 clientes elegidos/);
@@ -502,12 +515,14 @@ test('lo que trae el Excel se escribe como texto: nombres con < " & no se cuelan
   for (let i = 0; i < 4; i++) {
     for (const [k, p] of [['MALO"<x>', 80], ['B', 100], ['C', 105], ['D', 110], ['E', 115]]) {
       filas.push(R({ cliente: k === 'MALO"<x>' ? malo : k, clave: k, fecha: semana(i), cantidad: 30, precio: p, remito: k + i, familia: 'F<b>', producto: '<i>P</i>', envase: '<script>alert(2)</script>' }));
+      // El mismo producto en otro envase: el nombre del producto lleva el envase entre paréntesis.
+      filas.push(R({ cliente: k === 'MALO"<x>' ? malo : k, clave: k, fecha: semana(i), cantidad: 30, precio: p * 2, remito: k + i + 'b', familia: 'F<b>', producto: '<i>P</i>', envase: '<img src=y onerror=alert(3)> "&\' 9 KG' }));
     }
   }
   for (const vista of ['clientes', 'productos']) {
     const { r } = correr(filas, { seguidos: ['MALO"<x>', 'ZZ<s>'] }, { vista }, 800);
     for (const t of [r.svg, r.tabla]) {
-      assert.ok(!t.includes('<img') && !t.includes('<script') && !t.includes('onerror=alert(1)>'), 'se coló una etiqueta');
+      assert.ok(!t.includes('<img') && !t.includes('<script') && !t.includes('onerror=alert(1)>') && !t.includes('onerror=alert(3)>'), 'se coló una etiqueta');
       assert.ok(!t.includes('F<b>') && !t.includes('<i>P'), 'se coló el producto');
       assert.ok(!t.includes('data-clave="MALO"<'), 'se coló la clave');
     }
@@ -519,6 +534,9 @@ test('lo que trae el Excel se escribe como texto: nombres con < " & no se cuelan
     }
     assert.ok(r.avisos.some((a) => a.startsWith('**ZZ<s>** (elegido) no tiene remitos')));
   }
+  // El envase se ve, escapado, en la tabla de productos.
+  const tp = correr(filas, {}, { vista: 'productos' }, 1400).r.tabla;
+  assert.ok(tp.includes('(&lt;img src=y onerror=alert(3)&gt; &quot;&amp;&#39; 9 KG)'), 'el envase no se ve o no se escapó');
 });
 
 test('casos borde: sin remitos, un solo cliente, todo sin precio y nadie con 4 más', () => {
@@ -658,7 +676,7 @@ test('la tabla entra en su ancho: ningún título ni número se corta, y lo que 
     assert.ok(c.px[c.th.indexOf('Confianza')] >= entero('Puede ser casualidad'), W + ': «Puede ser casualidad» se parte');
   }
   // Una razón larga (la de uno que no se pudo juzgar) se parte en renglones: no se come la tabla.
-  const razon = 'nunca hubo otros 4 clientes con lo mismo la misma semana (ni sumando la anterior)';
+  const razon = 'nunca hubo otros 4 clientes con precio en lo mismo la misma semana, y sumando la anterior tampoco alcanzó';
   const c14 = vistas.clientes1400;
   assert.ok(c14.r.tabla.includes(razon));
   assert.ok(c14.px[c14.th.indexOf('Confianza')] < entero(razon), 'la razón larga se come la tabla');
@@ -719,4 +737,104 @@ test('el «Cómo se lee» dice los números del código', () => {
   assert.match(COR.comoSeLee[8], new RegExp('Los puntos son los primeros ' + M.MAX_PUNTOS + ' clientes elegidos'));
   assert.match(c, /\*\*rojo\*\*, debajo del piso; \*\*amarillo\*\*, entre el piso y el objetivo; \*\*verde\*\*, entre el objetivo y el techo; \*\*azul\*\*, arriba del techo/);
   assert.ok(!/90 ?%/.test(c), 'el margen es al 95%, nunca «90%»');
+});
+
+// ── La cuenta a mano, con casos que no son los de arriba (los hizo el revisor) ─────────────────
+test('la cuenta a mano: bultos desparejos en una semana', () => {
+  // A 20 bultos a 50, B 5 a 60, C 10 a 55, D 15 a 70, E 10 a 65 (60 bultos).
+  // Con todos, ordenados: 50 (20) · 55 (30) · 60 (35) · 65 (45) · 70 (60). Piso: el primero que llega a 15 → 50;
+  // objetivo, a 30 → 55; techo, a 45 → 65.
+  // Sin A (40): 55 (10) · 60 (15) · 65 (25) · 70 (40) → piso 55 (llega a 10), objetivo 65 (a 20), techo 70 (a 30).
+  //   A paga 50: rojo; faltó 20 × (55 − 50) = 100; contra el objetivo 1.000 ÷ (20 × 65) = 76,9.
+  // Sin C (50): 50 (20) · 60 (25) · 65 (35) · 70 (50) → 50 / 60 / 70: C paga 55, amarillo; 550 ÷ 600 = 91,7.
+  // Sin D (45): 50 (20) · 55 (30) · 60 (35) · 65 (45) → 50 / 55 / 60: D paga 70, azul.
+  // Sin B (55): 50 (20) · 55 (30) · 65 (40) · 70 (55) → 50 / 55 / 70: B paga 60, verde.
+  // Sin E (50): 50 (20) · 55 (30) · 60 (35) · 70 (50) → 50 / 55 / 70: E paga 65, verde.
+  const filas = [['A', 20, 50], ['B', 5, 60], ['C', 10, 55], ['D', 15, 70], ['E', 10, 65]].map(([k, q, p]) => R({ cliente: k, cantidad: q, precio: p, remito: k }));
+  const { d, r } = correr(filas);
+  const celda = d.productos[0].celdas[0];
+  assert.deepEqual(terna(celda.corredor), [50, 55, 65]);
+  assert.deepEqual(terna(celda.juzgados.get('A').cor), [55, 65, 70]);
+  assert.deepEqual(terna(celda.juzgados.get('C').cor), [50, 60, 70]);
+  assert.deepEqual(terna(celda.juzgados.get('D').cor), [50, 55, 60]);
+  assert.deepEqual(terna(celda.juzgados.get('B').cor), [50, 55, 70]);
+  assert.deepEqual(terna(celda.juzgados.get('E').cor), [50, 55, 70]);
+  assert.deepEqual(['A', 'B', 'C', 'D', 'E'].map((k) => tramos(cli(d, k))), ['rojo', 'verde', 'amarillo', 'azul', 'verde']);
+  cerca(cli(d, 'A').plata, 100);
+  cerca(cli(d, 'A').cumplimiento, 1000 / 1300 * 100);
+  cerca(cli(d, 'C').cumplimiento, 550 / 600 * 100);
+  assert.deepEqual(d.tot.por, { rojo: 20, amarillo: 10, verde: 15, azul: 15 });
+  assert.equal(r.kpis[1].v, '33%');
+  // Lo sin precio de A (40 bultos) y un F no elegido que regala la fruta no mueven nada contra «sólo los elegidos».
+  const mas = filas.concat(R({ cliente: 'F', cantidad: 100, precio: 10, remito: 'F' }), R({ cliente: 'A', cantidad: 40, precio: 0, total: 0, remito: 'A2' }));
+  const e = correr(mas, { base: 'elegidos', seguidos: ['A', 'B', 'C', 'D', 'E'] });
+  assert.deepEqual(terna(e.d.productos[0].celdas[0].juzgados.get('A').cor), [55, 65, 70]);
+  assert.equal(cli(e.d, 'A').provisorio, true);     // 20 con precio de 60 remitidos
+  assert.ok(e.r.avisos.some((a) => a.startsWith('**40% de lo remitido está sin precio todavía** (40 bultos')));
+});
+
+test('la cuenta a mano: dos semanas con bultos desparejos', () => {
+  // Semana del 26/10: P 10 a 100, S 5 a 105, Q 30 a 110, R 10 a 120. Lo del medio: 110 (llega a 27,5 con Q).
+  // Semana del 2/11: A 10 a 95, P 20 a 121, Q 10 a 99. A, sin él, tiene 2 clientes: se suma la anterior.
+  // Sin A, lo del medio de su semana: Q 99 (10) · P 121 (30) → 121. Relativos: Q 99/121 = 0,818 (10),
+  // P 1 (20) | P 100/110 = 0,909 (10), S 0,955 (5), Q 1 (30), R 1,091 (10). 85 bultos, 4 clientes.
+  // Ordenados: 0,818 (10) · 0,909 (20) · 0,955 (25) · 1 (45, P) · 1 (75, Q) · 1,091 (85).
+  // Piso: llega a 21,25 → 0,955 → 121 × 105/110 = 115,5; objetivo: a 42,5 → 1 → 121; techo: a 63,75 → 1 → 121.
+  // A paga 95: rojo; faltó 10 × (115,5 − 95) = 205; contra el objetivo 950 ÷ 1.210 = 78,5.
+  const filas = [R({ cliente: 'P', fecha: '2026-10-27', cantidad: 10, precio: 100 }), R({ cliente: 'S', fecha: '2026-10-27', cantidad: 5, precio: 105 }),
+    R({ cliente: 'Q', fecha: '2026-10-27', cantidad: 30, precio: 110 }), R({ cliente: 'R', fecha: '2026-10-27', cantidad: 10, precio: 120 }),
+    R({ cliente: 'A', cantidad: 10, precio: 95 }), R({ cliente: 'P', cantidad: 20, precio: 121 }), R({ cliente: 'Q', cantidad: 10, precio: 99 })];
+  const { d } = correr(filas);
+  const cor = d.productos[0].celdas.find((c) => c.ventana === '2026-11-02').juzgados.get('A').cor;
+  assert.equal(cor.nivel, 'dos');
+  assert.equal(cor.n, 4);
+  assert.equal(cor.q, 85);
+  cerca(cor.piso, 121 * 105 / 110); cerca(cor.objetivo, 121); cerca(cor.techo, 121);
+  cerca(cli(d, 'A').plata, 205);
+  cerca(cli(d, 'A').cumplimiento, 950 / 1210 * 100);
+  // La semana del 26/10 publica su franja (4 clientes, 55 bultos: 105 / 110 / 110), pero a ninguno se lo
+  // puede juzgar: sin él quedan 3, y no hay semana anterior. Su motivo es ése.
+  assert.deepEqual(terna(d.productos[0].celdas[0].corredor), [105, 110, 110]);
+  assert.equal(fuera(d, 'R').motivo, 'nunca hubo otros 4 clientes con precio en lo mismo la misma semana, y sumando la anterior tampoco alcanzó');
+});
+
+test('«los que más llevan» se cuentan en plata de esa semana y no en bultos; si se mezclan familias, se avisa', () => {
+  // Dieciséis clientes llevan damasco (de 10 a 25 cajas a $ 100) y cinco llevan sandía (8 bines a $ 5.000).
+  // Por bultos, los 15 primeros serían todos de damasco; valorizado, los de sandía llevan 40.000 cada uno.
+  const filas = [];
+  for (let k = 0; k < 16; k++) filas.push(R({ cliente: 'D' + String(k).padStart(2, '0'), cantidad: 10 + k, precio: 100 + (k % 5), remito: 'd' + k }));
+  for (let k = 0; k < 5; k++) filas.push(R({ cliente: 'S' + k, familia: 'SANDIA', producto: 'BIN', envase: 'BIN', cantidad: 8, precio: 5000 + 10 * k, remito: 's' + k }));
+  const { d, r, ctx } = correr(filas);
+  assert.equal(d.clientes.length, 21);
+  // El valorizado es el de la base (porCliente().vv), aunque acá se pida una vez por celda.
+  const pcB = A.porCliente(ctx);
+  for (const c of d.clientes) cerca(c.vv, pcB.get(c.clave).vv, 1e-6);
+  const t = correr(temporada().concat(R({ cliente: 'B', precio: 0, total: 0, cantidad: 40, remito: 'sp' }))), pcT = A.porCliente(t.ctx);
+  for (const c of [...t.d.clientes, ...t.d.afuera]) cerca(c.vv, pcT.get(c.clave).vv, 1e-6);
+  assert.equal(r.datos.filas.length, 15);
+  for (let k = 0; k < 5; k++) assert.ok(r.datos.filas.includes('S' + k), 'S' + k + ' lleva más que cualquiera de damasco');
+  assert.equal(d.familiasJuzgadas, 2);
+  assert.ok(r.avisos.some((a) => a.startsWith('Lo juzgado es de **2 familias**: las partes de cada barra')));
+  assert.ok(correr(filas, {}, { vista: 'productos' }).r.avisos.some((a) => a.startsWith('Lo juzgado es de **2 familias**: la ficha «Debajo del piso» cuenta bultos')));
+  assert.ok(!correr(seis()).r.avisos.some((a) => a.includes('familias**')));
+  // Los productos también se ordenan por lo que valen: la sandía (200.000) antes que el damasco (~28.000).
+  assert.equal(d.productos[0].item, 'SANDIA|BIN');
+});
+
+test('contra «sólo los elegidos» con 1 y con 3 elegidos: no hay corredor y se dice cuántos hacen falta', () => {
+  for (const seg of [['A'], ['A', 'B', 'C']]) {
+    const { d, r } = correr(seis(), { base: 'elegidos', seguidos: seg });
+    assert.equal(d.clientes.length, 0);
+    assert.equal(d.noElegidos, 6 - seg.length);
+    assert.match(r.vacio.texto, /hacen falta al menos 5 clientes elegidos/);
+    assert.ok(r.avisos.some((a) => a.includes('Los otros ' + (6 - seg.length) + ' clientes no entran.')));
+    // Ningún no elegido aparece, ni como «afuera» con un motivo.
+    assert.deepEqual(d.afuera.map((a) => a.clave).sort(), seg);
+    const p = correr(seis(), { base: 'elegidos', seguidos: seg }, { vista: 'productos' }).r;
+    assert.equal(p.vacio.titulo, 'Ningún producto tuvo corredor');
+    assert.match(p.vacio.texto, /hacen falta al menos 4 clientes elegidos/);
+  }
+  // Todo sin precio, en «Productos»: se dice eso.
+  const sinP = correr(['A', 'B', 'C', 'D', 'E'].map((k) => R({ cliente: k, precio: 0, total: 0 })), {}, { vista: 'productos' }).r;
+  assert.match(sinP.vacio.texto, /sin precio todavía/);
 });

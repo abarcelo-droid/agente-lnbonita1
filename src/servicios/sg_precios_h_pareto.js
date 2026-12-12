@@ -264,7 +264,7 @@ const pareto = {
     '**A** son los que juntos llevan el 80% del volumen, contando al que cruza la línea; **B**, los que siguen hasta el 95%; **C**, el resto. Los A son los mismos que la matriz llama «grandes» con «80% del volumen».',
     'El volumen **valorizado** pone cada bulto a lo que valía esa semana, tenga precio o no: la consignación cuenta y se pueden sumar familias. No es la plata cobrada: pagar más no hace más grande a nadie.',
     'El color es el **precio comparable** contra los demás, por lo mismo: rojo paga menos, verde azulado paga más, más intenso cuanto más lejos de 100. **Hueca**: no decidir con él todavía; gris, sin precio para comparar.',
-    'Abajo, el cruce: cada cliente por su clase y por cuánto paga contra los demás (**menos de 97, de 97 a 103, más de 103**). Al costado de cada fila, la clase entera contra las otras dos.',
+    'En el cruce, cada cliente va por su clase y por cuánto paga contra los demás (**menos de 97, de 97 a 103, más de 103**). En cada fila, la clase entera contra las otras dos: lo que pagaron los A contra lo que habrían pagado al precio de los B y los C.',
     '«Es como depender de N clientes»: esta cartera depende de pocos tanto como una de N clientes del mismo tamaño. **Cuanto más chico el número, más depende de pocos.**',
     'Mide tamaño, no ganancia. Un clic en una barra, un punto o un nombre abre la ficha del cliente.',
   ],
@@ -399,7 +399,7 @@ function volTxt(d, c, E) {
 }
 function tipDe(d, c, E) {
   const extra = [
-    'Puesto ' + c.puesto + ' · clase ' + c.clase,
+    'Puesto ' + fmtNum(c.puesto) + ' · clase ' + c.clase,
     volTxt(d, c, E) + ' (' + fmtParte(c.s) + ' del total; sumando desde el primero, ' + fmtParte(c.S1) + ')',
     'Por semana: ' + E.fmtLargo(c.porSemana) + ' (' + plural(c.semanas, 'semana', 'semanas') + ' desde su primer remito, el ' + fmtFecha(c.primero) + ')',
   ];
@@ -408,12 +408,33 @@ function tipDe(d, c, E) {
     'Sin precio comparable: ' + c.motivo].join('\n');
 }
 // El porcentaje al lado de la barra: a la derecha si entra; si no, a la izquierda; si tampoco,
-// adentro.
-function rotuloParte(fr, xa, xb, yt, X0, WP) {
+// adentro. Con la línea del 80% o la del 95% (`lineas`) encima, «0,8%» se lee mal: primero se
+// busca un lado libre pegado a la barra; si no hay, se corre del otro lado de la línea en el mismo
+// renglón (el más cerca de la barra); si tampoco entra, al lado de la barra igual.
+// Devuelve { lado: 'der'|'izq'|'dentro', x } (x: el comienzo con 'der', el final con 'izq').
+export function ladoRotulo(w, xa, xb, X0, WP, lineas = []) {
+  const choca = (a) => lineas.filter((x) => x > a - 2 && x < a + w + 2);
+  const entra = (a) => a >= X0 && a + w <= WP - 2;
+  if (entra(xb + 4) && !choca(xb + 4).length) return { lado: 'der', x: xb + 4 };
+  if (entra(xa - 4 - w) && !choca(xa - 4 - w).length) return { lado: 'izq', x: xa - 4 };
+  const cand = [];
+  let a = xb + 4;
+  for (let k = 0, c; k < 4 && (c = choca(a)).length; k++) a = Math.max(...c) + 4;
+  if (entra(a) && !choca(a).length) cand.push({ lado: 'der', x: a, lejos: a - xb });
+  a = xa - 4 - w;
+  for (let k = 0, c; k < 4 && (c = choca(a)).length; k++) a = Math.min(...c) - 4 - w;
+  if (entra(a) && !choca(a).length) cand.push({ lado: 'izq', x: a + w, lejos: xa - (a + w) });
+  if (cand.length) { const m = cand.sort((p, q) => p.lejos - q.lejos)[0]; return { lado: m.lado, x: m.x }; }
+  if (entra(xb + 4)) return { lado: 'der', x: xb + 4 };
+  if (entra(xa - 4 - w)) return { lado: 'izq', x: xa - 4 };
+  return { lado: 'dentro', x: xa + 4 };
+}
+function rotuloParte(fr, xa, xb, yt, X0, WP, lineas = []) {
   const t = fmtParte(fr), w = anchoTexto(t, 10.5);
-  if (xb + 4 + w <= WP - 2) return texto(xb + 4, yt, t, { tam: 10.5, color: COLOR.tinta2, halo: true });
-  if (xa - 4 - w >= X0) return texto(xa - 4, yt, t, { tam: 10.5, color: COLOR.tinta2, ancla: 'end', halo: true });
-  return texto(xa + 4, yt, t, { tam: 10.5, color: COLOR.tinta, halo: true });
+  const r = ladoRotulo(w, xa, xb, X0, WP, lineas);
+  if (r.lado === 'der') return texto(r.x, yt, t, { tam: 10.5, color: COLOR.tinta2, halo: true });
+  if (r.lado === 'izq') return texto(r.x, yt, t, { tam: 10.5, color: COLOR.tinta2, ancla: 'end', halo: true });
+  return texto(r.x, yt, t, { tam: 10.5, color: COLOR.tinta, halo: true });
 }
 function titulosClase(d, K) {
   const z = d.clases[K], n = z.n, p = fmtParte(z.s), cl = plural(n, 'cliente', 'clientes');
@@ -426,6 +447,22 @@ function titulosClase(d, K) {
       'B · ' + cl + ' = ' + p + ' más', 'B · ' + cl + ' = ' + p, 'B · ' + fmtNum(n) + ' = ' + p];
   }
   return ['C · el resto: ' + cl + ', el ' + p + ' del volumen', 'C · ' + cl + ' = ' + p + ' del volumen', 'C · ' + cl + ' = ' + p, 'C · ' + fmtNum(n) + ' = ' + p];
+}
+
+// Los rótulos de las líneas del 80% y del 95%: «7 clientes = 80%» a la izquierda de su línea; el
+// del 95%, a la derecha de la suya si entra antes del borde, si no a la izquierda (entre las dos
+// líneas). Si el largo no entra, sólo el porcentaje; si tampoco, nada (la franja de la clase lo
+// dice igual).
+export function rotulosCorte(d, xA, xB, WP) {
+  const nAB = d.clases.A.n + d.clases.B.n;
+  const w = (t) => anchoTexto(t, 11);
+  const a = [plural(d.clases.A.n, 'cliente', 'clientes') + ' = 80%', '80%'].find((t) => xA - 4 - w(t) >= 2) || '';
+  const finA = xA + 4;   // el del 95% a la izquierda no puede pisar la línea del 80%
+  for (const t of [plural(nAB, 'cliente', 'clientes') + ' = 95%', '95%']) {
+    if (xB + 4 + w(t) <= WP - 2) return { a, b: { t, ancla: 'start' } };
+    if (xB - 4 - w(t) >= finA) return { a, b: { t, ancla: 'end' } };
+  }
+  return { a, b: { t: '', ancla: 'end' } };
 }
 
 function dibujarPareto(d, WP, E) {
@@ -460,12 +497,9 @@ function dibujarPareto(d, WP, E) {
   for (const it of items) if (it.tipo === 'clase') s += '<rect x="0" y="' + it.y + '" width="' + WP + '" height="' + (HH - 3) + '" rx="4" fill="' + FONDO_CLASE + '"/>';
   // Las líneas del 80% y el 95%, con cuántos clientes hacen falta para llegar.
   const xA = sx(CORTE_A), xB = sx(CORTE_B);
-  const nAB = d.clases.A.n + d.clases.B.n;
-  const entra = (ta, tb) => xA - 4 - anchoTexto(ta, 11) >= 2 && anchoTexto(tb, 11) + 8 <= xB - xA;
-  let ta = plural(d.clases.A.n, 'cliente', 'clientes') + ' = 80%', tb = plural(nAB, 'cliente', 'clientes') + ' = 95%';
-  if (!entra(ta, tb)) { ta = '80%'; tb = entra('80%', '95%') ? '95%' : ''; }
-  s += lineaRef(xA, T - 4, xA, Y1, ta);
-  s += lineaRef(xB, T - 4, xB, Y1, tb);
+  const r80 = rotulosCorte(d, xA, xB, WP);
+  s += lineaRef(xA, T - 4, xA, Y1, r80.a);
+  s += lineaRef(xB, T - 4, xB, Y1, r80.b.t, { ancla: r80.b.ancla, dx: r80.b.ancla === 'start' ? 4 : -4 });
 
   for (const it of items) {
     const yb = it.y + (RH - BAR) / 2, yt = it.y + 14;
@@ -475,11 +509,11 @@ function dibujarPareto(d, WP, E) {
       const c = it.c, tip = tipDe(d, c, E);
       s += '<g class="cpr-m" data-tip="' + escTip(tip) + '" data-clave="' + esc(c.clave) + '">'
         + '<rect x="0" y="' + it.y + '" width="' + LW + '" height="' + RH + '" fill="transparent"/>'
-        + texto(22, yt, String(c.puesto), { tam: 10.5, color: COLOR.tinta2, ancla: 'end' })
+        + texto(22, yt, fmtNum(c.puesto), { tam: 10.5, color: COLOR.tinta2, ancla: 'end' })
         + texto(27, yt, cortarTexto(c.nombre, LW - 31, 11), { tam: 11, color: COLOR.tinta, peso: c.seguido ? 600 : 400 }) + '</g>';
       const xa = sx(c.S0), xb = sx(c.S1);
       s += barraH(xa, xb, yb, BAR, { color: colorBarra(c), hueco: !c.solido, tip, clave: c.clave });
-      s += rotuloParte(c.s, xa, xb, yt, X0, WP);
+      s += rotuloParte(c.s, xa, xb, yt, X0, WP, [xA, xB]);
     } else {
       const fr = sumar(resto, (c) => c.s);
       const cuantos = restoKs.length > 1 ? ' (' + restoKs.map((K) => fmtNum(resto.filter((c) => c.clase === K).length) + ' ' + K).join(', ') + ')' : '';
@@ -491,7 +525,7 @@ function dibujarPareto(d, WP, E) {
           { tam: 11, color: COLOR.tinta2, cursiva: true }) + '</g>';
       const xa = sx(resto[0].S0), xb = sx(1);
       s += barraH(xa, xb, yb, BAR, { color: COLOR_RESTO, tip });
-      s += rotuloParte(fr, xa, xb, yt, X0, WP);
+      s += rotuloParte(fr, xa, xb, yt, X0, WP, [xA, xB]);
     }
   }
   return { s, h: H, dibujados: ver.map((c) => c.clave), resto: resto.map((c) => c.clave) };
@@ -503,7 +537,7 @@ function otrasTxt(d, K) {
   return o.length === 2 ? o[0] + ' y ' + o[1] : o.join('');
 }
 function estadoDe(o, corto = false) {
-  if (o.pocaBase) return corto ? 'poca base' : 'poca base';
+  if (o.pocaBase) return 'poca base';
   if (o.provisorio) return corto ? 'provisorio' : 'provisorio: falta precio';
   if (!o.firme) return corto ? 'dudoso' : 'puede ser casualidad';
   return 'firme';
@@ -511,13 +545,16 @@ function estadoDe(o, corto = false) {
 function motivoClase(d, K) {
   const z = d.clases[K];
   if (!z.n) return 'ningún cliente en esta clase';
-  if (!otrasTxt(d, K)) return 'no hay otra clase con quién comparar';
+  if (!otrasTxt(d, K)) return 'no hay otra clase con quien comparar';
   if (d.base === 'elegidos') {
     const elegK = d.clientes.some((c) => c.clase === K && c.seguido), elegO = d.clientes.some((c) => c.clase !== K && c.seguido);
     if (!elegK) return 'ningún elegido en esta clase';
     if (!elegO) return 'ningún elegido en las otras clases';
   }
-  return 'nunca llevaron lo mismo ' + (CUANDO[d.momento] || 'en el mismo momento');
+  const cuando = CUANDO[d.momento] || 'en el mismo momento';
+  // Con «al menos N clientes más», «nunca llevaron lo mismo» podría ser falso: lo que faltó fue gente.
+  if (d.minOtros > 1) return 'nunca hubo ' + fmtNum(d.minOtros) + ' clientes de ' + otrasTxt(d, K) + ' con lo mismo ' + cuando;
+  return 'nunca llevaron lo mismo ' + cuando;
 }
 function contraTxt(d, K) {
   const o = d.deClase[K], otras = otrasTxt(d, K);
@@ -529,10 +566,10 @@ function contraTxt(d, K) {
     corto: fmtPct(o.indice - 100, 1, true) + ' vs ' + otras,
   };
 }
-function sinTxt(d, K) {
+function sinTxt(d, K, corto = false) {
   const z = d.cruce[K], l = [];
   if (z.noEleg.n) l.push(plural(z.noEleg.n, 'no elegido', 'no elegidos'));
-  if (z.sin.n) l.push(fmtNum(z.sin.n) + ' sin precio para comparar');
+  if (z.sin.n) l.push(fmtNum(z.sin.n) + (corto ? ' sin precio' : ' sin precio para comparar'));
   return l.join(', ');
 }
 function tipClase(d, K) {
@@ -564,7 +601,9 @@ function cabezaAncha(d, K, x, y, w, h) {
     s += texto(x + 10, y + 56, queEntre(['sin precio comparable', 'sin comparar'], mx, 11), { tam: 11, color: COLOR.tinta2 });
   }
   const st = sinTxt(d, K);
-  if (st) s += texto(x + 10, y + 85, cortarTexto(st, mx, 10.5), { tam: 10.5, color: COLOR.tinta2 });
+  // «16 no elegidos, 1 sin precio» no entra en el recuadro a 1.400: entonces, juntos, «17 sin comparar».
+  const nSin = d.cruce[K].sin.n + d.cruce[K].noEleg.n;
+  if (st) s += texto(x + 10, y + 85, queEntre([st, sinTxt(d, K, true), fmtNum(nSin) + ' sin comparar'], mx, 10.5), { tam: 10.5, color: COLOR.tinta2 });
   return s + '</g>';
 }
 function cabezaAngosta(d, K, x, y, w) {
@@ -647,18 +686,19 @@ function armarAvisos(d) {
   const av = [];
   if (d.base === 'elegidos') {
     av.push(d.nElegidos
-      ? 'Se compara el precio **sólo entre los clientes elegidos**: el volumen y las clases cuentan a todos, pero el precio sólo a los elegidos. Los otros ' + plural(d.noElegidos, 'cliente no se compara', 'clientes no se comparan') + ' (van en gris).'
+      ? 'Se compara el precio **sólo entre los clientes elegidos**: el volumen y las clases cuentan a todos, pero el precio sólo a los elegidos. '
+        + (d.noElegidos === 1 ? 'El otro cliente no se compara (va en gris).' : 'Los otros ' + fmtNum(d.noElegidos) + ' clientes no se comparan (van en gris).')
       : 'Se compara el precio **sólo entre los clientes elegidos** y no hay ninguno elegido: el volumen y las clases están, pero sin precio. Elegí clientes arriba o volvé a «Todos los demás clientes».');
   }
   if ((d.eje === 'kg' || d.eje === 'bultos') && d.familias > 1) {
-    av.push('Se están sumando **' + (d.eje === 'kg' ? 'kilos' : 'bultos') + ' de ' + d.familias + ' familias distintas**: '
+    av.push('Se están sumando **' + (d.eje === 'kg' ? 'kilos' : 'bultos') + ' de ' + fmtNum(d.familias) + ' familias distintas**: '
       + (d.eje === 'kg' ? 'un kilo de cereza y uno de sandía pesan lo mismo' : 'un bin de sandía y una caja de damasco cuentan igual')
       + ' en el volumen. Para mezclar familias, mejor «Valorizado»; si no, elegí una familia.');
   } else if (d.eje === 'bultos' && d.productos > 1) {
-    av.push('Se están sumando **bultos de ' + d.productos + ' productos distintos**: una caja de 5 kg y una de 10 cuentan igual. Para una familia, mejor «Kilos» o «Valorizado»; si no, elegí un producto.');
+    av.push('Se están sumando **bultos de ' + fmtNum(d.productos) + ' productos distintos**: una caja de 5 kg y una de 10 cuentan igual. Para una familia, mejor «Kilos» o «Valorizado»; si no, elegí un producto.');
   }
   if (d.eje === 'kg' && d.qSinKg > 0) {
-    av.push('**' + fmtNum(d.qSinKg) + ' bultos** (' + fmtPct(d.qSinKg / Math.max(d.qTot, 1) * 100) + ' de lo remitido) no tienen los kilos: no cuentan en el volumen. Se cargan en «Kilos por bulto».');
+    av.push('**' + fmtNum(d.qSinKg) + ' bultos** (' + fmtParte(d.qSinKg / Math.max(d.qTot, 1)) + ' de lo remitido) no tienen los kilos: no cuentan en el volumen. Se cargan en «Kilos por bulto».');
   }
   if (d.eje === 'valor' && d.qSinValor > 0) {
     av.push('**' + fmtNum(d.qSinValor) + ' bultos** no se pudieron valorizar: de ese producto no hay ningún precio en lo que se está mirando. No cuentan en el volumen.');
@@ -689,19 +729,20 @@ function armarNotas(d, par) {
   // Por familia (o por producto).
   const gs = d.grupos.filter((g) => g.n > 0);
   if (gs.length > 1) {
-    const dimTxt = d.dim === 'familia' ? 'familia' : 'producto';
+    const fam = d.dim === 'familia';
+    const dimTxt = fam ? 'familia' : 'producto', unaDim = fam ? 'una familia' : 'un producto';
     const lo = gs.slice().sort((a, b) => (a.nA - b.nA) || (b.tot - a.tot))[0], hi = gs.slice().sort((a, b) => (b.nA - a.nA) || (b.tot - a.tot))[0];
-    let t = '**Cambia según la ' + (d.dim === 'familia' ? 'fruta' : 'producto') + ':** ';
-    if (d.dim === 'producto') t = '**Cambia según el producto:** ';
-    t += lo.nA === hi.nA ? 'en cada ' + dimTxt + ' hacen el 80% ' + plural(lo.nA, 'cliente', 'clientes') + '.'
-      : 'el 80% lo hacen ' + plural(lo.nA, 'cliente', 'clientes') + ' en ' + lo.g + ' y ' + fmtNum(hi.nA) + ' en ' + hi.g + '.';
+    const hace = (n) => (n === 1 ? 'hace ' : 'hacen ') + plural(n, 'cliente', 'clientes');
+    // «Cambia» sólo si cambia: con el mismo número en todas, se dice eso.
+    let t = lo.nA === hi.nA ? '**Por ' + (fam ? 'fruta' : 'producto') + ':** en cada ' + dimTxt + ' el 80% lo ' + hace(lo.nA) + '.'
+      : '**Cambia según ' + (fam ? 'la fruta' : 'el producto') + ':** en ' + lo.g + ' el 80% lo ' + hace(lo.nA) + '; en ' + hi.g + ', ' + fmtNum(hi.nA) + '.';
     const nuevos = new Map();
     for (const g of gs) for (const k of g.nuevosA) { if (!nuevos.has(k)) nuevos.set(k, []); nuevos.get(k).push(g.g); }
     if (nuevos.size) {
       const ls = [...nuevos.entries()].map(([k, g]) => ({ c: d.clientes.find((x) => x.clave === k), g })).filter((x) => x.c)
         .sort((a, b) => a.c.puesto - b.c.puesto);
       const ns = ls.slice(0, 3).map((x) => x.c.nombre + ' (' + x.g.slice(0, 2).join(', ') + (x.g.length > 2 ? '…' : '') + ')');
-      t += ' Son A en una ' + dimTxt + ' sin ser A en el total: ' + ns.join(', ') + (ls.length > 3 ? ' y ' + plural(ls.length - 3, 'más', 'más') : '') + '.';
+      t += ' Son A en ' + unaDim + ' sin ser A en el total: ' + ns.join(', ') + (ls.length > 3 ? ' y ' + plural(ls.length - 3, 'más', 'más') : '') + '.';
     }
     notas.push(t);
   }
@@ -736,7 +777,7 @@ function tablaClientes(d, ancho, E) {
   for (const c of d.clientes) {
     const o = c.estado === 'sin' || c.estado === 'noEleg' ? null : c.o;
     filas.push({ clave: c.clave, clase: c.solido ? '' : 'cpr-at-dudoso', celdas: [
-      String(c.puesto), link(c.clave, c.nombre), c.clase, fX(c.x), fmtParte(c.s), fmtParte(c.S1), E.fmt(c.porSemana),
+      fmtNum(c.puesto), link(c.clave, c.nombre), c.clase, fX(c.x), fmtParte(c.s), fmtParte(c.S1), E.fmt(c.porSemana),
       o ? { h: '<b>' + fmtIndice(o.indice) + '</b>' } : { t: '—', tip: c.motivo },
       o && o.ic ? fmtIndice(o.ic.lo) + ' a ' + fmtIndice(o.ic.hi) : '—',
       o ? { h: '<span style="color:' + (o.brecha >= 0 ? COLOR.mas : COLOR.menos) + '">' + (o.brecha >= 0 ? '+' : '−') + esc(fP(Math.abs(o.brecha))) + '</span>' } : '—',
@@ -813,7 +854,7 @@ function tablaGrupos(d, ancho, E) {
       { t: 'Clientes', a: 'r', w: '10%' },
       { t: 'Hacen el 80%', a: 'r', w: '14%' },
       { t: 'El más grande', a: 'l', w: '26%', partir: true },
-      { t: 'Él solo', a: 'r', w: '12%', tip: 'Su parte del volumen de esta ' + dimT.toLowerCase() },
+      { t: 'Él solo', a: 'r', w: '12%', tip: 'Su parte del volumen ' + (d.dim === 'familia' ? 'de esta familia' : 'de este producto') },
     ],
     filas,
     vacio: 'Nada',
@@ -840,7 +881,7 @@ function armarTabla(d, ancho, E) {
   const gs = d.grupos.filter((g) => g.n > 0);
   if (gs.length > 1) {
     const dimP = d.dim === 'familia' ? 'familia' : 'producto';
-    h += '<div class="cpr-lbl" style="margin-top:14px">Por ' + dimP + ': cuántos hacen el 80% en cada una</div>' + tablaGrupos(d, ancho, E)
+    h += '<div class="cpr-lbl" style="margin-top:14px">Por ' + dimP + ': cuántos hacen el 80% en ' + (d.dim === 'familia' ? 'cada una' : 'cada uno') + '</div>' + tablaGrupos(d, ancho, E)
       + '<div class="cpr-lbl" style="margin-top:14px">La letra de cada cliente en cada ' + dimP
       + (gs.length > COLUMNAS_GRUPO ? ' (las ' + COLUMNAS_GRUPO + ' más grandes)' : '') + '</div>' + tablaLetras(d, ancho);
   }
