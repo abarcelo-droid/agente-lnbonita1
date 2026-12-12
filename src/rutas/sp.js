@@ -21,6 +21,7 @@ import { CANALES, ETIQUETA_CANAL, pideCanal, canalDeLinea, resumenCanales } from
 // logica y todas ADIVINABAN cuando no les llegaba el dato: siete caian a
 // Puente Cordon y dos a San Geronimo. El por que esta en el servicio.
 import { exigirEmpresa, empresaFija, SAN_GERONIMO } from '../servicios/sociedad_modulo.js';
+import { ahoraLocal, hoyLocal } from '../servicios/hora_local.js';
 
 const router = express.Router();
 
@@ -930,7 +931,7 @@ router.get('/solicitudes', wrap((req, res) => {
       // es su propia nota para acordarse. El admin también, para poder corregir.
       puede_avisar: s.solicitante_id === req.user.id || esAdmin(req),
       aviso_prov: !!s.aviso_prov,
-      vencida: !!(s.vence_en && s.estado_global === 'en_curso' && s.vence_en < new Date().toISOString().slice(0, 19).replace('T', ' '))
+      vencida: !!(s.vence_en && s.estado_global === 'en_curso' && s.vence_en < ahoraLocal())
     };
   });
   // "Me toca a mí" es lo que está esperando POR MÍ. Lo que le toca a otro sigue
@@ -1539,7 +1540,7 @@ function tiemposDe(sol, eventos) {
   let abierto = null;
   if (sol.estado_global === 'en_curso') {
     abierto = { paso: sol.paso_actual_clave, desde: sol.paso_actual_desde || entradaEn, horas: null };
-    abierto.horas = horasEntre(abierto.desde, new Date().toISOString().slice(0, 19).replace('T', ' '));
+    abierto.horas = horasEntre(abierto.desde, ahoraLocal());
   }
 
   const evFirma = evs.find(e => e.hito === 'firma' && e.clase === 'avanza');
@@ -1550,7 +1551,7 @@ function tiemposDe(sol, eventos) {
     horas_hasta_firma: evFirma ? horasEntre(sol.creado_en, evFirma.creado_en) : null,
     horas_hasta_cierre: sol.cerrado_en ? horasEntre(sol.creado_en, sol.cerrado_en) : null,
     horas_transcurridas: horasEntre(sol.creado_en,
-      sol.cerrado_en || new Date().toISOString().slice(0, 19).replace('T', ' '))
+      sol.cerrado_en || ahoraLocal())
   };
 }
 
@@ -1751,7 +1752,7 @@ router.get('/instructivo', wrap((req, res) => {
       flujo: { nombre: v.flujo_nombre, version: v.version },
       pasos,
       incompatibilidades: incomp,
-      generado_en: new Date().toISOString().slice(0, 10)
+      generado_en: hoyLocal()
     }
   });
 }));

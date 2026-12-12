@@ -896,6 +896,15 @@ router.post('/asignar-password-inicial/:id', soloAdmin, async (req, res) => {
 
 const TOKEN_TTL_HORAS = 1;
 
+// Los tokens viven en UTC A PROPÓSITO (expira_en sale de toISOString y se limpia
+// contra datetime('now'), que es UTC). Pero `new Date('2026-12-11 14:00:00')` sin
+// zona se lee como hora LOCAL: con el servidor en hora de Argentina (V1164) el link
+// duraría 3 horas de más. Se le dice explícitamente que es UTC.
+function vencioUTC(expiraEn) {
+  const t = Date.parse(String(expiraEn || '').replace(' ', 'T') + 'Z');
+  return !Number.isFinite(t) || t < Date.now();
+}
+
 // POST /solicitar-reset — Genera token y manda mail
 router.post('/solicitar-reset', async (req, res) => {
   const email = String(req.body?.email || '').trim().toLowerCase();
@@ -1007,7 +1016,7 @@ router.get('/validar-token', (req, res) => {
     `).get(token);
     if (!row) return res.json({ ok: false, error: 'Link inválido o no encontrado' });
     if (row.usado_en) return res.json({ ok: false, error: 'Este link ya fue utilizado' });
-    if (new Date(row.expira_en) < new Date()) return res.json({ ok: false, error: 'Este link expiró. Solicitá uno nuevo.' });
+    if (vencioUTC(row.expira_en)) return res.json({ ok: false, error: 'Este link expiró. Solicitá uno nuevo.' });
     if (!row.activo) return res.json({ ok: false, error: 'La cuenta está dada de baja' });
     res.json({ ok: true, nombre: row.nombre, username: row.username });
   } catch(e) {
@@ -1032,7 +1041,7 @@ router.post('/resetear-con-token', async (req, res) => {
     `).get(token);
     if (!row) return res.status(400).json({ ok: false, error: 'Link inválido' });
     if (row.usado_en) return res.status(400).json({ ok: false, error: 'Este link ya fue utilizado' });
-    if (new Date(row.expira_en) < new Date()) return res.status(400).json({ ok: false, error: 'Este link expiró' });
+    if (vencioUTC(row.expira_en)) return res.status(400).json({ ok: false, error: 'Este link expiró' });
     if (!row.activo) return res.status(400).json({ ok: false, error: 'Cuenta dada de baja' });
 
     // Validar política de password (misma que setear-password)

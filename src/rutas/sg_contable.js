@@ -11,6 +11,7 @@ import { crearAsiento, filtroAmbito, totalesDeAsiento, origenDeAsiento } from '.
 import { exigirEmpresa, SAN_GERONIMO } from '../servicios/sociedad_modulo.js';
 import { esModeloDeCobranza, TIPOS_COBRANZA, CLAVE_MODELO_COBRANZA }
   from '../servicios/asiento-cobranza.js';
+import { hoyLocal } from '../servicios/hora_local.js';
 
 const router = express.Router();
 
@@ -1948,7 +1949,7 @@ router.post('/asientos', requireAuth, (req, res) => {
 
   try {
     const tx = db.transaction(() => crearAsiento(db, {
-      fecha: fecha || new Date().toISOString().slice(0, 10),
+      fecha: fecha || hoyLocal(),
       descripcion: String(descripcion).trim(),
       usuario_id: req._user?.id ?? null,
     }, lineas.map((l) => ({

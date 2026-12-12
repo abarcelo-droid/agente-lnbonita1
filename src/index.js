@@ -50,6 +50,13 @@ import informesRouter      from "./rutas/informes.js";
 import shareRouter         from "./rutas/share.js";
 import plAbastoRouter      from "./rutas/pl_abasto.js";
 import sgPreciosRouter     from "./rutas/sg_precios.js";
+import { activarHoraArgentina } from "./servicios/zona_horaria.js";
+import { dbPath as rutaDb } from "./servicios/db.js";
+
+// HORA DE ARGENTINA (V1164). Va PRIMERO en el cuerpo: después de que todos los
+// módulos crearon sus tablas (lo escrito hasta acá es UTC y la migración lo corre
+// entero) y antes de atender pedidos o programar tareas. Ver servicios/zona_horaria.js.
+activarHoraArgentina(db, { dirBackup: path.dirname(rutaDb) });
 
 // Scheduler: snapshot CRM + sync sheets a medianoche
 function programarSnapshotCRM() {

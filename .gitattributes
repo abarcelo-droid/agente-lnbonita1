@@ -9,3 +9,7 @@
 # diff) pero deje CRLF en el disco de Windows, como el resto de los archivos.
 # Con eol=lf este archivo quedaba con finales distintos a todos sus vecinos.
 src/panel.html text
+
+# Archivo de zona horaria (TZif, binario) que usa servicios/zona_horaria.js si el
+# contenedor no trae /usr/share/zoneinfo. Una conversión de fin de línea lo rompe.
+src/zoneinfo/** binary

@@ -24,6 +24,7 @@ import { proyectar, generarCuotas, lunesDe, sumarMeses } from '../servicios/fp_m
 import { exigirEmpresa, empresaFija, SAN_GERONIMO } from '../servicios/sociedad_modulo.js';
 import { cronograma, flujoMensual, kpisPrestamos, interesesPorEjercicio,
          pendientesDe, mesDeCuota, bancoDe } from '../servicios/fp_prestamos.js';
+import { hoyLocal } from '../servicios/hora_local.js';
 
 const router = express.Router();
 
@@ -311,7 +312,7 @@ router.patch('/cuotas/:id', wrap((req, res) => {
   const capital = req.body?.capital === undefined ? c.capital : vNum(req.body.capital, 'Capital', { min: 0 });
   const interes = req.body?.interes === undefined ? c.interes : vNum(req.body.interes, 'Interés', { min: 0 });
   db.prepare(`UPDATE fp_prestamo_cuotas SET estado=?, pagada_en=?, capital=?, interes=?, actualizado_en=${AHORA} WHERE id=?`)
-    .run(estado || c.estado, (estado || c.estado) === 'pagada' ? (c.pagada_en || new Date().toISOString().slice(0, 10)) : null,
+    .run(estado || c.estado, (estado || c.estado) === 'pagada' ? (c.pagada_en || hoyLocal()) : null,
          capital, interes, c.id);
   res.json({ ok: true });
 }));
@@ -344,7 +345,7 @@ function fichaDe(row) {
 // mirarlo (bloquearSiSoloLectura corta todo POST sobre /api).
 router.get('/flujo-prestamos', wrap((req, res) => {
   const soc = getSociedadId(req);
-  const hoy = new Date().toISOString().slice(0, 10);
+  const hoy = hoyLocal();
   // Mes de inicio del ejercicio fiscal. Julio por defecto; se puede pasar 1 para
   // ejercicio calendario sin tocar nada más.
   const mesEjercicio = vNum(req.query.mes_ejercicio, 'Mes de ejercicio',
@@ -394,7 +395,7 @@ router.get('/flujo-prestamos', wrap((req, res) => {
 router.get('/prestamos/:id/cronograma', wrap((req, res) => {
   const row = unoDe('fp_prestamos', req, req.params.id, 'Préstamo');
   const f = fichaDe(row);
-  const hoy = new Date().toISOString().slice(0, 10);
+  const hoy = hoyLocal();
   const pend = pendientesDe(f, hoy);
   const filas = cronograma(f).map((c, k) => ({
     ...c,
@@ -573,7 +574,7 @@ router.patch('/cheques/:id', wrap((req, res) => {
   const c = unoDe('fp_cheques', req, req.params.id, 'Cheque');
   const estado = vEnum(req.body?.estado, 'Estado', ['pendiente', 'pagado', 'anulado'], c.estado);
   db.prepare(`UPDATE fp_cheques SET estado=?, pagado_en=?, actualizado_en=${AHORA}, actualizado_por_id=? WHERE id=?`)
-    .run(estado, estado === 'pagado' ? (c.pagado_en || new Date().toISOString().slice(0, 10)) : null, req.user.id, c.id);
+    .run(estado, estado === 'pagado' ? (c.pagado_en || hoyLocal()) : null, req.user.id, c.id);
   res.json({ ok: true });
 }));
 
@@ -710,7 +711,7 @@ router.put('/valores', wrap((req, res) => {
 
 router.get('/proyeccion', wrap((req, res) => {
   const soc = getSociedadId(req);
-  const hoy = new Date().toISOString().slice(0, 10);
+  const hoy = hoyLocal();
   const desde = vFecha(req.query.desde, 'Desde') || hoy;
   const semanas = vNum(req.query.semanas, 'Semanas', { min: 1, max: 104, def: 13, entero: true });
   const arranque = lunesDe(desde);

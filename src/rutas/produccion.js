@@ -19,6 +19,7 @@ import {
   lotesDeTemporada, marcarNoProduce, resumenInversion, costosDeInversion,
   rubroInversion,
 } from '../servicios/lotesProductivos.js';
+import { fechaLocal, hoyLocal } from '../servicios/hora_local.js';
 
 const router = express.Router();
 const __dirnamePA = path.dirname(fileURLToPath(import.meta.url));
@@ -475,7 +476,7 @@ router.get('/lotes/cultivos-disponibles', requireAuth, (req, res) => {
       WHERE cl.lote_id IN (${ph}) AND cl.cultivo IS NOT NULL AND TRIM(cl.cultivo) <> ''
     `).all(...ids);
 
-    const fechaOrden = fecha || new Date().toISOString().slice(0, 10);
+    const fechaOrden = fecha || hoyLocal();
     const mes = parseInt(fechaOrden.slice(5, 7), 10);
     let sugerido = null, razon = null;
 
@@ -1365,7 +1366,7 @@ router.post('/compras', requireAuth, (req, res) => {
                                 subtotal, iva_monto, total, notas, remito_foto_path,
                                 iva_total, neto_total, tipo_factura, es_fiscal)
         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-      `).run(fecha||new Date().toISOString().slice(0,10),
+      `).run(fecha||hoyLocal(),
              proveedor_id ? parseInt(proveedor_id) : null,   // vínculo con adm_proveedores
              // Antes iba NULL porque la FK apuntaba a pa_proveedores, una tabla
              // vieja. Sin el vínculo, la cuenta corriente del proveedor daba $0 y
@@ -1500,7 +1501,7 @@ router.post('/compras', requireAuth, (req, res) => {
           }
 
           db.prepare("INSERT INTO pa_movimientos_stock (fecha, insumo_id, tipo, cantidad, motivo, referencia_id) VALUES (?,?,?,?,?,?)")
-            .run(fecha||new Date().toISOString().slice(0,10), it.insumo_id, 'entrada', cantidadBase, 'compra', compraId);
+            .run(fecha||hoyLocal(), it.insumo_id, 'entrada', cantidadBase, 'compra', compraId);
         }
       }
       return compraId;
@@ -1540,7 +1541,7 @@ router.post('/compras', requireAuth, (req, res) => {
         // asiento: pa_asientos no tiene columna propia, y sin esto un asiento sin
         // línea de IVA se ve igual a uno de un proveedor exento.
         const desc = `${refCodigo} | ${prov?.razon_social||'Proveedor'} | ${nro_factura||'S/N'}${esFiscal ? '' : ' | NO FISCAL'}`;
-        const fechaCompra = req.body.fecha || new Date().toISOString().slice(0,10);
+        const fechaCompra = req.body.fecha || hoyLocal();
 
         const txAsiento = dbPa.transaction(() => {
           const ra = dbPa.prepare('INSERT INTO pa_asientos (fecha, descripcion, usuario_id, ref_compra_id, ref_codigo, sociedad_id) VALUES (?,?,?,?,?,?)')
@@ -1941,7 +1942,7 @@ router.post('/ordenes', requireAuth, (req, res) => {
         INSERT INTO pa_ordenes (nro_orden, campaña_id, campaña_anual_id, campaña_estacional_id, cultivo, fecha_orden, fecha_propuesta, creada_por, tipo_aplicacion, objetivo, notas, estado, asignado_a)
         VALUES (?,?,?,?,?,?,?,?,?,?,?,'emitida',?)
       `).run(nro, campañaIdFinal, anualFinal, estacionalFinal, cultivoTrim,
-             fecha_orden||new Date().toISOString().slice(0,10),
+             fecha_orden||hoyLocal(),
              fecha_propuesta||null, req.user.id, tipo_aplicacion||null, objetivo||null, notas||null, asignado_a||null);
       const ordenId = r.lastInsertRowid;
       const insLote = db.prepare("INSERT INTO pa_ordenes_lotes (orden_id, lote_id, hectareas_aplicadas) VALUES (?,?,?)");
@@ -2206,7 +2207,7 @@ router.post('/aplicaciones', requireAuth, (req, res) => {
           (orden_id, lote_id, insumo_id, fecha_real, cantidad_real, ejecutado_por, ejecutado_txt, costo_unitario, costo_total, notas)
         VALUES (?,?,?,?,?,?,?,?,?,?)
       `).run(orden_id, lote_id, insumo_id,
-             fecha_real || new Date().toISOString().slice(0,10),
+             fecha_real || hoyLocal(),
              cantidad_real, req.user.id, ejecutado_txt||null, costoUnit, costoTotal, notas||null);
 
       // Descontar stock
@@ -2217,7 +2218,7 @@ router.post('/aplicaciones', requireAuth, (req, res) => {
       db.prepare(`
         INSERT INTO pa_movimientos_stock (fecha, insumo_id, tipo, cantidad, motivo, referencia_id)
         VALUES (?,?,?,?,?,?)
-      `).run(fecha_real || new Date().toISOString().slice(0,10), insumo_id, 'salida', cantidad_real, 'aplicacion', r.lastInsertRowid);
+      `).run(fecha_real || hoyLocal(), insumo_id, 'salida', cantidad_real, 'aplicacion', r.lastInsertRowid);
 
       // Registrar costo por lote, imputado a las DOS campañas de la orden
       // (anual + estacional). Si la orden no tiene campaña, fallback a las activas.
@@ -2240,7 +2241,7 @@ router.post('/aplicaciones', requireAuth, (req, res) => {
           INSERT INTO pa_costos_lote (lote_id, campaña_id, campaña_anual_id, campaña_estacional_id, categoria, referencia_id, fecha, monto, descripcion)
           VALUES (?,?,?,?,?,?,?,?,?)
         `).run(lote_id, campañaParaCosto, campAnual, campEstacional, categoria, r.lastInsertRowid,
-               fecha_real || new Date().toISOString().slice(0,10), costoTotal,
+               fecha_real || hoyLocal(), costoTotal,
                `Aplicación OA: ${insumo?.nombre}`);
       }
 
@@ -2277,7 +2278,7 @@ router.post('/aplicaciones/batch', requireAuth, (req, res) => {
     return res.status(400).json({ ok: false, error: 'Ingresá al menos una cantidad mayor a 0' });
 
   try {
-    const fechaFinal = fecha_real || new Date().toISOString().slice(0,10);
+    const fechaFinal = fecha_real || hoyLocal();
     const orden = db.prepare("SELECT campaña_id, campaña_anual_id, campaña_estacional_id FROM pa_ordenes WHERE id=?").get(orden_id);
     if (!orden) return res.status(404).json({ ok: false, error: 'Orden no encontrada' });
 
@@ -2572,7 +2573,7 @@ router.get('/stock', requireAuth, (req, res) => {
 router.get('/dashboard', requireAuth, (req, res) => {
   const db = getDb();
   try {
-    const hoy = new Date().toISOString().slice(0,10);
+    const hoy = hoyLocal();
     // Dos campañas activas simultáneas: una anual + una estacional.
     const anual      = db.prepare("SELECT * FROM pa_campañas WHERE activa=1 AND tipo='anual' LIMIT 1").get() || null;
     const estacional = db.prepare("SELECT * FROM pa_campañas WHERE activa=1 AND tipo='estacional' LIMIT 1").get() || null;
@@ -2814,7 +2815,7 @@ router.post('/combustible/movimientos', requireAuth, (req, res) => {
            revisado_por, revisado_en, notas)
         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
       `).run(
-        fecha || new Date().toISOString().slice(0,10),
+        fecha || hoyLocal(),
         tipo_movimiento,
         tanque_id || null,
         vehiculo_id || null,
@@ -2868,7 +2869,7 @@ router.post('/combustible/movimientos', requireAuth, (req, res) => {
               (lote_id, campaña_id, campaña_anual_id, campaña_estacional_id, categoria, referencia_id, fecha, monto, descripcion)
               VALUES (?,?,?,?,'otros',?,?,?,?)`)
             .run(lote_id, campId, act.anualId, act.estacionalId, movId,
-                 fecha || new Date().toISOString().slice(0,10),
+                 fecha || hoyLocal(),
                  Number(precio_total),
                  `Combustible ${combustible} · ${litros} lt`);
         }
@@ -2926,7 +2927,7 @@ router.get('/combustible/dashboard', requireAuth, (req, res) => {
     const pendientes = db.prepare("SELECT COUNT(*) as n FROM pa_combustible_movimientos WHERE estado_revision='pendiente'").get().n;
 
     const hoy = new Date();
-    const mesIni = new Date(hoy.getFullYear(), hoy.getMonth(), 1).toISOString().slice(0,10);
+    const mesIni = fechaLocal(new Date(hoy.getFullYear(), hoy.getMonth(), 1));
 
     const gastoMes = db.prepare(`
       SELECT combustible, moneda,
@@ -3115,7 +3116,7 @@ router.post('/combustible/vincular', requireAuth, (req, res) => {
     return res.status(400).json({ ok: false, error: 'La compra no es de un proveedor de combustible' });
   try {
     const ins = db.prepare(
-      "INSERT OR IGNORE INTO pa_vinculacion_factura_recarga (compra_id, recarga_id, vinculado_por) VALUES (?,?,?)"
+      "INSERT OR IGNORE INTO pa_vinculacion_factura_recarga (compra_id, recarga_id, vinculado_por, vinculado_en) VALUES (?,?,?, datetime('now','localtime'))"
     );
     const tx = db.transaction(() => {
       let vinculadas = 0;
@@ -4474,7 +4475,7 @@ router.post('/personal/cc/movimiento', requireAuth, (req, res) => {
       caja = db.prepare("SELECT id, nombre FROM fin_cuentas WHERE id=? AND activo=1").get(caja_id);
       if (!caja) return res.status(404).json({ ok: false, error: 'Caja inexistente o inactiva' });
     }
-    const fechaMov = (fecha || new Date().toISOString().slice(0,10));
+    const fechaMov = (fecha || hoyLocal());
     let sinCaja = false;
     const tx = db.transaction(() => {
       let finMovId = null;
@@ -6158,7 +6159,7 @@ router.post('/panol/unidades/:id/movimiento', requireAuth, (req, res) => {
         case 'baja':
           nuevoEstado = 'dada_de_baja';
           nuevoTrab = null;
-          fechaBaja = fechaBaja || new Date().toISOString().slice(0,10);
+          fechaBaja = fechaBaja || hoyLocal();
           break;
         case 'extravio':
           nuevoEstado = 'extraviada';

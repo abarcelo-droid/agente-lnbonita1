@@ -204,7 +204,7 @@ router.post('/partidas', (req, res) => {
     const prod = db.prepare('SELECT nombre, categoria FROM retail_productos WHERE id=?').get(producto_id);
     if (!prod) return res.status(400).json({ ok: false, error: 'Producto no encontrado en el maestro' });
 
-    const fecha = fecha_ingreso || new Date().toISOString().split('T')[0];
+    const fecha = fecha_ingreso || hoyLocal();
 
     const result = db.transaction(() => {
       const r = db.prepare(`
@@ -252,7 +252,7 @@ router.post('/partidas/:id/ajuste', (req, res) => {
       db.prepare('UPDATE partidas SET bultos_disponibles=?, estado=? WHERE id=?')
         .run(nuevosDisponibles, estadoNuevo, req.params.id);
       db.prepare('INSERT INTO movimientos_stock (partida_id, fecha, tipo, bultos, referencia_tipo, notas) VALUES (?,?,?,?,?,?)')
-        .run(req.params.id, new Date().toISOString().split('T')[0], 'ajuste', Math.abs(bultos), 'ajuste_manual', notas);
+        .run(req.params.id, hoyLocal(), 'ajuste', Math.abs(bultos), 'ajuste_manual', notas);
     })();
 
     res.json({ ok: true, bultos_disponibles: nuevosDisponibles });
@@ -387,7 +387,7 @@ router.post('/remitos', (req, res) => {
       const r = db.prepare(`
         INSERT INTO remitos_salida (nro_remito, fecha, cliente_telefono, empresa, contacto, direccion_entrega, comercial, chofer, tractor, semi, estado, notas)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'emitido', ?)
-      `).run(nroNuevo, fecha || new Date().toISOString().split('T')[0], cliente_telefono, empresa, contacto, direccion_entrega, comercial, chofer||null, tractor||null, semi||null, notas);
+      `).run(nroNuevo, fecha || hoyLocal(), cliente_telefono, empresa, contacto, direccion_entrega, comercial, chofer||null, tractor||null, semi||null, notas);
 
       const remito_id = r.lastInsertRowid;
 
@@ -819,6 +819,7 @@ const multer = _require('multer');
 import { mkdirSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath as _fileURLToPath } from 'url';
+import { hoyLocal } from '../servicios/hora_local.js';
 
 const _dirname = dirname(_fileURLToPath(import.meta.url));
 const uploadDir = join(_dirname, '../../data/conformados');
@@ -876,7 +877,7 @@ router.post('/gastos', (req, res) => {
     const r = db.prepare(`
       INSERT INTO gastos (fecha, tipo, partida_id, concepto, importe, moneda, notas)
       VALUES (?, ?, ?, ?, ?, ?, ?)
-    `).run(fecha || new Date().toISOString().split('T')[0], tipo || 'general', partida_id || null, concepto, importe, moneda || 'ARS', notas);
+    `).run(fecha || hoyLocal(), tipo || 'general', partida_id || null, concepto, importe, moneda || 'ARS', notas);
     res.json({ ok: true, id: r.lastInsertRowid });
   } catch (e) {
     res.status(500).json({ ok: false, error: e.message });
@@ -1192,7 +1193,7 @@ router.post('/mandatas/borrador', (req, res) => {
     const r = db.prepare(`
       INSERT INTO mandatas (nro_mandata, fecha, deposito, empresa, cliente_telefono, estado, total_kg, total_importe)
       VALUES (?, ?, ?, ?, ?, 'borrador', 0, 0)
-    `).run(nroNuevo, fecha || new Date().toISOString().split('T')[0],
+    `).run(nroNuevo, fecha || hoyLocal(),
       deposito || 'MCBA', empresa, cliente_telefono || null);
     const mandata_id = r.lastInsertRowid;
     // Guardar items sin descontar stock
@@ -1251,7 +1252,7 @@ router.post('/mandatas', (req, res) => {
       const r = db.prepare(`
         INSERT INTO mandatas (nro_mandata, fecha, deposito, empresa, contacto, cliente_telefono, comercial, estado, total_kg, total_importe, notas, metodo_pago)
         VALUES (?, ?, ?, ?, ?, ?, ?, 'pendiente', ?, ?, ?, ?)
-      `).run(nroNuevo, fecha || new Date().toISOString().split('T')[0],
+      `).run(nroNuevo, fecha || hoyLocal(),
         deposito || 'MCBA', empresa, contacto || null, cliente_telefono || null,
         comercial || null, total_kg, total_importe, notas || null, metodo_pago || null);
 
@@ -1277,7 +1278,7 @@ router.post('/mandatas', (req, res) => {
         db.prepare(`
           INSERT INTO movimientos_stock (partida_id, fecha, tipo, bultos, referencia_tipo, referencia_id, notas)
           VALUES (?, ?, 'salida_factura', ?, 'mandata', ?, ?)
-        `).run(item.partida_id, fecha || new Date().toISOString().split('T')[0], item.bultos, mandata_id, `Mandata ${nroNuevo}`);
+        `).run(item.partida_id, fecha || hoyLocal(), item.bultos, mandata_id, `Mandata ${nroNuevo}`);
       }
 
       return { id: mandata_id, nro_mandata: nroNuevo };
@@ -1308,7 +1309,7 @@ router.post('/mandatas/:id/anular', (req, res) => {
         db.prepare(`
           INSERT INTO movimientos_stock (partida_id, fecha, tipo, bultos, referencia_tipo, referencia_id, notas)
           VALUES (?, ?, 'devolucion', ?, 'mandata', ?, 'Anulación mandata')
-        `).run(item.partida_id, new Date().toISOString().split('T')[0], item.bultos, m.id);
+        `).run(item.partida_id, hoyLocal(), item.bultos, m.id);
       }
       db.prepare("UPDATE mandatas SET estado='anulada' WHERE id=?").run(req.params.id);
     })();

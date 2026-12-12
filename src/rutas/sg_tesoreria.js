@@ -18,6 +18,7 @@ import { exigirEmpresa, SAN_GERONIMO } from '../servicios/sociedad_modulo.js';
 import { consultarBcra } from '../servicios/bcra.js';
 import { crearAsiento, AMBITOS, MOTIVOS } from '../servicios/asientos.js';
 import { cuentaCarteraCheques } from '../servicios/asiento-cobranza.js';
+import { hoyLocal } from '../servicios/hora_local.js';
 
 const router = express.Router();
 
@@ -366,7 +367,7 @@ router.post('/cheques-propios', requireAdmin, (req, res) => {
     const r = db.prepare(`INSERT INTO sg_fin_cheques_propios (chequera_id, nro_cheque, monto, beneficiario, fecha_emision, fecha_vto, notas, pago_id)
       VALUES (?,?,?,?,?,?,?,?)`)
       .run(ch.id, nro, parseFloat(monto), beneficiario||null,
-           fecha_emision||new Date().toISOString().split('T')[0], fecha_vto||null, notas||null, pago_id?parseInt(pago_id):null);
+           fecha_emision||hoyLocal(), fecha_vto||null, notas||null, pago_id?parseInt(pago_id):null);
     res.json({ ok: true, id: r.lastInsertRowid });
   } catch(e) { res.status(500).json({ ok: false, error: e.message }); }
 });
@@ -525,7 +526,7 @@ router.post('/cheques-terceros', requireAuth, (req, res) => {
       return res.status(400).json({ ok: false, error: 'Esa cuenta contable no existe en el plan de SG' });
     }
 
-    const fRec = fecha_recepcion || new Date().toISOString().split('T')[0];
+    const fRec = fecha_recepcion || hoyLocal();
     let id = null, asientoId = null;
     db.transaction(() => {
       id = db.prepare(`INSERT INTO sg_fin_cheques_terceros (banco, nro_cheque, librador, monto, fecha_recepcion, fecha_vto, notas, cuenta_contable_id, cliente_id, cuit_librador)
@@ -1008,7 +1009,7 @@ router.post('/movimientos', requireCuenta((req) => Number((req.body || {}).cuent
     }
     const r = db.prepare(`INSERT INTO sg_fin_movimientos (cuenta_id, fecha, tipo, concepto, monto, referencia, pago_id, usuario_id, ambito, motivo)
       VALUES (?,?,?,?,?,?,?,?,?,?)`)
-      .run(parseInt(cuenta_id), fecha||new Date().toISOString().split('T')[0], tipo, concepto.trim(),
+      .run(parseInt(cuenta_id), fecha||hoyLocal(), tipo, concepto.trim(),
            parseFloat(monto), referencia||null, pago_id?parseInt(pago_id):null, u?u.id:null, amb, mot);
     res.json({ ok: true, id: r.lastInsertRowid, ambito: amb });
   } catch(e) { res.status(500).json({ ok: false, error: e.message }); }

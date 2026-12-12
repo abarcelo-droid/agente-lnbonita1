@@ -135,6 +135,7 @@ import {
 } from "../servicios/conversaciones.js";
 import { generarResumen } from "../agentes/base.js";
 import { obtenerSesion }  from "../servicios/db.js";
+import { hoyLocal } from '../servicios/hora_local.js';
 
 // GET /api/conversaciones?filtro=atencion|pausadas|todas
 router.get("/conversaciones", (req, res) => {
@@ -186,7 +187,7 @@ router.get("/conversaciones/:telefono/resumen", async (req, res) => {
 
 // ── Logistica: pedidos pendientes agrupados por dia de entrega ─────────────
 router.get("/logistica", (req, res) => {
-  const fecha = req.query.fecha || new Date().toISOString().slice(0,10);
+  const fecha = req.query.fecha || hoyLocal();
   const todos = listarPedidos({ estado: "pendiente" });
 
   // Agrupar por horario_entrega (dia de retiro o entrega)
