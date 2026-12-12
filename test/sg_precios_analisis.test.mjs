@@ -556,3 +556,43 @@ test('un precio raro (más del triple o menos de un tercio de lo de esa semana) 
   const r = CAT.correrHerramienta('matriz', filas, {}, { ancho: 600 });
   assert.ok(r.avisos.some((x) => /afuera del precio 1 renglón/.test(x)));
 });
+
+test('lo que la pantalla esconde no cambia la cuenta: sin «Comparar en» ni «Contra», la misma semana y contra todos', () => {
+  const filas = [R({ cliente: 'A', precio: 100 }), R({ cliente: 'B', precio: 110 }), R({ cliente: 'C', precio: 120 })];
+  const pedido = { momento: 'periodo', base: 'elegidos', seguidos: ['A', 'B'] };
+  for (const h of CAT.catalogo().herramientas.filter((x) => !x.pendiente)) {
+    const r = CAT.correrHerramienta(h.id, filas, { ...pedido }, { ancho: 600 });
+    assert.equal(r.momento, h.usa.includes('momento') ? 'periodo' : 'semana', h.id + ': el momento');
+    assert.equal(r.base, h.usa.includes('base') ? 'elegidos' : 'todos', h.id + ': contra quién');
+  }
+});
+
+test('los precios raros los avisa el catálogo, salvo la herramienta que declara que los cuenta ella (avisaRaros)', () => {
+  const filas = [R({ cliente: 'A', precio: 1000 }), R({ cliente: 'B', precio: 100 }), R({ cliente: 'C', precio: 105 }),
+    R({ cliente: 'A', remito: 'R2', fecha: '2026-11-05', precio: 110 })];
+  for (const h of CAT.HERRAMIENTAS.filter((x) => !x.pendiente)) {
+    const r = CAT.correrHerramienta(h.id, filas, h.id === 'ficha' ? { cliente: 'A' } : {}, { ancho: 600 });
+    const dice = (r.avisos || []).some((x) => /afuera del precio 1 renglón/.test(x));
+    assert.equal(dice, !h.avisaRaros, h.id + (h.avisaRaros ? ': lo avisa ella y el catálogo no lo repite' : ': el catálogo lo avisa'));
+  }
+});
+
+test('renglones: parte el texto palabra por palabra sin pasarse del ancho, y con tope termina en «…»', () => {
+  assert.deepEqual(A.renglones('', 100), []);
+  assert.deepEqual(A.renglones('   ', 100), []);
+  assert.deepEqual(A.renglones('Hola', 100), ['Hola']);
+  const largo = 'Lo que pagaron los demás por lo mismo en el mismo momento, sin contarlo a él';
+  for (const max of [40, 80, 120, 200, 600]) {
+    const r = A.renglones(largo, max, 11);
+    for (const l of r) assert.ok(A.anchoTexto(l, 11) <= max, max + ': «' + l + '» se pasa');
+    if (max >= 120) assert.equal(r.join(' '), largo, max + ': no se pierde ninguna palabra');
+  }
+  // Una palabra que sola no entra se corta con «…».
+  const [una] = A.renglones('COMERCIALIZADORA', 40, 11);
+  assert.ok(una.endsWith('…') && A.anchoTexto(una, 11) <= 40);
+  // Con tope de renglones: a lo sumo esos, y el último avisa que sobró.
+  const dos = A.renglones(largo, 120, 11, 2);
+  assert.equal(dos.length, 2);
+  assert.ok(dos[1].endsWith('…') && A.anchoTexto(dos[1], 11) <= 120);
+  assert.deepEqual(A.renglones('Dos palabras', 600, 11, 2), ['Dos palabras'], 'si entra, no se toca');
+});

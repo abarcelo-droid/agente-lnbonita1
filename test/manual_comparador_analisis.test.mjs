@@ -293,6 +293,20 @@ test('«más de la mitad sin precio: índice provisorio, también hueco»', () =
 
 // ── 5 · LA MATRIZ VOLUMEN × PRECIO ──────────────────────────────────────────
 
+// ── 4 · LAS HERRAMIENTAS ─────────────────────────────────────────────────────
+
+test('«en cuatro grupos»: el manual nombra cada grupo del catálogo con su título, y ninguno más', () => {
+  const c = H.catalogo();
+  const enManual = (LEIDO.match(/en <b>(\w+) grupos<\/b>/) || [])[1];
+  const numeros = { dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6 };
+  assert.equal(numeros[enManual], c.grupos.length, 'el manual dice «' + enManual + ' grupos» y el catálogo tiene ' + c.grupos.length);
+  for (const g of c.grupos) assert.ok(LEIDO.includes('<b>' + g.t + '</b>'), 'el manual no nombra el grupo «' + g.t + '»');
+  // Y cada herramienta que se ve está en uno de esos grupos (la ficha es la única escondida).
+  for (const h of c.herramientas) {
+    assert.ok(h.grupo === 'oculta' || c.grupos.some((g) => g.id === h.grupo), h.id + ' en un grupo que el manual no nombra');
+  }
+});
+
 test('la matriz: «hacia la derecha, todos los bultos remitidos, con precio o sin él»', () => {
   assert.match(LEIDO, /<b>hacia la derecha, más volumen<\/b> \(todos los bultos remitidos, con precio o sin él\)/);
   const filas = [fila('A', '2026-11-02', 'P1', 10, 100), fila('A', '2026-11-02', 'P1', 30, 0),

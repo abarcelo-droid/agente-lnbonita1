@@ -8,8 +8,8 @@
 // precios de dos países (el ICP del Banco Mundial; el Manual del IPC de la OIT y el FMI):
 // dos países se miden sólo en los productos que hay en los dos, y con un peso que no
 // favorezca a ninguno. Acá los países son dos clientes, y los productos son las celdas de la
-// base (producto × semana, o el momento que se elija). La opción «misma partida» es la regla
-// del USDA para valuar una carga de fruta (PACA): la misma fruta, en el mismo momento.
+// base (producto y envase × semana, o el momento que se elija). La opción «misma partida» es
+// la regla del USDA para valuar una carga de fruta (PACA): la misma fruta, en el mismo momento.
 //
 // LA CUENTA, PARA UN PAR (A en la fila, B en la columna):
 //   · entran SÓLO las celdas donde LOS DOS tienen bultos con precio (lo que llevó uno solo
@@ -30,14 +30,24 @@
 // que hacen los índices de precios, y es lo correcto cuando un producto vale el triple que
 // otro.
 //
-// CUÁNTO CREERLE. Cada par lleva su margen del 90%, armado como el índice de la base:
-// volviendo a sortear SUS celdas («bootstrap»), con una semilla fija por par (las dos claves
-// en orden alfabético), así el mismo dato da siempre el mismo margen y el casillero de
-// enfrente da el margen al revés.
+// CUÁNTO CREERLE. Cada par lleva su MARGEN DE ERROR del 95% (NIVEL_MARGEN: «19 de cada 20
+// veces»), con el MISMO método que el índice de la base, porque es la misma pieza
+// (margenIndice): se vuelven a sortear SEMANAS ENTERAS del par (con menos de 3 semanas, sus
+// celdas), con una semilla fija por par (las dos claves en orden alfabético: el mismo dato da
+// siempre el mismo margen, y el casillero de enfrente da el margen al revés), y nunca queda más
+// angosto que lo que la casualidad permite para esa base: el vaivén del par completado con el
+// de la cartera (sigmaModerada). La «cartera», acá, son TODOS los pares de clientes que
+// llevaron algo en común (dispersion() de la base sobre sus celdas), no sólo los de la matriz:
+// así el margen de un par no cambia según quién más esté elegido. (El de cada cliente contra
+// todos no sirve de piso: la relación entre dos clientes salta con los dos, y la de uno contra
+// el promedio de los demás, con uno solo.)
 //   · menos de 3 celdas en común o menos de 20 bultos de cada lado → POCA BASE: casillero
 //     gris con el número en cursiva. No se pinta lo que no tiene respaldo;
 //   · el margen cruza el 100 → PUEDE SER CASUALIDAD: casillero HUECO (el «hueco = dudoso» de
 //     todas las herramientas);
+//   · a uno de los dos le falta precio en MÁS DE LA MITAD de sus bultos → PROVISORIO: también
+//     hueco. Es la regla de la base (COBERTURA_MINIMA): lo que se liquida primero no tiene por
+//     qué parecerse a lo que falta;
 //   · si no, la diferencia es FIRME: casillero lleno.
 //
 // NO SE ENCADENAN. A puede pagar más que B, B más que C y C más que A: cada par se mide en lo
@@ -48,33 +58,32 @@
 // QUIÉNES. Los clientes elegidos arriba (de 2 a 12; si hay más, los 12 de más volumen, y se
 // dice cuántos quedaron afuera). Con menos de dos elegidos, los 8 de más volumen que tienen
 // algo con precio (y si hay uno elegido, ése va con los 7 de más volumen: si lo eligió, es
-// porque lo quiere ver). Nada desaparece: lo que no entra va a la tabla con su motivo.
+// porque lo quiere ver). El volumen es el VALORIZADO de la base (porCliente().vv: cada bulto
+// a lo que valía esa semana): un bin de sandía y una caja de damasco no se suman como dos
+// bultos. Nada desaparece: lo que no entra va a la tabla con su motivo.
 //
 // LO SIN PRECIO TODAVÍA (consignación sin liquidar) cuenta en el volumen del cliente y nunca
 // en la comparación: un bulto en $0 no es un precio. Los precios raros que aparta la base
 // (errores de carga) tampoco entran.
 
 import {
-  celdas, comparables, porCliente, ventanaDe, margenIndice, hashTexto,
-  MIN_BULTOS_COMPARABLES, MIN_CELDAS,
+  celdas, comparables, porCliente, ventanaDe, margenIndice, dispersion, hashTexto,
+  MIN_BULTOS_COMPARABLES, MIN_CELDAS, COBERTURA_MINIMA, NIVEL_MARGEN, nivelTxt, unidadCelda,
   fmtNum, fmtPct, itemTxt, corto, esc, escTip, texto, svgDoc, tablaHtml, kpi, resultado, sinDatos,
-  tipCliente, colorDesvio, COLOR, anchoTexto,
+  tipCliente, colorDesvio, COLOR, anchoTexto, cortarTexto,
 } from './sg_precios_analisis.js';
 
 export const MAX_CLIENTES = 12;      // más que esto no se lee en una matriz
 export const CLIENTES_SOLOS = 8;     // los que se ponen solos si no hay dos elegidos
 
-// Lo que cuenta cada casillero, según el momento elegido arriba.
-const UNIDAD = {
-  dia: { uno: 'día-producto', varios: 'días-producto', cuando: 'el mismo día', paso: ['día', 'días'] },
-  semana: { uno: 'semana-producto', varios: 'semanas-producto', cuando: 'la misma semana', paso: ['semana', 'semanas'] },
-  mes: { uno: 'mes-producto', varios: 'meses-producto', cuando: 'el mismo mes', paso: ['mes', 'meses'] },
-  periodo: { uno: 'producto', varios: 'productos', cuando: '', paso: null },
-};
+// Lo que cuenta cada casillero, según el momento elegido arriba: «productos-semana» como en
+// todas las herramientas (unidadCelda de la base); por partida, «partidas».
+const CUANDO = { dia: 'el mismo día', semana: 'la misma semana', mes: 'el mismo mes', periodo: '' };
+const PASO = { dia: ['día', 'días'], semana: ['semana', 'semanas'], mes: ['mes', 'meses'], periodo: null };
 function unidadDe(momento, emparejar) {
-  const u = UNIDAD[momento] || UNIDAD.semana;
-  if (emparejar === 'partida') return { uno: 'partida', varios: 'partidas', cuando: u.cuando, paso: ['partida', 'partidas'] };
-  return u;
+  const m = momento in CUANDO ? momento : 'semana';
+  if (emparejar === 'partida') return { uno: 'partida', varios: 'partidas', cuando: CUANDO[m], paso: ['partida', 'partidas'] };
+  return { uno: unidadCelda(m, 1), varios: unidadCelda(m, 2), cuando: CUANDO[m], paso: PASO[m] };
 }
 const cuantas = (n, u) => fmtNum(n) + ' ' + (n === 1 ? u.uno : u.varios);
 
@@ -87,21 +96,22 @@ export function desvioSimetrico(rel) {
 }
 
 // ── LAS CELDAS «MISMA PARTIDA» ──────────────────────────────────────────────────────
-// Las de la base (producto × momento) partidas además por número de partida. La base no
-// las arma porque ninguna otra herramienta las pide; tienen la misma forma (cli: clave →
-// { q, qP, imp }) para que el cruce sea uno solo. Un renglón sin número de partida no se
-// puede emparejar por partida: queda afuera, y se avisa cuántos bultos con precio eran.
-// Una partida que se vendió en dos semanas cuenta como dos comparaciones: el mercado se movió
-// entre una y otra.
+// Las de la base (producto y envase × momento) partidas además por número de partida. La base
+// no las arma porque ninguna otra herramienta las pide; tienen la misma forma (cli: clave →
+// { q, qP, imp }) para que el cruce sea uno solo. Llevan el ENVASE como las de la base: una
+// misma partida embalada en cajas de 5 y de 10 kg son dos cosas distintas «por bulto». Un
+// renglón sin número de partida no se puede emparejar por partida: queda afuera, y se avisa
+// cuántos bultos con precio eran (la partida ya viene recortada: normalizarFila). Una partida
+// que se vendió en dos semanas cuenta como dos comparaciones: el mercado se movió entre una y
+// otra.
 function celdasPorPartida(ctx) {
   const m = new Map();
   for (const r of ctx.filas) {
-    const partida = String(r.partida || '').trim();
-    if (!partida) continue;
+    if (!r.partida) continue;
     const v = ventanaDe(r.fecha, ctx.momento);
-    const k = r.item + '|' + v + '|' + partida;
+    const k = r.item + '|' + r.env + '|' + v + '|' + r.partida;
     let c = m.get(k);
-    if (!c) { c = { key: k, item: r.item, ventana: v, partida, cli: new Map() }; m.set(k, c); }
+    if (!c) { c = { key: k, item: r.item, env: r.env, ventana: v, partida: r.partida, cli: new Map() }; m.set(k, c); }
     let x = c.cli.get(r.clave);
     if (!x) { x = { q: 0, qP: 0, imp: 0 }; c.cli.set(r.clave, x); }
     x.q += r.q;
@@ -111,39 +121,58 @@ function celdasPorPartida(ctx) {
 }
 
 // ── EL CRUCE ────────────────────────────────────────────────────────────────────────
-// Para cada par de clientes de la matriz, lo que pagó cada uno en las celdas donde los dos
-// tienen bultos con precio. El par se guarda en un orden fijo (las claves en orden
-// alfabético): el sorteo del margen no puede depender del orden en que se dibujan.
-function cruzar(C, claves) {
-  const dentro = new Set(claves);
+// Para cada par de clientes que llevaron algo en común (TODOS, no sólo los de la matriz: con
+// todos se mide la casualidad de la cartera), lo que pagó cada uno en las celdas donde los
+// dos tienen bultos con precio. Cada celda queda con la forma que usa margenIndice de la base:
+// un «pagado» (lo de A) contra un «a precio del otro» (lo de B), con su ventana para sortear
+// semanas enteras. El par se guarda en un orden fijo (las claves en orden alfabético): el
+// sorteo del margen no puede depender del orden en que se dibujan.
+function cruzar(C) {
   const pares = new Map();
   for (const c of C.values()) {
     const ps = [];
-    for (const [k, x] of c.cli) if (dentro.has(k) && x.qP > 0) ps.push({ k, qP: x.qP, p: x.imp / x.qP });
+    for (const [k, x] of c.cli) if (x.qP > 0) ps.push({ k, qP: x.qP, p: x.imp / x.qP });
     if (ps.length < 2) continue;
+    ps.sort((x, y) => (x.k < y.k ? -1 : x.k > y.k ? 1 : 0));
     for (let u = 0; u < ps.length; u++) {
       for (let v = u + 1; v < ps.length; v++) {
-        const [a, b] = ps[u].k < ps[v].k ? [ps[u], ps[v]] : [ps[v], ps[u]];
+        const a = ps[u], b = ps[v];
         const key = a.k + '\u0000' + b.k;
         let o = pares.get(key);
-        if (!o) { o = { a: a.k, b: b.k, sA: 0, sB: 0, w: 0, n: 0, cs: [], items: new Map() }; pares.set(key, o); }
+        if (!o) { o = { a: a.k, b: b.k, cs: [] }; pares.set(key, o); }
         const w = Math.min(a.qP, b.qP);
-        o.sA += w * a.p; o.sB += w * b.p; o.w += w; o.n++;
-        // Para el margen: cada celda es un «pagado» (lo de A) contra un «a precio del otro»
-        // (lo de B), la misma forma que usa margenIndice de la base.
-        o.cs.push({ imp: w * a.p, aRef: w * b.p });
-        let it = o.items.get(c.item);
-        if (!it) { it = { item: c.item, sA: 0, sB: 0, w: 0, n: 0 }; o.items.set(c.item, it); }
-        it.sA += w * a.p; it.sB += w * b.p; it.w += w; it.n++;
+        o.cs.push({ imp: w * a.p, aRef: w * b.p, ventana: c.ventana, item: c.item, w });
       }
     }
   }
   return pares;
 }
 
+// Un par, cerrado: las sumas, producto por producto, su margen y cuánto creerle.
+function cerrar(o, disp, provisorio) {
+  let sA = 0, sB = 0, w = 0;
+  const items = new Map();
+  for (const x of o.cs) {
+    sA += x.imp; sB += x.aRef; w += x.w;
+    let it = items.get(x.item);
+    if (!it) { it = { item: x.item, sA: 0, sB: 0, w: 0, n: 0 }; items.set(x.item, it); }
+    it.sA += x.imp; it.sB += x.aRef; it.w += x.w; it.n++;
+  }
+  const n = o.cs.length;
+  const ic = margenIndice(o.cs, { semilla: hashTexto(o.a + '|' + o.b), sigma: disp });
+  const pocaBase = n < MIN_CELDAS || w < MIN_BULTOS_COMPARABLES;
+  const firme = !!(ic && (ic.lo > 100 || ic.hi < 100));
+  return {
+    a: o.a, b: o.b, sA, sB, w, n, ic, pocaBase, firme, provisorio, solido: !pocaBase && firme && !provisorio,
+    items: [...items.values()].sort((x, y) => (y.w - x.w) || (x.item < y.item ? -1 : 1)),
+  };
+}
+
 // ── QUIÉNES ENTRAN ──────────────────────────────────────────────────────────────────
+// «De más volumen» es el valorizado de la base (cada bulto a lo que valía esa semana): suma
+// familias distintas sin que un bin valga lo mismo que una caja.
+const porVolumen = (a, b) => (b.vv - a.vv) || (b.q - a.q) || (b.qP - a.qP) || (a.clave < b.clave ? -1 : a.clave > b.clave ? 1 : 0);
 function elegir(ctx, pc) {
-  const porVolumen = (a, b) => (b.q - a.q) || (b.qP - a.qP) || (a.clave < b.clave ? -1 : a.clave > b.clave ? 1 : 0);
   const elegidos = ctx.seguidos || [];
   const conFilas = elegidos.filter((k) => pc.has(k)).map((k) => pc.get(k)).sort(porVolumen);
   const sinFilas = elegidos.filter((k) => !pc.has(k));
@@ -165,7 +194,9 @@ function visto(par, desdeA) {
   const s1 = desdeA ? par.sA : par.sB, s2 = desdeA ? par.sB : par.sA;
   return {
     rel: s2 > 0 ? s1 / s2 * 100 : null,
-    ic: !par.ic ? null : desdeA ? { lo: par.ic.lo, hi: par.ic.hi } : { lo: 10000 / par.ic.hi, hi: 10000 / par.ic.lo },
+    // El margen al revés es el inverso (10.000 / …): lo de abajo pasa arriba. Conserva nivel,
+    // porVentanas y piso, que dicen cómo se armó.
+    ic: !par.ic ? null : desdeA ? { ...par.ic } : { ...par.ic, lo: 10000 / par.ic.hi, hi: 10000 / par.ic.lo },
     items: par.items.map((it) => ({ item: it.item, n: it.n, w: it.w, rel: (desdeA ? it.sA / it.sB : it.sB / it.sA) * 100 })),
   };
 }
@@ -185,6 +216,8 @@ function buscarCirculo(N, gana) {
   return null;
 }
 
+const NIVEL = fmtPct(NIVEL_MARGEN * 100);
+
 const cara = {
   id: 'cara',
   titulo: 'Cara a cara entre clientes',
@@ -194,14 +227,17 @@ const cara = {
   origen: 'Comparación de a pares con canasta común, la de los índices de precios entre países (ICP del Banco Mundial, Manual del IPC): sólo cuenta lo que los dos compraron, con el mismo peso para los dos. Emparejar por partida es la regla del USDA para valuar fruta (PACA): la misma fruta, en el mismo momento.',
   pregunta: 'Elegidos de a dos: cuando los dos llevaron lo mismo en el mismo momento, ¿quién pagó más y por cuánto?',
   comoSeLee: [
-    'Cada casillero pone **cara a cara** al cliente de la fila con el de la columna, sólo en lo que **llevaron los dos**: el mismo producto en el mismo momento (la semana, o lo que se elija arriba).',
+    'Cada casillero pone **cara a cara** al cliente de la fila con el de la columna, sólo en lo que **llevaron los dos**: el mismo producto, en el mismo envase y en el mismo momento (la semana, o lo que se elija arriba).',
     '**+8%** es que el de la fila pagó 8% más que el de la columna por lo mismo; **−7%**, que pagó 7% menos. Verde, pagó más; rojo, pagó menos; cuanto más fuerte, más diferencia.',
     'En cada producto y momento se comparan **los bultos del que llevó menos**: así ninguno pesa más que el otro, y el casillero de enfrente dice lo mismo al revés.',
     'Lo que está **sin precio todavía** no entra en la comparación (sí en los bultos de la tabla).',
-    'Casillero **hueco**: la diferencia todavía puede ser casualidad. **Gris con el número en cursiva**: poca base (menos de 3 cruces en común o menos de 20 bultos de cada lado). Un **punto** solo: no llevaron nada en común.',
+    'Casillero **hueco**: no decidir todavía (la diferencia puede ser casualidad, o a uno de los dos le falta precio en más de la mitad de lo que se llevó). **Gris con el número en cursiva**: poca base (menos de '
+      + MIN_CELDAS + ' productos-semana en común o menos de ' + MIN_BULTOS_COMPARABLES + ' bultos de cada lado). Un **punto** solo: no llevaron nada en común.',
+    'El **margen de error** de cada casillero (en el globito y en la tabla) acierta ' + nivelTxt() + ': si va de un menos a un más, la diferencia puede ser casualidad.',
     'La última columna dice **a cuántos les pagó más** el de la fila, entre los que tiene base suficiente. Arriba quedan los que más pagan.',
-    'Si no hay dos clientes elegidos, se muestran **los 8 de más volumen**. Con más de 12 elegidos, entran los 12 de más volumen.',
-    '**Emparejar por partida** es más estricto: sólo compara la misma partida (la misma fruta) en el mismo momento.',
+    'Si no hay dos clientes elegidos, se muestran **los ' + CLIENTES_SOLOS + ' de más volumen** (valorizado: cada bulto a lo que valía esa semana). Con más de '
+      + MAX_CLIENTES + ' elegidos, entran los ' + MAX_CLIENTES + ' de más volumen.',
+    '**Emparejar por partida** es más estricto: sólo compara la misma partida (la misma fruta), en el mismo envase y en el mismo momento.',
     'Un clic en un nombre abre la ficha del cliente.',
   ],
   usa: ['momento'],
@@ -215,24 +251,25 @@ const cara = {
     const sel = elegir(ctx, pc);
     const claves = sel.lista.map((c) => c.clave);
     const C = emparejar === 'partida' ? celdasPorPartida(ctx) : celdas(ctx, ctx.momento, 'todos');
-    const crudos = cruzar(C, claves);
+    const todos = cruzar(C);
+    // La casualidad de la cartera, para el piso del margen: cuánto salta la relación de cada par
+    // alrededor de su propio nivel, juntando todos los pares (por semanas y por celdas).
+    const disp = dispersion([...todos.values()].map((o) => o.cs));
+    // Provisorio: más de la mitad de sus bultos sin precio todavía (la regla de la base).
+    const provisorio = (k) => { const c = pc.get(k); return !!c && c.qP > 0 && c.cobPrecio < COBERTURA_MINIMA; };
 
-    // Cada par, cerrado: la relación (en el orden fijo), su margen y cuánto creerle.
+    // Cada par de la matriz, cerrado: la relación (en el orden fijo), su margen y cuánto creerle.
+    const dentro = new Set(claves);
     const cerrados = new Map();
-    for (const [key, o] of crudos) {
-      const ic = margenIndice(o.cs, { semilla: hashTexto(o.a + '|' + o.b) });
-      const pocaBase = o.n < MIN_CELDAS || o.w < MIN_BULTOS_COMPARABLES;
-      const firme = !!(ic && (ic.lo > 100 || ic.hi < 100));
-      cerrados.set(key, {
-        a: o.a, b: o.b, sA: o.sA, sB: o.sB, w: o.w, n: o.n, ic, pocaBase, firme, solido: !pocaBase && firme,
-        items: [...o.items.values()].sort((x, y) => (y.w - x.w) || (x.item < y.item ? -1 : 1)),
-      });
+    for (const [key, o] of todos) {
+      if (dentro.has(o.a) && dentro.has(o.b)) cerrados.set(key, cerrar(o, disp, provisorio(o.a) || provisorio(o.b)));
     }
     const parDe = (k1, k2) => cerrados.get(k1 < k2 ? k1 + '\u0000' + k2 : k2 + '\u0000' + k1) || null;
 
     // Cada cliente: a cuántos les pagó más y a cuántos menos, sólo con base suficiente.
     const resumen = new Map(sel.lista.map((c) => [c.clave, {
-      clave: c.clave, nombre: c.nombre, q: c.q, qP: c.qP, qSin: c.qSin, qRaro: c.qRaro,
+      clave: c.clave, nombre: c.nombre, q: c.q, qP: c.qP, qSin: c.qSin, qRaro: c.qRaro, vv: c.vv,
+      cobPrecio: c.cobPrecio, provisorio: provisorio(c.clave),
       conBase: 0, gana: 0, pierde: 0, firmesGana: 0, firmesPierde: 0, pocas: 0, nadas: 0, _logs: [],
     }]));
     for (let u = 0; u < claves.length; u++) {
@@ -260,7 +297,7 @@ const cara = {
       r.nivel = _logs.length ? 100 * Math.exp(_logs.reduce((s, x) => s + x, 0) / _logs.length) : null;
       r.motivo = !(c.qP > 0) ? 'Todo sin precio todavía: no se lo puede comparar'
         : c.nadas === claves.length - 1 ? 'No llevó con precio lo mismo que ningún otro de la matriz'
-          : !c.conBase ? 'Poca base con todos' : '';
+          : !c.conBase ? 'Sin base suficiente con ninguno' : '';
       return r;
     });
     // El orden: primero los que tienen con quién compararse; después, de los que más pagan a
@@ -268,7 +305,7 @@ const cara = {
     // último el volumen.
     const nv = (c) => (c.nivel == null ? -Infinity : c.nivel);
     lista.sort((x, y) => ((y.conBase > 0) - (x.conBase > 0)) || ((y.gana - y.pierde) - (x.gana - x.pierde))
-      || (nv(y) - nv(x)) || (y.q - x.q) || (x.clave < y.clave ? -1 : x.clave > y.clave ? 1 : 0));
+      || (nv(y) - nv(x)) || porVolumen(x, y));
     lista.forEach((c, i) => { c.num = i + 1; });
 
     // Los pares, en el orden en que se dibujan (i antes que j), cada uno visto desde los dos.
@@ -277,14 +314,14 @@ const cara = {
       for (let j = i + 1; j < lista.length; j++) {
         const p = parDe(lista[i].clave, lista[j].clave);
         if (!p) {
-          pares.push({ i, j, comun: false, n: 0, w: 0, rel: null, relInv: null, ic: null, icInv: null, pocaBase: false, firme: false, solido: false, items: [] });
+          pares.push({ i, j, comun: false, n: 0, w: 0, rel: null, relInv: null, ic: null, icInv: null, pocaBase: false, firme: false, provisorio: false, solido: false, items: [] });
           continue;
         }
         const desdeA = p.a === lista[i].clave;
         const ida = visto(p, desdeA), vuelta = visto(p, !desdeA);
         pares.push({
           i, j, comun: true, n: p.n, w: p.w, rel: ida.rel, relInv: vuelta.rel, ic: ida.ic, icInv: vuelta.ic,
-          pocaBase: p.pocaBase, firme: p.firme, solido: p.solido,
+          pocaBase: p.pocaBase, firme: p.firme, provisorio: p.provisorio, solido: p.solido,
           items: ida.items.map((it, k) => ({ ...it, relInv: vuelta.items[k].rel })),
         });
       }
@@ -320,8 +357,7 @@ const cara = {
     // Por partida: los bultos con precio de los de la matriz que no traen número de partida.
     let sinPartida = 0;
     if (emparejar === 'partida') {
-      const dentro = new Set(claves);
-      for (const r of ctx.filas) if (dentro.has(r.clave) && r.conPrecio && !String(r.partida || '').trim()) sinPartida += r.q;
+      for (const r of ctx.filas) if (dentro.has(r.clave) && r.conPrecio && !r.partida) sinPartida += r.q;
     }
 
     let conPrecio = 0;
@@ -358,7 +394,7 @@ const cara = {
       return resultado({
         vacio: { titulo: 'No llevaron lo mismo en el mismo momento',
           texto: 'Ninguno de estos clientes llevó con precio ' + (d.emparejar === 'partida' ? 'la misma partida' : 'el mismo producto') + ' que otro'
-            + (u.cuando ? ' ' + u.cuando : '') + '. ' + (d.momento === 'periodo' ? 'Probá con más fechas.' : 'Probá con «el mismo mes» o con más fechas.') },
+            + (u.cuando ? ' ' + u.cuando : '') + '. ' + probarCon(d) },
         tabla, avisos,
       });
     }
@@ -366,29 +402,58 @@ const cara = {
     const nom = (i) => d.clientes[i].nombre;
 
     // ── LAS MEDIDAS ──
-    // Los nombres a la izquierda, la matriz, y la columna «paga más que» a la derecha. Las
-    // celdas van de 20 a 92 px (120 si son 4 clientes o menos: entra el nombre arriba); si no
-    // entran con el nombre entero, se achica el nombre (el número de cada cliente lo
-    // identifica igual, y el nombre completo está en el globito y en la tabla).
+    // Los nombres a la izquierda, la matriz, y la columna «paga más que» a la derecha. Todo se
+    // mide con anchoTexto (la letra del panel). Primero los nombres toman su ancho (hasta un
+    // cuarto o un tercio de la pantalla) y los casilleros el resto, de 20 a 92 px (120 si son 4
+    // clientes o menos: entra el nombre arriba). Si así el número no entra en el casillero ni en
+    // su tamaño más chico, los nombres se achican (hasta 4 letras, recortados con «…»); y si ni
+    // así, la fila va sólo con su N°: el número de cada cliente lo identifica igual, y el nombre
+    // completo está en el globito y en la tabla. Si ni sin nombres entra el número, no va en
+    // ningún casillero (y se dice abajo).
     const W = Math.max(320, Math.min(1800, Math.round(Number(ancho) || 900)));
-    const PAD = 4;
     const angosto = W < 600;
+    const PAD = angosto ? 2 : 4;
+    const GAP = angosto ? 3 : 10;
     const tamNom = angosto ? 11 : 11.5;
-    const numW = Math.ceil(anchoTexto(String(N), 11)) + 8;
-    const Rw = angosto ? 50 : 92;
-    const GAP = angosto ? 4 : 10;
-    const sobra = W - 2 * PAD - GAP - Rw;
-    const nombreMax = Math.max(...d.clientes.map((c) => anchoTexto(corto(c.nombre, 28), tamNom)));
-    let Lw = Math.min(Math.round(W * (angosto ? 0.34 : 0.26)), Math.ceil(numW + nombreMax + 10), 250);
+    const tamR = angosto ? 10.5 : 11.5;
+    const textoR = (c) => (c.conBase ? c.gana + ' de ' + c.conBase : '—');
+    const numW = Math.ceil(anchoTexto(String(N), 11));
+    const Rw = angosto ? Math.ceil(Math.max(anchoTexto('más que', 10), ...d.clientes.map((c) => anchoTexto(textoR(c), tamR)))) + 2 : 92;
+    const sobra = W - 2 * PAD - GAP - Rw;            // para los nombres y los casilleros
+    const areaDe = (lw) => lw - numW - 7;           // el nombre va 4 px después del N° y 3 px antes de la matriz
+    const nombreMax = Math.max(...d.clientes.map((c) => anchoTexto(c.nombre, tamNom)));
+    const nombreMin = Math.max(...d.clientes.map((c) => anchoTexto(c.nombre.length > 4 ? c.nombre.slice(0, 4).trimEnd() + '…' : c.nombre, tamNom)));
+    // El número de los casilleros, PAREJO en toda la matriz: con % si entran todos; si no, sin %;
+    // si no, más chico. Mezclar casilleros con número y sin número se leería como que faltan datos.
+    const numeros = d.pares.filter((p) => p.comun).flatMap((p) => [dif(p.rel), dif(p.relInv)]);
+    const FORMATOS = [{ pct: true, tam: 12, min: 44 }, { pct: true, tam: 11 }, { pct: false, tam: 10 }, { pct: false, tam: 8.5 }];
+    const enFormato = (t, f) => (f.pct ? t : t.replace('%', ''));
+    const pide = FORMATOS.map((f) => Math.max(f.min || 0, Math.ceil(Math.max(...numeros.map((t) => anchoTexto(enFormato(t, f), f.tam))) + 4)));
+    const formatoPara = (c) => FORMATOS.find((_, k) => c >= pide[k]) || null;
     const MIN_CW = 20;
-    if ((sobra - Lw) / N < MIN_CW) Lw = Math.max(numW + 30, sobra - MIN_CW * N);
-    // Un nombre de menos de 5 letras no dice nada: entonces la fila va sólo con su N° (el
-    // nombre está en el globito y en la tabla) y ese lugar se lo llevan los casilleros, para
-    // que entren los números.
-    const letras = Math.floor((Lw - numW - 6) / (tamNom * 0.56));
-    const conNombres = letras >= 5;
-    if (!conNombres) Lw = numW + 2;
-    const cw = Math.max(8, Math.min(N <= 4 ? 120 : 92, Math.floor((sobra - Lw) / N)));
+    const tope = N <= 4 ? 120 : 92;
+    const cwCon = (lw) => Math.min(tope, Math.floor((sobra - lw) / N));
+    let Lw = Math.min(Math.round(W * (angosto ? 0.34 : 0.26)), Math.ceil(numW + 7 + nombreMax), 250);
+    let cw = cwCon(Lw);
+    if (cw < MIN_CW || !formatoPara(cw)) {
+      const cwNum = Math.max(MIN_CW, pide[pide.length - 1]);     // lo que pide el número más chico
+      const lwNombres = sobra - N * cwNum;
+      if (areaDe(lwNombres) >= nombreMin) Lw = Math.min(Lw, lwNombres);
+      else if (cwCon(numW + 4) >= cwNum) Lw = numW + 4;           // sin nombres, pero con números
+      else Lw = Math.max(numW + 4, Math.min(Lw, sobra - N * MIN_CW));   // sin números: que el color se vea
+      cw = cwCon(Lw);
+    }
+    const conNombres = areaDe(Lw) >= nombreMin;
+    if (!conNombres) Lw = numW + 4;
+    cw = Math.max(8, cwCon(Lw));
+    const formato = formatoPara(cw);
+    const sinNumeros = !formato;
+    // El hueco lleva el borde de 2 px adentro del casillero, y eso le saca 2 px al número. Si con
+    // ese borde el número más ancho quedaría a menos de 1 px de tocarlo (pasa en los casilleros
+    // chicos de un teléfono), el borde va de 1 px y pegado al del casillero: el número tiene el
+    // mismo lugar que en uno lleno.
+    const anchoNum = formato ? Math.max(...numeros.map((t) => anchoTexto(enFormato(t, formato), formato.tam))) : 0;
+    const bordeFino = !!formato && cw - anchoNum < 8;
     const ch = Math.max(22, Math.min(40, Math.round(cw * 0.56)));
     const xM = PAD + Lw;                    // donde empieza la matriz
     const xR = xM + N * cw + GAP;           // la columna de la derecha
@@ -425,10 +490,7 @@ const cara = {
       const c = d.clientes[j];
       const x = xM + j * cw;
       let g = texto(x + cw / 2, yCab + 12, String(c.num), { tam: 11, color: COLOR.tinta, ancla: 'middle', peso: 700 });
-      if (conNombreArriba) {
-        const chars = Math.max(3, Math.floor((cw - 6) / (10 * 0.56)));
-        g += texto(x + cw / 2, yCab + 26, corto(c.nombre, chars), { tam: 10, color: COLOR.tinta2, ancla: 'middle' });
-      }
+      if (conNombreArriba) g += texto(x + cw / 2, yCab + 26, cortarTexto(c.nombre, cw - 6, 10), { tam: 10, color: COLOR.tinta2, ancla: 'middle' });
       s += '<g class="cpr-m" data-tip="' + escTip(tipDe(c)) + '" data-clave="' + esc(c.clave) + '">'
         + '<rect x="' + r1(x) + '" y="' + yCab + '" width="' + r1(cw) + '" height="' + Hh + '" fill="transparent" class="cpr-hit"/>' + g + '</g>';
     }
@@ -441,15 +503,7 @@ const cara = {
     }
 
     // ── LAS FILAS ──
-    // El número del casillero, PAREJO en toda la matriz: con % si entran todos; si no, sin %;
-    // si no, más chico; y si ni así, ninguno (quedan en el globito y en la tabla, y se dice
-    // abajo). Mezclar casilleros con número y sin número se leería como que faltan datos.
-    const numTxt = (rel) => dif(rel);
-    const todosLosNumeros = d.pares.filter((p) => p.comun).flatMap((p) => [numTxt(p.rel), numTxt(p.relInv)]);
-    const formato = [{ pct: true, tam: cw >= 44 ? 12 : 11 }, { pct: false, tam: 10 }, { pct: false, tam: 8.5 }]
-      .find((f) => todosLosNumeros.every((t) => anchoTexto(f.pct ? t : t.replace('%', ''), f.tam) <= cw - 4)) || null;
-    const sinNumeros = !formato;
-    const numeroEn = (rel) => (formato ? { t: formato.pct ? numTxt(rel) : numTxt(rel).replace('%', ''), tam: formato.tam } : null);
+    const numeroEn = (rel) => (formato ? { t: enFormato(dif(rel), formato), tam: formato.tam } : null);
     const verPar = (i, j) => {
       const p = i < j ? d.pares.find((x) => x.i === i && x.j === j) : d.pares.find((x) => x.i === j && x.j === i);
       if (!p || !p.comun) return { p, rel: null, ic: null, items: [] };
@@ -465,8 +519,8 @@ const cara = {
       // El nombre (con su número), que abre la ficha.
       s += '<g class="cpr-m" data-tip="' + escTip(tipDe(c)) + '" data-clave="' + esc(c.clave) + '">'
         + '<rect x="' + PAD + '" y="' + r1(y) + '" width="' + r1(Lw - 2) + '" height="' + ch + '" fill="transparent" class="cpr-hit"/>'
-        + texto(PAD + numW - 5, y + ch / 2 + 4, String(c.num), { tam: 11, color: conNombres ? COLOR.tinta2 : COLOR.tinta, ancla: 'end', peso: 700 })
-        + (conNombres ? texto(PAD + numW + 1, y + ch / 2 + 4, corto(c.nombre, letras), { tam: tamNom, color: COLOR.tinta }) : '') + '</g>';
+        + texto(PAD + numW, y + ch / 2 + 4, String(c.num), { tam: 11, color: conNombres ? COLOR.tinta2 : COLOR.tinta, ancla: 'end', peso: 700 })
+        + (conNombres ? texto(PAD + numW + 4, y + ch / 2 + 4, cortarTexto(c.nombre, areaDe(Lw), tamNom), { tam: tamNom, color: COLOR.tinta }) : '') + '</g>';
 
       for (let j = 0; j < N; j++) {
         const x = xM + j * cw;
@@ -477,7 +531,7 @@ const cara = {
         }
         const v = verPar(i, j);
         const p = v.p;
-        const rect = (fill, extra = '') => '<rect x="' + r1(x + 1) + '" y="' + r1(y + 1) + '" width="' + r1(cw - 2) + '" height="' + r1(ch - 2) + '" fill="' + fill + '"' + extra + '/>';
+        const rect = (fill) => '<rect x="' + r1(x + 1) + '" y="' + r1(y + 1) + '" width="' + r1(cw - 2) + '" height="' + r1(ch - 2) + '" fill="' + fill + '"/>';
         const cx = x + cw / 2;
         let cuerpo, tip;
         if (!p || !p.comun) {
@@ -488,10 +542,14 @@ const cara = {
           const fill = colorDesvio(desvioSimetrico(v.rel));
           if (p.pocaBase) {
             cuerpo = rect('#efefef');
-            if (num) cuerpo += texto(cx, y + ch / 2 + num.tam * 0.36, num.t, { tam: num.tam, color: COLOR.tinta2, ancla: 'middle' }).replace('<text ', '<text font-style="italic" ');
-          } else if (!p.firme) {
-            // Hueco: el borde del color, adentro blanco (el «hueco = dudoso» de todas).
-            cuerpo = '<rect x="' + r1(x + 2) + '" y="' + r1(y + 2) + '" width="' + r1(cw - 4) + '" height="' + r1(ch - 4) + '" fill="#fff" stroke="' + fill + '" stroke-width="2"/>';
+            if (num) cuerpo += texto(cx, y + ch / 2 + num.tam * 0.36, num.t, { tam: num.tam, color: COLOR.tinta2, ancla: 'middle', cursiva: true });
+          } else if (!p.firme || p.provisorio) {
+            // Hueco: el borde del color, adentro blanco (el «hueco = no decidir» de todas). El color
+            // del «igual» (menos de medio punto de diferencia) no se ve contra el blanco: ese borde
+            // va gris, el mismo que le pone el panel en la leyenda a un color muy claro.
+            const [ins, trazo] = bordeFino ? [1.5, 1] : [2, 2];
+            const borde = fill === colorDesvio(100) ? BORDE_IGUAL : fill;
+            cuerpo = '<rect x="' + r1(x + ins) + '" y="' + r1(y + ins) + '" width="' + r1(cw - 2 * ins) + '" height="' + r1(ch - 2 * ins) + '" fill="#fff" stroke="' + borde + '" stroke-width="' + trazo + '"/>';
             if (num) cuerpo += texto(cx, y + ch / 2 + num.tam * 0.36, num.t, { tam: num.tam, color: COLOR.tinta, ancla: 'middle' });
           } else {
             cuerpo = rect(fill);
@@ -503,14 +561,13 @@ const cara = {
       }
 
       // La columna de la derecha: a cuántos les pagó más (con base suficiente).
-      const tR = c.conBase ? c.gana + ' de ' + c.conBase : '—';
       const tipR = c.nombre + '\n' + (c.conBase
         ? 'Pagó más que ' + c.gana + ' de los ' + c.conBase + ' clientes con los que tiene base suficiente (firme en ' + c.firmesGana + '), y menos que ' + c.pierde + ' (firme en ' + c.firmesPierde + ').'
         : 'No tiene base suficiente con ninguno de la matriz.')
         + (c.pocas ? '\nCon ' + c.pocas + ' más hay poca base' : '') + (c.nadas ? '\nCon ' + c.nadas + ' no llevó nada en común' : '');
       s += '<g class="cpr-m" data-tip="' + escTip(tipR) + '" data-clave="' + esc(c.clave) + '">'
         + '<rect x="' + r1(xR) + '" y="' + r1(y) + '" width="' + Rw + '" height="' + ch + '" fill="transparent" class="cpr-hit"/>'
-        + texto(xR + Rw / 2, y + ch / 2 + 4, tR, { tam: angosto ? 10.5 : 11.5, color: c.conBase ? COLOR.tinta : COLOR.tinta2, ancla: 'middle', peso: c.conBase ? 600 : 400 }) + '</g>';
+        + texto(xR + Rw / 2, y + ch / 2 + 4, textoR(c), { tam: tamR, color: c.conBase ? COLOR.tinta : COLOR.tinta2, ancla: 'middle', peso: c.conBase ? 600 : 400 }) + '</g>';
     }
 
     const svg = svgDoc({ ancho: Wc, alto: H, titulo: 'Cara a cara entre ' + N + ' clientes',
@@ -522,11 +579,12 @@ const cara = {
     const poca = d.pares.filter((p) => p.comun && p.pocaBase).length;
     const nada = d.pares.filter((p) => !p.comun).length;
     const firmes = d.pares.filter((p) => p.solido).length;
+    const firmesProv = d.pares.filter((p) => p.comun && !p.pocaBase && p.firme && p.provisorio).length;
     const des = d.desparejo;
     const kpis = [
       kpi('Clientes cara a cara', fmtNum(N), d.modo === 'elegidos' ? 'los elegidos arriba' : d.modo === 'uno' ? 'el elegido y los ' + (N - 1) + ' de más volumen' : 'los ' + N + ' de más volumen'),
       kpi('Pares con base', conBase + ' de ' + nPares, [poca ? poca + ' con poca base' : '', nada ? nada + ' sin nada en común' : ''].filter(Boolean).join(' · ') || 'todos se pueden comparar'),
-      kpi('Diferencias firmes', fmtNum(firmes) + (firmes === 1 ? ' par' : ' pares'), firmes ? 'que no son casualidad' : 'todavía ninguna'),
+      kpi('Diferencias firmes', fmtNum(firmes) + (firmes === 1 ? ' par' : ' pares'), firmes ? 'que no son casualidad' : firmesProv ? 'todavía ninguna: falta precio' : 'todavía ninguna'),
       kpi('El par más desparejo', des ? dif(des.rel) : '—',
         des ? corto(nom(des.mas), 18) + ' sobre ' + corto(nom(des.menos), 18) : 'ninguno con diferencia firme', des ? 'mas' : ''),
     ];
@@ -534,15 +592,30 @@ const cara = {
     // ── LO QUE DICE ──
     const notas = [];
     if (des) notas.push('**El par más desparejo con base firme:** ' + frase(nom(des.mas), nom(des.menos), des.rel, des.n, des.w, d));
-    else notas.push('Ningún par tiene todavía una diferencia **firme** (que no pueda ser casualidad). Con más fechas, o con «el mismo mes», la comparación se afirma.');
+    else if (firmesProv) {
+      notas.push('Ningún par tiene todavía una diferencia **firme** que no dependa de lo que falta liquidar: ' + (firmesProv === 1 ? 'el que la tiene es provisorio' : 'los ' + firmesProv + ' que la tienen son provisorios')
+        + ' (a uno de los dos le falta precio en más de la mitad de lo que se llevó).');
+    } else notas.push('Ningún par tiene todavía una diferencia **firme** (que no pueda ser casualidad). ' + seAfirma(d));
     const todos = d.clientes.filter((c) => c.conBase >= 2 && c.gana === c.conBase);
-    if (todos.length) notas.push(listaNombres(todos.map((c) => c.nombre), 2) + (todos.length === 1 ? ' pagó' : ' pagaron') + ' más que todos los demás con los que hay base suficiente.');
+    // Si lo que se dice depende de un provisorio (él, o uno de con quienes tiene base suficiente),
+    // se dice al lado: lo que falta liquidar puede cambiarlo.
+    const ojoProv = (cs) => {
+      const idx = new Set(cs.map((c) => d.clientes.indexOf(c)));
+      const ps = new Set();
+      for (const p of d.pares) {
+        if (!p.comun || p.pocaBase || !(idx.has(p.i) || idx.has(p.j))) continue;
+        for (const k of [p.i, p.j]) if (d.clientes[k].provisorio) ps.add(d.clientes[k]);
+      }
+      if (!ps.size) return '';
+      return ' Provisorio: ' + (ps.size === 1 ? faltaPrecio([...ps]) : listaNombres([...ps].map((c) => c.nombre), 3) + ' tienen más de la mitad sin precio todavía') + '.';
+    };
+    if (todos.length) notas.push(listaNombres(todos.map((c) => c.nombre), 2) + (todos.length === 1 ? ' pagó' : ' pagaron') + ' más que todos los demás con los que hay base suficiente.' + ojoProv(todos));
     const nadie = d.clientes.filter((c) => c.conBase >= 2 && c.pierde === c.conBase);
-    if (nadie.length) notas.push(listaNombres(nadie.map((c) => c.nombre), 2) + (nadie.length === 1 ? ' pagó' : ' pagaron') + ' menos que todos los demás con los que hay base suficiente.');
+    if (nadie.length) notas.push(listaNombres(nadie.map((c) => c.nombre), 2) + (nadie.length === 1 ? ' pagó' : ' pagaron') + ' menos que todos los demás con los que hay base suficiente.' + ojoProv(nadie));
     if (d.circulo) {
       const [a, b, c] = d.circulo.map(nom);
-      notas.push('**Ojo, no se encadenan:** ' + a + ' pagó más que ' + b + ', ' + b + ' más que ' + c + ' y ' + c + ' más que ' + a
-        + '. Cada casillero mide sólo lo que esos dos llevaron en común, y eso cambia de un par a otro.');
+      notas.push('**Ojo, no se encadenan:** ' + a + ' pagó más que ' + b + ', ' + b + ' más que ' + c + ' y ' + c + ' más que ' + conPunto(a)
+        + ' Cada casillero mide sólo lo que esos dos llevaron en común, y eso cambia de un par a otro.');
     }
     if (!conNombres) notas.push('Con la pantalla angosta cada fila va con su N° y sin el nombre: el nombre está en el globito y en la tabla («Cada cliente»).');
     if (sinNumeros) notas.push('Con la pantalla angosta los números no entran en los casilleros: están en el globito y en la tabla.');
@@ -552,8 +625,8 @@ const cara = {
       leyenda: [
         { color: colorDesvio(116), t: 'La fila pagó más que la columna' },
         { color: colorDesvio(84), t: 'Pagó menos (más fuerte, más diferencia)' },
-        { color: COLOR.tinta2, hueco: true, t: 'Hueco: puede ser casualidad' },
-        { color: '#e4e4e4', t: 'Gris, en cursiva: poca base' },
+        { color: COLOR.tinta2, hueco: true, t: 'Hueco: no decidir todavía (casualidad o falta precio)' },
+        { color: '#efefef', t: 'Gris, en cursiva: poca base' },
         { color: '#fafafa', t: '· nada en común' },
       ],
     });
@@ -561,6 +634,22 @@ const cara = {
 };
 
 const r1 = (v) => Math.round(v * 10) / 10;
+// El borde de un hueco sin diferencia (el color del «igual» no se ve contra el blanco): el gris con
+// que el panel bordea en la leyenda un color muy claro (cprLeyClaro).
+const BORDE_IGUAL = '#cbd5e1';
+
+// Qué probar cuando no hay con qué comparar: nunca lo que ya está elegido.
+function probarCon(d) {
+  if (d.emparejar === 'partida') return 'Probá emparejar por producto, o con más fechas.';
+  return d.momento === 'dia' || d.momento === 'semana' ? 'Probá con «el mismo mes» o con más fechas.' : 'Probá con más fechas.';
+}
+function seAfirma(d) {
+  if (d.emparejar === 'partida') return 'Por partida hay menos en común: emparejando por producto, o con más fechas, la comparación se afirma.';
+  return d.momento === 'dia' || d.momento === 'semana' ? 'Con más fechas, o con «el mismo mes», la comparación se afirma.' : 'Con más fechas la comparación se afirma.';
+}
+
+// Cierra una oración que termina en un nombre: «AGRO JP S.A.S.» no lleva otro punto.
+const conPunto = (s) => (/[.!?…]$/.test(s) ? s : s + '.');
 
 // «A, B y C», y si son más, «A, B y 3 más».
 function listaNombres(ns, max = 3) {
@@ -581,6 +670,12 @@ function fraseNada(A, B, d) {
   return A.nombre + ' y ' + B.nombre + ' no llevaron con precio ' + (d.emparejar === 'partida' ? 'ninguna partida' : 'ningún producto') + ' en común'
     + (d.unidad.cuando ? ' ' + d.unidad.cuando : '') + '.';
 }
+// «el 62% de lo de A y el 55% de lo de B todavía no tienen precio».
+function faltaPrecio(cs) {
+  const ps = cs.filter((c) => c.provisorio);
+  return ps.map((c) => 'el ' + fmtPct((1 - c.cobPrecio) * 100) + ' de lo de ' + c.nombre).join(' y ')
+    + (ps.length === 1 ? ' todavía no tiene precio' : ' todavía no tienen precio');
+}
 // Una diferencia con su signo, y el menos de verdad (−), igual en el casillero, el globito y la tabla.
 const dif = (rel, dec = 0) => fmtPct(rel - 100, dec, true).replace('-', '−');
 const MAX_PRODUCTOS_TIP = 3;
@@ -590,25 +685,31 @@ function lineaProducto(it, d) {
 }
 function tipPar(A, B, v, p, d) {
   const l = [frase(A.nombre, B.nombre, v.rel, p.n, p.w, d)];
-  if (v.ic) l.push('Margen del 90%: entre ' + dif(v.ic.lo, 1) + ' y ' + dif(v.ic.hi, 1));
+  if (v.ic) l.push('Margen de error: entre ' + dif(v.ic.lo, 1) + ' y ' + dif(v.ic.hi, 1));
   if (v.items.length) {
     l.push('Producto por producto:');
     for (const it of v.items.slice(0, MAX_PRODUCTOS_TIP)) l.push('· ' + lineaProducto(it, d));
     if (v.items.length > MAX_PRODUCTOS_TIP) l.push('· y ' + (v.items.length - MAX_PRODUCTOS_TIP) + ' productos más (en la tabla)');
   }
-  l.push(p.pocaBase ? '⚠ Poca base: tomarlo con pinzas' : p.firme ? 'Diferencia firme' : 'La diferencia todavía puede ser casualidad');
+  if (p.pocaBase) l.push('⚠ Poca base: tomarlo con pinzas');
+  else {
+    if (p.provisorio) l.push('⚠ Provisorio: ' + faltaPrecio([A, B]) + ', y lo que falta liquidar puede cambiarlo');
+    if (!p.firme) l.push('La diferencia todavía puede ser casualidad');
+    else if (!p.provisorio) l.push('Diferencia firme');
+  }
   return l.join('\n');
 }
 
 // ── LOS AVISOS ──────────────────────────────────────────────────────────────────────
+// El de comparar por mes o por período lo pone el catálogo (AVISO_MOMENTO), igual que en todas.
 function armarAvisos(d) {
   const avisos = [];
   const N = d.clientes.length;
   if (d.modo === 'volumen' && N >= 2) {
-    avisos.push('No hay dos clientes elegidos: se muestran **los ' + N + ' de más volumen** que tienen algo con precio. Elegí arriba los que quieras poner cara a cara (de 2 a ' + MAX_CLIENTES + ').');
+    avisos.push('No hay dos clientes elegidos: se muestran **los ' + N + ' de más volumen** que tienen algo con precio (el volumen, valorizado: cada bulto a lo que valía esa semana). Elegí arriba los que quieras poner cara a cara (de 2 a ' + MAX_CLIENTES + ').');
   }
   if (d.modo === 'uno' && N >= 2) {
-    avisos.push('Hay un solo cliente elegido: va cara a cara con **los ' + (N - 1) + ' de más volumen**. Elegí arriba los que quieras (de 2 a ' + MAX_CLIENTES + ').');
+    avisos.push('Hay un solo cliente elegido: va cara a cara con **los ' + (N - 1) + ' de más volumen** (valorizado). Elegí arriba los que quieras (de 2 a ' + MAX_CLIENTES + ').');
   }
   const rec = d.afuera.filter((a) => a.q > 0);
   if (rec.length) {
@@ -620,8 +721,10 @@ function armarAvisos(d) {
     avisos.push(listaNombres(sin.map((a) => a.nombre), 3) + (sin.length === 1 ? ' no tiene' : ' no tienen') + ' remitos en lo que se está mirando: '
       + (sin.length === 1 ? 'no entra' : 'no entran') + ' en la matriz (en la tabla).');
   }
-  if (d.momento === 'periodo') {
-    avisos.push('Comparar **todo el período junto** mezcla el principio y el pico de la temporada: el que compró temprano va a parecer que pagó más. Para decidir, mejor «la misma semana».');
+  const prov = d.clientes.filter((c) => c.provisorio);
+  if (prov.length && N >= 2) {
+    avisos.push(listaNombres(prov.map((c) => c.nombre), 3) + (prov.length === 1 ? ' tiene' : ' tienen') + ' más de la mitad de sus bultos **sin precio todavía**: '
+      + 'sus casilleros van huecos (provisorios), porque lo que falta liquidar puede cambiar la comparación.');
   }
   if (d.emparejar === 'partida' && d.sinPartida > 0) {
     avisos.push(fmtNum(d.sinPartida) + ' bultos con precio no traen número de partida: quedan afuera de la comparación por partida.');
@@ -629,54 +732,55 @@ function armarAvisos(d) {
   const comunes = d.pares.filter((p) => p.comun);
   const pocas = comunes.filter((p) => p.pocaBase).length;
   if (comunes.length && pocas > comunes.length / 2) {
-    avisos.push('La mayoría de los pares tiene **poca base** (menos de ' + MIN_CELDAS + ' cruces en común o menos de ' + MIN_BULTOS_COMPARABLES + ' bultos de cada lado). '
-      + (d.emparejar === 'partida' ? 'Por partida hay menos cruces: probá emparejar por producto.' : d.momento === 'mes' || d.momento === 'periodo' ? 'Con más fechas se afirma.' : 'Con más fechas, o con «el mismo mes», se afirma.'));
+    avisos.push('La mayoría de los pares tiene **poca base** (menos de ' + MIN_CELDAS + ' ' + d.unidad.varios + ' en común o menos de ' + MIN_BULTOS_COMPARABLES + ' bultos de cada lado). ' + seAfirma(d));
   }
   return avisos;
 }
 
 // ── LA TABLA (la versión para leer sin colores) ─────────────────────────────────────
 // Dos: cada cliente (con el número que lleva en la matriz) y cada par, de la diferencia más
-// grande a la más chica. Lo que quedó afuera va al final de la primera, con su motivo.
+// grande a la más chica. Lo que quedó afuera va al final de la primera, con su motivo. Los
+// nombres, la confianza y los productos parten renglón (`partir` de la base) en vez de cortarse
+// con «…»; las columnas de apoyo se van en una pantalla angosta (`chica: false`).
 function linkCli(c) {
   return '<a class="cpr-at-cli" data-clave="' + esc(c.clave) + '" title="' + esc(c.nombre) + '">' + esc(c.nombre) + '</a>';
 }
-// En la tabla del panel cada celda va en un renglón y lo que no entra se corta con «…». Los
-// nombres, la confianza y los productos no se pueden leer a medias: ésos parten renglón (y
-// una palabra que no entra ni sola, también), así en una pantalla angosta no se pierde nada.
-// Recibe HTML ya escapado.
-const partible = (html) => ({ h: '<div style="white-space:normal;overflow-wrap:anywhere">' + html + '</div>' });
 
 function armarTabla(d, ancho = 900) {
   const u = d.unidad;
   const W = Math.max(320, Math.min(1800, Math.round(Number(ancho) || 900)));
   const filas1 = d.clientes.map((c) => {
-    const nota = c.motivo || [c.pocas ? 'poca base con ' + c.pocas : '', c.nadas ? 'nada en común con ' + c.nadas : ''].filter(Boolean).join(' · ');
+    const detalle = [c.pocas ? 'poca base con ' + c.pocas : '', c.nadas ? 'nada en común con ' + c.nadas : ''].filter(Boolean).join(' · ');
+    const claro = c.motivo && c.motivo !== 'Sin base suficiente con ninguno';   // ya dice todo
+    const nota = [c.motivo, claro ? '' : detalle,
+      c.provisorio ? 'provisorio: ' + fmtPct((1 - c.cobPrecio) * 100) + ' sin precio todavía' : ''].filter(Boolean).join(' · ');
     return {
       clave: c.clave, clase: c.conBase ? '' : 'cpr-at-dudoso', celdas: [
-        String(c.num), partible(linkCli(c)), fmtNum(c.q),
+        String(c.num), { h: linkCli(c) }, fmtNum(c.q),
         c.q > 0 ? fmtNum(c.qP) + ' (' + fmtPct(c.qP / c.q * 100) + ')' : '—',
         c.conBase ? c.gana + ' de ' + c.conBase : '—',
         c.conBase ? c.pierde + ' de ' + c.conBase : '—',
         c.conBase ? String(c.firmesGana) : '—',
         c.conBase ? String(c.firmesPierde) : '—',
-        partible(esc(nota)),
+        nota,
       ],
     };
   });
   for (const a of d.afuera) {
     filas1.push({ clave: a.clave, clase: 'cpr-at-afuera', celdas: [
-      '—', partible(linkCli(a)), a.q > 0 ? fmtNum(a.q) : '—', a.q > 0 ? fmtNum(a.qP) : '—', '—', '—', '—', '—', partible(esc(a.motivo))] });
+      '—', { h: linkCli(a) }, a.q > 0 ? fmtNum(a.q) : '—', a.q > 0 ? fmtNum(a.qP) : '—', '—', '—', '—', '—', a.motivo] });
   }
   const t1 = tablaHtml({
+    ancho: W,
     columnas: [
-      { t: 'N°', a: 'r', w: '4%' }, { t: 'Cliente', a: 'l', w: '24%' }, { t: 'Bultos', a: 'r', w: '9%' },
+      { t: 'N°', a: 'r', w: '4%' }, { t: 'Cliente', a: 'l', w: '24%', partir: true },
+      { t: 'Bultos', a: 'r', w: '9%', tip: 'Todos los bultos que se llevó, con precio y sin precio, de todos los productos que se están mirando' },
       { t: 'Con precio', a: 'r', w: '13%', tip: 'Los bultos con precio: lo único que se compara' },
       { t: 'Paga más que', a: 'r', w: '10%', tip: 'A cuántos de los que tiene base suficiente les pagó más' },
       { t: 'Paga menos que', a: 'r', w: '10%' },
-      { t: 'Firmes, más', a: 'r', w: '8%', tip: 'De los que les pagó más, en cuántos la diferencia no puede ser casualidad' },
-      { t: 'Firmes, menos', a: 'r', w: '8%', tip: 'De los que les pagó menos, en cuántos la diferencia no puede ser casualidad' },
-      { t: 'Nota', a: 'l', w: '14%' },
+      { t: 'Firmes, más', a: 'r', w: '8%', chica: false, tip: 'De los que les pagó más, en cuántos la diferencia no puede ser casualidad' },
+      { t: 'Firmes, menos', a: 'r', w: '8%', chica: false, tip: 'De los que les pagó menos, en cuántos la diferencia no puede ser casualidad' },
+      { t: 'Nota', a: 'l', w: '14%', partir: true },
     ],
     filas: filas1,
     vacio: 'No hay clientes para poner cara a cara',
@@ -688,40 +792,42 @@ function armarTabla(d, ancho = 900) {
   const filas2 = orden.map((p) => {
     const A = d.clientes[p.i], B = d.clientes[p.j];
     if (!p.comun) {
-      return { clase: 'cpr-at-afuera', celdas: [partible(linkCli(A)), partible(linkCli(B)), '—', '0', '—', partible('Nada en común'), partible(esc(fraseNada(A, B, d)))] };
+      return { clase: 'cpr-at-afuera', celdas: [{ h: linkCli(A) }, { h: linkCli(B) }, '—', '0', '—', 'Nada en común', fraseNada(A, B, d)] };
     }
     const ida = p.rel >= 100;   // primero el que pagó más
     const [X, Y] = ida ? [A, B] : [B, A];
     const rel = ida ? p.rel : p.relInv, ic = ida ? p.ic : p.icInv;
     // La confianza en palabras, con el margen al lado: «Firme: entre +26% y +31%».
-    const conf = (p.pocaBase ? 'Poca base' : p.firme ? 'Firme' : 'Puede ser casualidad') + (ic ? ': entre ' + dif(ic.lo) + ' y ' + dif(ic.hi) : '');
+    const conf = (p.pocaBase ? 'Poca base' : p.provisorio ? 'Provisorio' : p.firme ? 'Firme' : 'Puede ser casualidad') + (ic ? ': entre ' + dif(ic.lo) + ' y ' + dif(ic.hi) : '');
     // Todos los productos, uno por renglón y del de más bultos al de menos (el globito muestra
     // los 3 primeros y manda acá por el resto). La unidad del número entre paréntesis va en el
     // encabezado. Si uno no entra en un renglón, lo que sigue va con sangría: así se ve dónde
-    // empieza el próximo.
+    // empieza el próximo (eso la base no lo hace: es una lista adentro de una celda).
     const prods = p.items.map((it) => '<div style="padding-left:1em;text-indent:-1em">' + esc(itemTxt(it.item) + ': ' + dif(ida ? it.rel : it.relInv)
       + (u.paso ? ' (' + fmtNum(it.n) + ')' : '')) + '</div>').join('');
     return {
       clase: p.solido ? '' : 'cpr-at-dudoso', celdas: [
-        partible(linkCli(X)), partible(linkCli(Y)),
+        { h: linkCli(X) }, { h: linkCli(Y) },
         { h: '<b>' + esc(dif(rel, 1)) + '</b>' },
         fmtNum(p.n), fmtNum(p.w),
-        partible(esc(conf)),
-        partible(prods),
+        conf,
+        { h: prods },
       ],
     };
   });
   // Con lugar, el ancho va para los productos; en una pantalla angosta, para los nombres.
   const ancha = W >= 1000;
   const t2 = tablaHtml({
+    ancho: W,
     columnas: [
-      { t: 'Cliente', a: 'l', w: ancha ? '12%' : '15%' }, { t: 'Contra', a: 'l', w: ancha ? '12%' : '15%' },
-      { t: 'Pagó de más', a: 'r', w: ancha ? '8%' : '10%', tip: 'Cuánto más pagó el primero que el segundo por lo mismo' },
+      { t: 'Cliente', a: 'l', w: ancha ? '12%' : '15%', partir: true }, { t: 'Contra', a: 'l', w: ancha ? '12%' : '15%', partir: true },
+      { t: 'Cuánto más pagó', a: 'r', w: ancha ? '8%' : '10%', tip: 'Cuánto más pagó el primero que el segundo por lo mismo' },
       { t: u.varios.charAt(0).toUpperCase() + u.varios.slice(1) + ' en común', a: 'r', w: ancha ? '9%' : '12%',
         tip: 'Cada ' + u.uno + ' que llevaron los dos cuenta una vez' },
-      { t: 'Bultos de cada lado', a: 'r', w: ancha ? '8%' : '9%', tip: 'En cada cruce se comparan los bultos con precio del que llevó menos' },
-      { t: 'Confianza', a: 'l', w: '15%', tip: 'Entre qué valores puede estar la diferencia (margen del 90%): si va de un menos a un más, puede ser casualidad' },
-      { t: 'Producto por producto' + (u.paso ? ' (' + u.paso[1] + ')' : ''), a: 'l', w: ancha ? '36%' : '24%' },
+      { t: 'Bultos de cada lado', a: 'r', w: ancha ? '8%' : '9%', chica: false, tip: 'En cada ' + u.uno + ' se comparan los bultos con precio del que llevó menos' },
+      { t: 'Confianza', a: 'l', w: '15%', partir: true,
+        tip: 'Entre qué valores está la diferencia ' + nivelTxt() + ' (margen de error del ' + NIVEL + '): si va de un menos a un más, puede ser casualidad' },
+      { t: 'Producto por producto' + (u.paso ? ' (' + u.paso[1] + ')' : ''), a: 'l', w: ancha ? '36%' : '24%', partir: true },
     ],
     filas: filas2,
     vacio: 'No hay pares para comparar',

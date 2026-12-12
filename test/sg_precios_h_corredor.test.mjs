@@ -1,0 +1,722 @@
+// ══ COMPARADOR · ANÁLISIS DE CLIENTES: CORREDOR DE PRECIOS (PISO, OBJETIVO Y TECHO) (V1165) ═══
+//
+// Pablo, 12/12/2026: «opciones para comparar de manera valedera clientes con otros...
+// producto por producto».
+//
+// Lo que se clava acá, con números hechos a mano:
+//   · el corredor de una semana: piso = P25, objetivo = P50 y techo = P75 de lo que pagaron, contando
+//     BULTOS y siempre un precio que se pagó de verdad;
+//   · a cada cliente se lo juzga SIN ÉL, con otros 4 clientes y 30 bultos; si no alcanza, la semana
+//     con la anterior (cada precio contra lo del medio de su semana), marcado aproximado;
+//   · el color de cada renglón, la plata que faltó para el piso (literal) y el cumplimiento del
+//     objetivo con el margen de la base (las mismas semanas sorteadas, 95%);
+//   · lo sin precio y lo raro, afuera del corredor y adentro de lo remitido;
+//   · cada frase del «Cómo se lee», con su assert contra el código.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const RAIZ = process.env.LNB_RAIZ
+  || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const imp = (rel) => import(pathToFileURL(path.join(RAIZ, rel)).href);
+const A = await imp('src/servicios/sg_precios_analisis.js');
+const M = await imp('src/servicios/sg_precios_h_corredor.js');
+const COR = M.default;
+
+// Un renglón del informe. precio por bulto; total = precio × bultos salvo que se diga.
+const R = (o) => {
+  const r = Object.assign({ cliente: 'A', remito: 'R1', fecha: '2026-11-03', partida: '1', familia: 'DAMASCO',
+    producto: 'CAJA 5', envase: 'CAJA 5 KG.', cantidad: 10, precio: 100 }, o);
+  r.clave = r.clave || r.cliente;
+  if (r.total == null) r.total = r.precio * r.cantidad;
+  return r;
+};
+const cerca = (a, b, eps = 1e-6) => assert.ok(Math.abs(a - b) < eps, a + ' no es ' + b);
+function correr(filas, opc = {}, op = {}, ancho = 1000) {
+  const ctx = A.armarContexto(filas, opc);
+  const d = COR.analizar(ctx, op);
+  return { ctx, d, r: COR.dibujar(d, { ancho, op, ctx }) };
+}
+const cli = (d, k) => d.clientes.find((c) => c.clave === k);
+const fuera = (d, k) => d.afuera.find((c) => c.clave === k);
+const tramos = (c) => Object.entries(c.por).filter(([, q]) => q > 0).map(([t]) => t).join(',');
+const terna = (k) => [k.piso, k.objetivo, k.techo];
+const semana = (i) => new Date(Date.UTC(2026, 8, 8 + 7 * i)).toISOString().slice(0, 10);   // martes 8/9, 15/9...
+
+// Seis clientes la misma semana, 10 bultos cada uno: A 90, B 95, C 100, D 105, E 110, F 120.
+// Con todos: piso 95 (el 2º de 6), objetivo 100 (el 3º), techo 110 (el 5º).
+// A cada uno sin él (5 de 10 bultos): piso = el 2º, objetivo = el 3º y techo = el 4º de los otros.
+//   A: 100/105/110 → 90 rojo      B: 100/105/110 → 95 rojo       C: 95/105/110 → 100 amarillo
+//   D: 95/100/110 → 105 verde     E: 95/100/105 → 110 azul       F: 95/100/105 → 120 azul
+const P6 = { A: 90, B: 95, C: 100, D: 105, E: 110, F: 120 };
+const seis = (fecha = '2026-11-03', suba = 0) =>
+  Object.entries(P6).map(([k, p]) => R({ cliente: k, fecha, precio: p + suba, remito: k + fecha }));
+const seisSemanas = () => [0, 1, 2, 3, 4, 5].flatMap((i) => seis(semana(i)));
+
+// Las piezas del dibujo.
+function segmentos(svg, clave) {
+  const out = [];
+  const re = new RegExp('<g class="cpr-m" data-tip="[^"]*" data-clave="' + A.esc(clave) + '" data-tramo="(\\w+)">(.*?)</g>', 'g');
+  for (const m of svg.matchAll(re)) {
+    const rect = /<rect x="([\d.-]+)" y="[\d.-]+" width="([\d.]+)" height="[\d.]+" rx="[\d.]+" fill="([^"]+)"(?: stroke="([^"]+)")?/.exec(m[2]);
+    // La hueca lleva el borde por dentro (0,75 px de cada lado): x0 y w0 son los de la caja de afuera.
+    const hueca = rect[3] === '#fff';
+    out.push({ tramo: m[1], x: Number(rect[1]), w: Number(rect[2]), x0: Number(rect[1]) - (hueca ? 0.75 : 0), w0: Number(rect[2]) + (hueca ? 1.5 : 0), fill: rect[3], stroke: rect[4] || null,
+      txt: (/<text [^>]*>([^<]*)<\/text>/.exec(m[2]) || [])[1] || null });
+  }
+  return out;
+}
+const desc = (s) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
+function textos(svg) {
+  return [...svg.matchAll(/<text ([^>]*)>([^<]*)<\/text>/g)].map((m) => {
+    const atr = (n) => (new RegExp('(?:^| )' + n + '="([^"]*)"').exec(m[1]) || [])[1];
+    return { x: Number(atr('x')), y: Number(atr('y')), ancla: atr('text-anchor') || 'start', tam: Number(atr('font-size')),
+      negrita: Number(atr('font-weight') || 400) >= 600, t: desc(m[2]) };
+  });
+}
+
+// ── el corredor ──────────────────────────────────────────────────────────────────────
+test('cómo se lee 1: el piso deja abajo la cuarta parte de los bultos, el objetivo es lo del medio y el techo deja arriba la cuarta parte; cuentan los bultos, no los remitos', () => {
+  const rs = Object.values(P6).map((p) => ({ p, q: 10 }));
+  assert.deepEqual(M.corredorDe(rs), { piso: 95, objetivo: 100, techo: 110 });
+  // Cuentan los bultos: tres remitos de 1 bulto a 100 y uno de 97 bultos a 200. Por remitos, lo
+  // del medio sería 100; por bultos, todo el corredor es 200.
+  assert.deepEqual(M.corredorDe([{ p: 100, q: 1 }, { p: 100, q: 1 }, { p: 100, q: 1 }, { p: 200, q: 97 }]),
+    { piso: 200, objetivo: 200, techo: 200 });
+  // Siempre un precio que se pagó: entre 100 y 120 con los mismos bultos, lo del medio es 100 (no 110).
+  assert.equal(M.percentilPesado([{ p: 100, q: 10 }, { p: 120, q: 10 }], 0.5), 100);
+  assert.equal(M.percentilPesado([], 0.5), null);
+  assert.deepEqual([M.P_PISO, M.P_OBJETIVO, M.P_TECHO], [0.25, 0.5, 0.75]);
+  // En la herramienta: la franja que se publica para esa semana es la de todos.
+  const { d } = correr(seis());
+  const g = d.productos[0].guia.corredor;
+  assert.deepEqual(terna(g), [95, 100, 110]);
+  assert.equal(g.nivel, 'semana');
+  assert.equal(g.n, 6);
+  assert.equal(g.q, 60);
+  // La celda es producto (familia|producto) × envase × semana: la del lunes 2/11.
+  assert.equal(d.productos[0].guia.ventana, '2026-11-02');
+  assert.equal(d.productos[0].nombre, 'DAMASCO · CAJA 5');
+});
+
+test('cómo se lee 2: a cada cliente se lo juzga con el corredor de los demás, sin él, y el más grande no se esconde en lo suyo', () => {
+  const { d } = correr(seis());
+  const celda = d.productos[0].celdas[0];
+  assert.deepEqual(terna(celda.juzgados.get('A').cor), [100, 105, 110]);
+  assert.deepEqual(terna(celda.juzgados.get('C').cor), [95, 105, 110]);
+  assert.deepEqual(terna(celda.juzgados.get('D').cor), [95, 100, 110]);
+  assert.deepEqual(terna(celda.juzgados.get('E').cor), [95, 100, 105]);
+  assert.deepEqual(['A', 'B', 'C', 'D', 'E', 'F'].map((k) => tramos(cli(d, k))),
+    ['rojo', 'rojo', 'amarillo', 'verde', 'azul', 'azul']);
+  // El grande: G lleva 100 bultos a 130 y cuatro chicos llevan 10 a 100. Con G adentro, su corredor
+  // sería 100/130/130 y G quedaría «verde»; sin él, los demás pagaron 100: G paga arriba del techo.
+  const g = [R({ cliente: 'G', cantidad: 100, precio: 130 })].concat(['H', 'I', 'J', 'K'].map((k) => R({ cliente: k, precio: 100 })));
+  const x = correr(g).d;
+  const rs = x.productos[0].celdas[0].rs;
+  assert.equal(M.tramoDe(130, M.corredorSemana(rs, null)), 'verde');
+  assert.deepEqual(terna(M.corredorSemana(rs, 'G')), [100, 100, 100]);
+  assert.equal(tramos(cli(x, 'G')), 'azul');
+  assert.equal(cli(x, 'G').por.azul, 100);
+  // Y a cada chico se lo juzga contra el grande (los 100 bultos de G pesan): 100 queda debajo del piso.
+  assert.equal(tramos(cli(x, 'H')), 'rojo');
+  cerca(cli(x, 'H').plata, 10 * (130 - 100));
+});
+
+test('cómo se lee 3: hacen falta otros 4 clientes y 30 bultos con precio esa semana', () => {
+  assert.equal(M.MIN_CLIENTES, 4);
+  assert.equal(M.MIN_BULTOS, 30);
+  // Cuatro clientes: el corredor de la semana sale (4 clientes, 40 bultos), pero a cada uno le quedan 3.
+  const cuatro = ['A', 'B', 'C', 'D'].map((k, i) => R({ cliente: k, precio: 100 + 10 * i }));
+  const { d, r } = correr(cuatro);
+  assert.ok(d.productos[0].guia, 'la franja de la semana se publica');
+  assert.equal(d.clientes.length, 0);
+  assert.equal(d.afuera.length, 4);
+  assert.equal(fuera(d, 'A').motivo, 'nunca hubo otros 4 clientes con lo mismo la misma semana (ni sumando la anterior)');
+  assert.equal(r.vacio.titulo, 'No hay con qué armar el corredor');
+  assert.match(r.tabla, /nunca hubo otros 4 clientes/);
+  // 30 bultos: sin A quedan 7 + 7 + 7 + 8 = 29 y no alcanza; sin B quedan 10 + 7 + 7 + 8 = 32.
+  const pocos = [R({ cliente: 'A', cantidad: 10, precio: 90 })]
+    .concat([['B', 7], ['C', 7], ['D', 7], ['E', 8]].map(([k, q], i) => R({ cliente: k, cantidad: q, precio: 100 + i })));
+  const x = correr(pocos).d;
+  assert.deepEqual(M.corredorSemana(x.productos[0].celdas[0].rs, 'A'), { ok: false, n: 4, q: 29 });
+  assert.ok(fuera(x, 'A'));
+  assert.ok(cli(x, 'B'));
+  // Con 30 justos, alcanza.
+  const justos = pocos.map((f) => (f.cliente === 'E' ? R({ ...f, cantidad: 9, total: null }) : f));
+  assert.ok(cli(correr(justos).d, 'A'));
+});
+
+// La semana del 26/10: R 80, P 100, S 100, Q 120 (lo del medio, 100). La del 2/11: A 99, P 110 y Q 132.
+// A, sin él, tiene 2 clientes en su semana: se suma la anterior. Sin A, lo del medio de su semana es
+// 110 (P) y de la anterior 100. Los relativos: 1 y 1,2 | 0,8, 1, 1 y 1,2 (10 bultos cada uno) →
+// piso 1, objetivo 1, techo 1,2 → en pesos de su semana: 110 / 110 / 132. A pagó 99: rojo, y le
+// faltaron 10 × (110 − 99) = 110.
+const DOS = [
+  R({ cliente: 'R', fecha: '2026-10-27', precio: 80 }), R({ cliente: 'P', fecha: '2026-10-27', precio: 100 }),
+  R({ cliente: 'S', fecha: '2026-10-27', precio: 100 }), R({ cliente: 'Q', fecha: '2026-10-27', precio: 120 }),
+  R({ cliente: 'A', precio: 99 }), R({ cliente: 'P', precio: 110 }), R({ cliente: 'Q', precio: 132 }),
+];
+test('cómo se lee 3: si no alcanza se suma la semana anterior, cada precio contra lo del medio de su semana, y es aproximado', () => {
+  const { d, r } = correr(DOS);
+  const celda = d.productos[0].celdas.find((c) => c.ventana === '2026-11-02');
+  const cor = celda.juzgados.get('A').cor;
+  assert.equal(cor.nivel, 'dos');
+  assert.equal(cor.mediana, 110);
+  assert.deepEqual(terna(cor.rel), [1, 1, 1.2]);
+  cerca(cor.piso, 110); cerca(cor.objetivo, 110); cerca(cor.techo, 132);
+  assert.equal(tramos(cli(d, 'A')), 'rojo');
+  cerca(cli(d, 'A').plata, 110);
+  assert.equal(cli(d, 'A').qAprox, 10);
+  // Se dice: en el aviso (todo lo juzgado fue aproximado), en el globito y en la tabla de productos.
+  assert.ok(r.avisos.some((a) => /se juzgó con la semana anterior sumada.*\*\*aproximado\*\*/.test(a)));
+  assert.match(r.svg, /% juzgado con la semana anterior \(aproximado\)/);
+  const p = correr(DOS, {}, { vista: 'productos' }).r;
+  assert.match(p.tabla, /Con la anterior \(aprox\.\)/);
+  assert.match(p.svg, /Sem\. del 2\/11 \(aprox\.\): piso \$ 99 · objetivo \$ 110 · techo \$ 132/);
+  // Cada semana tiene que tener al menos 2 clientes además del juzgado: sin Q en la del 2/11, A queda afuera.
+  assert.equal(M.MIN_ANCLA, 2);
+  const sinQ = correr(DOS.filter((f) => !(f.cliente === 'Q' && f.fecha === '2026-11-03'))).d;
+  assert.ok(fuera(sinQ, 'A'));
+  assert.equal(M.semanaAnterior('2026-11-02'), '2026-10-26');
+  assert.equal(M.semanaAnterior('2027-01-04'), '2026-12-28');
+});
+
+test('cómo se lee 4: cada renglón cae en un color: rojo debajo del piso, amarillo hasta el objetivo, verde hasta el techo, azul arriba', () => {
+  const c = { piso: 100, objetivo: 110, techo: 120 };
+  assert.equal(M.tramoDe(99.99, c), 'rojo');
+  assert.equal(M.tramoDe(100, c), 'amarillo');      // justo en el piso ya no es rojo
+  assert.equal(M.tramoDe(109.99, c), 'amarillo');
+  assert.equal(M.tramoDe(110, c), 'verde');         // justo en el objetivo, verde
+  assert.equal(M.tramoDe(120, c), 'verde');         // justo en el techo, todavía verde
+  assert.equal(M.tramoDe(120.01, c), 'azul');
+  // Los colores, en ese orden, con su nombre en la leyenda (el color nunca va solo).
+  const { r } = correr(seisSemanas());
+  assert.deepEqual(r.leyenda.slice(0, 4).map((l) => l.t),
+    ['Debajo del piso', 'Entre el piso y el objetivo', 'Entre el objetivo y el techo', 'Arriba del techo']);
+  assert.deepEqual(M.TRAMOS.map((t) => t.color), [A.COLOR.menos, A.COLOR.serie[3], A.COLOR.serie[5], A.COLOR.serie[0]]);
+  // Cada cliente, su color: A todo rojo, C todo amarillo, D todo verde, F todo azul.
+  for (const [k, t, color] of [['A', 'rojo', A.COLOR.menos], ['C', 'amarillo', A.COLOR.serie[3]], ['D', 'verde', A.COLOR.serie[5]], ['F', 'azul', A.COLOR.serie[0]]]) {
+    const sg = segmentos(r.svg, k);
+    assert.equal(sg.length, 1, k);
+    assert.equal(sg[0].tramo, t);
+    assert.equal(sg[0].fill, color);
+    assert.equal(sg[0].txt, '100%');
+  }
+});
+
+// ── «Clientes» ───────────────────────────────────────────────────────────────────────
+test('cómo se lee 5: en «Clientes» cada barra es lo juzgado de un cliente partido por color, arriba los de más rojo, y la raya marca 1 de cada 4', () => {
+  // Seis semanas; X paga 90 las semanas pares y 115 las impares: mitad rojo, mitad azul.
+  const filas = seisSemanas().concat([0, 1, 2, 3, 4, 5].map((i) => R({ cliente: 'X', fecha: semana(i), precio: i % 2 ? 115 : 90, remito: 'x' + i })));
+  const { d, r } = correr(filas);
+  const x = cli(d, 'X');
+  cerca(x.parte.rojo, 0.5); cerca(x.parte.azul, 0.5);
+  // Arriba los de más rojo: el orden dibujado es el del rojo, de más a menos.
+  const orden = r.datos.filas.map((k) => cli(d, k).parte.rojo);
+  for (let i = 1; i < orden.length; i++) assert.ok(orden[i - 1] >= orden[i], 'el orden no es por el rojo');
+  assert.equal(r.datos.filas[0], 'A');
+  // La barra entera es lo juzgado: los pedazos de X, rojo y azul, la mitad cada uno (con 2 px de aire).
+  const sx = segmentos(r.svg, 'X');
+  assert.deepEqual(sx.map((s) => s.tramo), ['rojo', 'azul']);
+  const sa = segmentos(r.svg, 'A')[0];      // A: una sola parte, la barra entera
+  cerca(sx[0].x0, sa.x0, 0.11);
+  cerca(sx[1].x0 + sx[1].w0, sa.x0 + sa.w0, 0.11);
+  cerca(sx[0].w0 + 1, sa.w0 / 2, 0.2);
+  // La raya: al 25% de la barra.
+  const raya = /<line class="cpr-cor-ref" x1="([\d.]+)"/.exec(r.svg);
+  assert.ok(raya, 'falta la raya del 1 de cada 4');
+  cerca(Number(raya[1]), sa.x0 + 0.25 * sa.w0, 0.11);
+  assert.ok(textos(r.svg).some((t) => t.t === '1 de cada 4'));
+  assert.ok(r.svg.indexOf('cpr-cor-ref') < r.svg.indexOf('data-tramo='), 'la raya va detrás de las barras');
+});
+
+test('cómo se lee 5: a uno que paga como los demás le toca alrededor de 1 de cada 4 en rojo; al que paga menos, mucho más', () => {
+  // Ochenta semanas, de 5 a 9 clientes de 12, cada uno con un precio al azar alrededor del de la
+  // semana (todos «como los demás»), más Z que paga 12% menos y W que paga 12% más.
+  const rnd = A.sorteador(7);
+  const filas = [];
+  const pool = 'ABCDEFGHIJKL'.split('');
+  for (let s = 0; s < 80; s++) {
+    const f = new Date(Date.UTC(2025, 0, 7 + 7 * s)).toISOString().slice(0, 10);
+    const base = 100 * (1 + 0.3 * Math.sin(s / 6));
+    const ks = pool.slice();
+    for (let i = ks.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [ks[i], ks[j]] = [ks[j], ks[i]]; }
+    for (const k of ks.slice(0, 5 + Math.floor(rnd() * 5))) {
+      filas.push(R({ cliente: k, fecha: f, remito: k + s, cantidad: 5 + Math.floor(rnd() * 26), precio: Math.round(base * (0.9 + 0.2 * rnd())) }));
+    }
+    if (s % 2 === 0) filas.push(R({ cliente: 'Z', fecha: f, remito: 'z' + s, cantidad: 10, precio: Math.round(base * 0.88) }));
+    if (s % 2 === 1) filas.push(R({ cliente: 'W', fecha: f, remito: 'w' + s, cantidad: 10, precio: Math.round(base * 1.12) }));
+  }
+  const { d } = correr(filas);
+  const comoTodos = d.clientes.filter((c) => pool.includes(c.clave));
+  assert.equal(comoTodos.length, 12);
+  const q = A.sumar(comoTodos, (c) => c.qJ), rojo = A.sumar(comoTodos, (c) => c.por.rojo);
+  assert.ok(rojo / q > 0.2 && rojo / q < 0.32, 'entre todos los parejos: ' + rojo / q);
+  for (const c of comoTodos) assert.ok(c.parte.rojo > 0.1 && c.parte.rojo < 0.5, c.clave + ': ' + c.parte.rojo);
+  assert.ok(cli(d, 'Z').parte.rojo > 0.75, 'el que paga menos: ' + cli(d, 'Z').parte.rojo);
+  assert.ok(cli(d, 'W').parte.rojo < 0.05, 'el que paga más: ' + cli(d, 'W').parte.rojo);
+  assert.ok(cli(d, 'Z').cumplimiento < 95 && cli(d, 'W').cumplimiento > 105);
+});
+
+test('cómo se lee 6: «Faltó para el piso» es lo que habrían pagado esos bultos al precio del piso menos lo que pagaron; contra el objetivo, 100 es lo del medio y 96 es 4% menos', () => {
+  const { d, r } = correr(seis());
+  cerca(cli(d, 'A').plata, 10 * (100 - 90));
+  cerca(cli(d, 'B').plata, 10 * (100 - 95));
+  assert.equal(cli(d, 'C').plata, 0);            // amarillo: no le faltó para el piso
+  cerca(d.tot.plata, 150);
+  assert.equal(r.kpis[0].t, 'Faltó para llegar al piso');
+  assert.equal(r.kpis[0].v, '$ 150');
+  assert.match(r.kpis[0].s, /^en 2 clientes: /);
+  // Contra el objetivo: lo que pagó sobre lo que habría pagado a lo del medio de los demás.
+  cerca(cli(d, 'A').cumplimiento, 900 / 1050 * 100);
+  cerca(cli(d, 'D').cumplimiento, 105);
+  assert.match(r.tabla, /<b>85,7<\/b>/);
+  assert.match(r.tabla, /<b>105,0<\/b>/);
+  // 96 = 4% menos: G paga 96 y los otros cuatro, 100.
+  const g = ['H', 'I', 'J', 'K'].map((k) => R({ cliente: k, precio: 100 })).concat(R({ cliente: 'G', precio: 96 }));
+  const x = correr(g);
+  cerca(cli(x.d, 'G').cumplimiento, 96);
+  assert.match(x.r.svg, /Contra el objetivo: 96,0 \(-4,0%\)/);
+  assert.match(x.r.svg, /Faltó para llegar al piso: \$ 40/);
+  // En la columna de la plata del dibujo, lo de cada uno; el que no tuvo rojo, una raya.
+  const t = textos(r.svg);
+  assert.ok(t.some((z) => z.t === '$ 100' && z.ancla === 'end'));
+  assert.ok(t.some((z) => z.t === '—' && z.ancla === 'end'));
+  assert.ok(t.some((z) => z.t === 'Faltó para el piso'));
+});
+
+test('cómo se lee 7: la barra hueca es poca base, más de la mitad sin precio o una diferencia que puede ser casualidad (el margen de la base, al 95%)', () => {
+  // Una semana: 10 bultos juzgados, poca base. Hueca: blanca por dentro, el borde de su color.
+  const una = correr(seis());
+  assert.equal(cli(una.d, 'A').pocaBase, true);
+  assert.equal(cli(una.d, 'A').solido, false);
+  const h = segmentos(una.r.svg, 'A')[0];
+  assert.equal(h.fill, '#fff');
+  assert.equal(h.stroke, A.COLOR.menos);
+  // Seis semanas iguales: base firme, la barra llena.
+  const seisS = correr(seisSemanas());
+  const a = cli(seisS.d, 'A');
+  assert.equal(a.pocaBase, false);
+  assert.equal(a.firme, true);
+  assert.equal(a.solido, true);
+  assert.equal(segmentos(seisS.r.svg, 'A')[0].fill, A.COLOR.menos);
+  // Poca base también con 3 semanas, si son menos de 20 bultos: Y lleva 5 por semana.
+  const chico = correr(seisSemanas().concat([0, 1, 2].map((i) => R({ cliente: 'Y', fecha: semana(i), cantidad: 5, remito: 'y' + i }))));
+  assert.equal(cli(chico.d, 'Y').nCeldas, 3);
+  assert.equal(cli(chico.d, 'Y').qJ, 15);
+  assert.equal(cli(chico.d, 'Y').pocaBase, true);
+  // Más de la mitad de lo suyo sin precio: provisorio, hueca aunque la base alcance.
+  const prov = correr(seisSemanas().concat(R({ cliente: 'A', precio: 0, total: 0, cantidad: 70, remito: 'sp' })));
+  assert.equal(cli(prov.d, 'A').provisorio, true);
+  assert.equal(segmentos(prov.r.svg, 'A')[0].fill, '#fff');
+  // Puede ser casualidad: ocho semanas en que X paga 90, 115, 100, 120, 95, 108, 92 y 111 (los demás,
+  // siempre lo mismo): su margen cruza el 100.
+  const PX = [90, 115, 100, 120, 95, 108, 92, 111];
+  const filas = PX.flatMap((p, i) => seis(semana(i)).concat(R({ cliente: 'X', fecha: semana(i), precio: p, remito: 'x' + i })));
+  const { d, r } = correr(filas);
+  const x = cli(d, 'X');
+  assert.ok(x.ic.lo < 100 && x.ic.hi > 100, 'el margen de X tendría que cruzar el 100');
+  assert.equal(x.firme, false);
+  assert.ok(segmentos(r.svg, 'X').every((s) => s.fill === '#fff'));
+  assert.match(r.svg, /Puede ser casualidad: el margen de error cruza el 100/);
+  // El margen es el de la base: las semanas sorteadas con semilla fija, el piso con la dispersión
+  // de toda la cartera y el 95%. Se rearma con lo juzgado en cada celda y da exactamente lo mismo.
+  const cs = new Map();
+  for (const p of d.productos) {
+    for (const c of p.celdas) {
+      for (const [k, j] of c.juzgados) {
+        if (!cs.has(k)) cs.set(k, []);
+        cs.get(k).push({ key: c.key, ventana: c.ventana, imp: j.imp, aRef: j.aObj, qP: j.q });
+      }
+    }
+  }
+  const disp = A.dispersion([...cs.values()]);
+  for (const c of d.clientes) {
+    const mio = cs.get(c.clave).sort((u, v) => (u.key < v.key ? -1 : 1));
+    assert.deepEqual(c.ic, A.margenIndice(mio, { semilla: A.hashTexto('corredor|' + c.clave), sigma: disp }), c.clave);
+  }
+  assert.equal(x.ic.nivel, 0.95);
+  assert.match(r.tabla, /Margen 95%/);
+});
+
+test('cómo se lee 8: lo sin precio cuenta en lo remitido y nunca en el corredor; los precios raros tampoco', () => {
+  const sin = seis().concat(R({ cliente: 'G', precio: 0, total: 0, cantidad: 100, remito: 'g' }),
+    R({ cliente: 'A', precio: 0, total: 0, cantidad: 50, remito: 'a2' }));
+  const { d, r } = correr(sin);
+  // El corredor no se movió: los mismos números que sin esos renglones.
+  assert.deepEqual(terna(d.productos[0].guia.corredor), [95, 100, 110]);
+  assert.deepEqual(terna(d.productos[0].celdas[0].juzgados.get('A').cor), [100, 105, 110]);
+  assert.deepEqual(['A', 'B', 'C', 'D', 'E', 'F'].map((k) => tramos(cli(d, k))), ['rojo', 'rojo', 'amarillo', 'verde', 'azul', 'azul']);
+  // Pero cuenta en lo remitido.
+  assert.equal(cli(d, 'A').q, 60);
+  assert.equal(cli(d, 'A').qP, 10);
+  assert.equal(cli(d, 'A').qJ, 10);
+  assert.equal(fuera(d, 'G').motivo, 'todo sin precio todavía');
+  assert.equal(d.tot.qSin, 150);
+  assert.equal(d.tot.qTot, 210);
+  assert.ok(r.avisos.some((a) => a.startsWith('**71% de lo remitido está sin precio todavía** (150 bultos')));
+  assert.equal(r.kpis[3].s, 'de los que tienen precio; 71% de lo remitido está sin precio todavía');
+  assert.match(correr(sin, {}, { vista: 'productos' }).r.tabla, />71%</);
+  // Un precio raro (diez veces lo de la semana) queda afuera del precio: el corredor es el mismo.
+  const raro = seis().concat(R({ cliente: 'H', precio: 1000, remito: 'h' }));
+  const x = correr(raro);
+  assert.equal(x.ctx.raros.length, 1);
+  assert.deepEqual(terna(x.d.productos[0].guia.corredor), [95, 100, 110]);
+  assert.equal(fuera(x.d, 'H').motivo, 'su precio quedó afuera por raro');
+});
+
+// ── «Productos» ──────────────────────────────────────────────────────────────────────
+test('cómo se lee 9: en «Productos» cada semana tiene su franja del piso al techo con la raya del objetivo, arriba la última semana con datos (referencia, no predicción) y los puntos son los elegidos', () => {
+  // Dos semanas: la segunda, todo 20 más caro → 115 / 120 / 130.
+  const filas = seis('2026-11-03').concat(seis('2026-11-10', 20));
+  const { d, r } = correr(filas, { seguidos: ['A'] }, { vista: 'productos' }, 1000);
+  const p = d.productos[0];
+  assert.equal(p.guia.ventana, '2026-11-09');
+  assert.deepEqual(terna(p.guia.corredor), [115, 120, 130]);
+  assert.match(r.svg, /Sem\. del 9\/11: piso \$ 115 · objetivo \$ 120 · techo \$ 130/);
+  assert.match(r.svg, /Lo que pagaron los clientes la última semana con datos \(semana del 9\/11[^)]*\):&#10;piso \$ 115 · objetivo \$ 120 · techo \$ 130/);
+  assert.match(r.svg, /Es una referencia, no una predicción/);
+  // Las franjas: una por semana, del techo al piso, y la raya del objetivo adentro, a su altura.
+  const franjas = [...r.svg.matchAll(/<rect x="[\d.]+" y="([\d.]+)" width="[\d.]+" height="([\d.]+)" rx="2" fill="#cfd4dc"\/><line x1="[\d.]+" x2="[\d.]+" y1="([\d.]+)"/g)]
+    .map((m) => ({ y: Number(m[1]), h: Number(m[2]), yObj: Number(m[3]) }));
+  assert.equal(franjas.length, 2);
+  // Semana 1: 95 a 110 con el objetivo en 100 (un tercio desde abajo); semana 2: 115 a 130, objetivo 120.
+  for (const f of franjas) cerca((f.y + f.h - f.yObj) / f.h, 1 / 3, 0.02);
+  cerca(franjas[0].h, franjas[1].h, 0.2);
+  assert.ok(franjas[1].y < franjas[0].y, 'la segunda semana va más arriba: es más cara');
+  // Los puntos: lo que pagó A cada semana (90 y 110), con su clave para abrir la ficha.
+  const puntos = [...r.svg.matchAll(/<g class="cpr-m" data-tip="([^"]*)" data-clave="A"><circle cx="[\d.]+" cy="([\d.]+)"/g)];
+  assert.equal(puntos.length, 2);
+  assert.match(puntos[0][1], /^A · DAMASCO · CAJA 5&#10;semana del 2\/11[^&]*&#10;Pagó \$ 90 por bulto/);
+  assert.ok(r.leyenda.some((l) => l.t === 'A'), 'el elegido está en la leyenda');
+  // Sin elegidos, no hay puntos.
+  assert.ok(!/<circle/.test(correr(filas, {}, { vista: 'productos' }).r.svg));
+  // Puntos, de los primeros 3 elegidos (con más no se vería la franja); el cuarto se nombra en una nota.
+  assert.equal(M.MAX_PUNTOS, 3);
+  const cuatro = correr(filas, { seguidos: ['A', 'B', 'C', 'D'] }, { vista: 'productos' }, 1000).r;
+  const xs = (k) => [...cuatro.svg.matchAll(new RegExp('data-clave="' + k + '"><circle cx="([\\d.]+)"', 'g'))].map((m) => Number(m[1]));
+  for (const k of 'ABC') assert.equal(xs(k).length, 2, k);
+  assert.ok(!cuatro.svg.includes('data-clave="D"'));
+  assert.ok(cuatro.notas.some((n) => n.startsWith('**Los puntos son de los primeros 3 elegidos:**') && n.includes('D se ve en «Clientes»')));
+  // Cada uno corrido a su lado, siempre el mismo: en la misma semana no se tapan.
+  assert.ok(xs('A')[0] < xs('B')[0] && xs('B')[0] < xs('C')[0]);
+  // La franja aproximada va hueca y punteada.
+  const ap = correr(DOS, {}, { vista: 'productos' }).r;
+  assert.match(ap.svg, /fill="#fff" stroke="[^"]+" stroke-width="1\.5" stroke-dasharray="3 2"/);
+  assert.ok(ap.leyenda.some((l) => l.hueco && l.t === 'Aproximado: con la semana anterior'));
+});
+
+test('cómo se lee 10: un clic en una barra, en un nombre o en un punto abre la ficha (data-clave en cada marca y en la tabla)', () => {
+  const filas = seisSemanas();
+  const { r } = correr(filas, { seguidos: ['A'] });
+  const marcas = [...r.svg.matchAll(/<g class="cpr-m"([^>]*)>/g)];
+  assert.ok(marcas.length >= 6 * 3);
+  for (const m of marcas) {
+    assert.match(m[1], / data-tip="[^"]+"/);
+    assert.match(m[1], / data-clave="[A-F]"/);
+  }
+  for (const k of 'ABCDEF') assert.ok(r.tabla.includes('<a class="cpr-at-cli" data-clave="' + k + '"'), k);
+  const p = correr(filas, { seguidos: ['A', 'F'] }, { vista: 'productos' }).r;
+  assert.equal((p.svg.match(/data-clave="A"/g) || []).length, 6);
+  assert.equal((p.svg.match(/data-clave="F"/g) || []).length, 6);
+  // Cada semana de la franja tiene su globito, aunque no abra ninguna ficha.
+  assert.equal((p.svg.match(/<g class="cpr-m" data-tip="DAMASCO · CAJA 5 · semana/g) || []).length, 6);
+});
+
+// ── lo demás ─────────────────────────────────────────────────────────────────────────
+test('siempre por semana: «Comparar en» no cambia nada y no se avisa', () => {
+  assert.deepEqual(COR.usa, ['base']);
+  const filas = seisSemanas().concat(DOS);
+  const base = correr(filas).d;
+  for (const momento of ['dia', 'mes', 'periodo']) assert.deepEqual(correr(filas, { momento }).d, base, momento);
+});
+
+test('contra «sólo los elegidos»: el corredor se arma entre ellos, los otros se cuentan, y con menos de 5 no hay corredor', () => {
+  const filas = seis();
+  const { d, r } = correr(filas, { base: 'elegidos', seguidos: ['A', 'B', 'C', 'D', 'E'] });
+  assert.deepEqual(d.clientes.map((c) => c.clave).sort(), ['A', 'B', 'C', 'D', 'E']);
+  assert.equal(d.noElegidos, 1);
+  // E, sin F: los otros son A 90, B 95, C 100 y D 105 → 90 / 95 / 100: E (110) paga arriba del techo.
+  assert.deepEqual(terna(d.productos[0].celdas[0].juzgados.get('E').cor), [90, 95, 100]);
+  assert.ok(!r.tabla.includes('data-clave="F"'));
+  assert.ok(r.avisos.some((a) => a.startsWith('Se compara **sólo entre los clientes elegidos**') && a.includes('Los otros 1 cliente no entra')));
+  const cuatro = correr(filas, { base: 'elegidos', seguidos: ['A', 'B', 'C', 'D'] }).r;
+  assert.equal(cuatro.vacio.titulo, 'No hay con qué armar el corredor');
+  assert.match(cuatro.vacio.texto, /hacen falta al menos 5 clientes elegidos/);
+});
+
+test('las fichas de arriba: la plata que faltó, qué parte quedó debajo, a quién le faltó más (con base firme) y cuánto se pudo juzgar', () => {
+  const { r } = correr(seisSemanas());
+  assert.deepEqual(r.kpis.map((k) => k.t), ['Faltó para llegar al piso', 'Debajo del piso', 'A quién le faltó más', 'Bultos juzgados']);
+  assert.equal(r.kpis[0].v, '$ 900');           // seis semanas × (100 de A + 50 de B)
+  assert.equal(r.kpis[0].tono, 'menos');
+  assert.equal(r.kpis[1].v, '33%');
+  assert.equal(r.kpis[1].s, '120 de 360 bultos juzgados; a uno que paga como los demás le toca alrededor de 1 de cada 4');
+  assert.equal(r.kpis[2].v, 'A');
+  assert.equal(r.kpis[2].s, '$ 600 para el piso; 100% de sus bultos juzgados debajo');
+  assert.equal(r.kpis[3].v, '100%');
+  // Con barras huecas solamente, no se nombra a nadie.
+  assert.equal(correr(seis()).r.kpis[2].v, '—');
+  // Se nombra al que más plata dejó, no al de más rojo. B lleva 100 bultos por semana, la mitad a 95
+  // (debajo de su piso, 100) y la mitad a 101: 50% en rojo y 6 × 50 × 5 = $ 1.500. A, todo en rojo,
+  // pero con 10 bultos contra un piso de 95: 6 × 10 × 5 = $ 300.
+  const bb = [0, 1, 2, 3, 4, 5].flatMap((i) => seis(semana(i)).filter((f) => f.cliente !== 'B')
+    .concat(R({ cliente: 'B', fecha: semana(i), cantidad: 50, precio: 95, remito: 'b1' + i }), R({ cliente: 'B', fecha: semana(i), cantidad: 50, precio: 101, remito: 'b2' + i })));
+  const k = correr(bb);
+  cerca(cli(k.d, 'A').parte.rojo, 1);
+  cerca(cli(k.d, 'A').plata, 300);
+  cerca(cli(k.d, 'B').parte.rojo, 0.5);
+  cerca(cli(k.d, 'B').plata, 1500);
+  assert.ok(cli(k.d, 'A').solido && cli(k.d, 'B').solido);
+  assert.equal(k.r.kpis[2].v, 'B');
+  assert.equal(k.r.kpis[2].s, '$ 1.500 para el piso; 50% de sus bultos juzgados debajo');
+  // En «Productos», el producto donde más faltó.
+  const p = correr(seisSemanas().concat(seisSemanas().map((f) => ({ ...f, producto: 'CAJA 10', envase: 'CAJA 10 KG', precio: f.precio * 3, total: f.total * 3 }))), {}, { vista: 'productos' }).r;
+  assert.equal(p.kpis[2].t, 'Donde más faltó');
+  assert.equal(p.kpis[2].v, 'DAMASCO · CAJA 10');
+  assert.equal(p.kpis[2].s, '$ 2.700 para el piso; 33% de sus bultos juzgados debajo');
+});
+
+test('se ven los 15 que más llevan y los elegidos; los demás están en la tabla y se avisa cuántos', () => {
+  const filas = [];
+  for (let i = 0; i < 6; i++) {
+    for (let k = 1; k <= 20; k++) filas.push(R({ cliente: 'C' + String(k).padStart(2, '0'), fecha: semana(i), cantidad: 10 + k, precio: 90 + ((k * 7 + i * 3) % 30), remito: k + '-' + i }));
+  }
+  const { d, r } = correr(filas, { seguidos: ['C01'] });
+  assert.equal(r.datos.filas.length, 16);           // los 15 que más llevan (C06 a C20) y C01, elegido
+  assert.ok(r.datos.filas.includes('C01'));
+  assert.ok(!r.datos.filas.includes('C02'));
+  assert.equal(r.datos.ocultos, 4);
+  assert.ok(textos(r.svg).some((t) => t.t === 'y 4 clientes más en la tabla'));
+  assert.ok(r.notas.some((n) => n.includes('los otros 4 están en la tabla')));
+  for (const c of d.clientes) assert.ok(r.tabla.includes('data-clave="' + c.clave + '"'));
+  const todos = correr(filas, { seguidos: ['C01'] }, { filas: 'todos' }).r;
+  assert.equal(todos.datos.filas.length, 20);
+  assert.equal(correr(filas, {}, { filas: '30' }).r.datos.filas.length, 20);
+});
+
+test('lo que trae el Excel se escribe como texto: nombres con < " & no se cuelan en el dibujo ni en la tabla', () => {
+  const malo = '<img src=x onerror=alert(1)> "&';
+  const filas = [];
+  for (let i = 0; i < 4; i++) {
+    for (const [k, p] of [['MALO"<x>', 80], ['B', 100], ['C', 105], ['D', 110], ['E', 115]]) {
+      filas.push(R({ cliente: k === 'MALO"<x>' ? malo : k, clave: k, fecha: semana(i), cantidad: 30, precio: p, remito: k + i, familia: 'F<b>', producto: '<i>P</i>', envase: '<script>alert(2)</script>' }));
+    }
+  }
+  for (const vista of ['clientes', 'productos']) {
+    const { r } = correr(filas, { seguidos: ['MALO"<x>', 'ZZ<s>'] }, { vista }, 800);
+    for (const t of [r.svg, r.tabla]) {
+      assert.ok(!t.includes('<img') && !t.includes('<script') && !t.includes('onerror=alert(1)>'), 'se coló una etiqueta');
+      assert.ok(!t.includes('F<b>') && !t.includes('<i>P'), 'se coló el producto');
+      assert.ok(!t.includes('data-clave="MALO"<'), 'se coló la clave');
+    }
+    assert.ok(r.svg.includes('data-clave="MALO&quot;&lt;x&gt;"'));
+    assert.ok(!/data-tip="[^"]*[<>]/.test(r.svg));
+    // Lo que el panel escribe como texto va sin escapar (lo escapa el panel): ni &lt; ni &amp;.
+    for (const s of [...r.avisos, ...r.notas, ...r.kpis.flatMap((k) => [k.t, k.v, k.s]), ...r.leyenda.map((l) => l.t)]) {
+      assert.ok(!/&lt;|&amp;|&quot;/.test(s), 'escapado dos veces: ' + s);
+    }
+    assert.ok(r.avisos.some((a) => a.startsWith('**ZZ<s>** (elegido) no tiene remitos')));
+  }
+});
+
+test('casos borde: sin remitos, un solo cliente, todo sin precio y nadie con 4 más', () => {
+  const nada = correr([]).r;
+  assert.equal(nada.vacio.titulo, 'No hay remitos para mirar');
+  assert.equal(nada.svg, '');
+  const uno = correr([R({ cliente: 'A' }), R({ cliente: 'A', fecha: '2026-11-10' })]).r;
+  assert.equal(uno.vacio.titulo, 'No hay con qué armar el corredor');
+  assert.match(uno.vacio.texto, /un solo cliente/);
+  assert.match(uno.tabla, /data-clave="A"/);
+  const sinP = correr(['A', 'B', 'C', 'D', 'E'].map((k) => R({ cliente: k, precio: 0, total: 0 }))).r;
+  assert.match(sinP.vacio.texto, /sin precio todavía/);
+  assert.equal((sinP.tabla.match(/<tr data-clave=/g) || []).length, 5);
+  assert.match(sinP.tabla, /todo sin precio todavía/);
+  const pocos = correr(['A', 'B', 'C'].map((k) => R({ cliente: k }))).r;
+  assert.match(pocos.vacio.texto, /Ninguna semana hubo otros 4 clientes con precio/);
+  // Un elegido que no tiene remitos en lo que se mira, se avisa.
+  assert.ok(correr(seis(), { seguidos: ['ZZZ'] }).r.avisos.some((a) => a.startsWith('**ZZZ** (elegido) no tiene remitos')));
+});
+
+test('analizar es pura y repetible: el mismo dato da lo mismo y no toca los renglones', () => {
+  const filas = seisSemanas().concat(DOS);
+  const ctx1 = A.armarContexto(filas), ctx2 = A.armarContexto(filas);
+  const antes = JSON.stringify(ctx1.filas);
+  const d1 = COR.analizar(ctx1, { vista: 'clientes', filas: '15' });
+  assert.equal(JSON.stringify(ctx1.filas), antes);
+  const d2 = COR.analizar(ctx2, { vista: 'clientes', filas: '15' });
+  assert.deepEqual(d1, d2);
+  assert.deepEqual(COR.dibujar(d1, { ancho: 900 }), COR.dibujar(d2, { ancho: 900 }));
+});
+
+// Veintiséis semanas, cinco productos de nombre largo y nueve clientes (algunos de nombre largo).
+function temporada() {
+  const rnd = A.sorteador(11);
+  const filas = [];
+  const nombres = ['COMERCIALIZADORA DEL NORTE GRANDE S.A.', 'LA QUINTA DE PEÑA', 'DISTRIBUIDORA OESTE', 'AGRO JP S.A.S.', 'B'];
+  const prods = [['DAMASCO', 'LNB 10 CUBETAS BANDEJA CARTON'], ['MELON', 'ROCIO DE MIEL'], ['UVA', 'RED GLOBE 8 KG'], ['SANDIA', 'GRANDE'], ['CIRUELA', 'D AGEN 10 KG']];
+  for (let s = 0; s < 26; s++) {
+    for (const [fa, pr] of prods) {
+      for (let k = 0; k < 9; k++) {
+        const n = k < nombres.length ? nombres[k] : 'CLIENTE ' + k;
+        filas.push(R({ cliente: n, fecha: new Date(Date.UTC(2026, 5, 2 + 7 * s)).toISOString().slice(0, 10), familia: fa, producto: pr, envase: '',
+          cantidad: 5 + Math.floor(rnd() * 40), precio: Math.round(9000 + 60000 * rnd()), remito: s + '-' + k }));
+      }
+    }
+  }
+  return filas;
+}
+const LARGOS = ['COMERCIALIZADORA DEL NORTE GRANDE S.A.', 'LA QUINTA DE PEÑA'];
+// Un producto chico: tres clientes por semana, que cambian de una semana a la otra. Ninguna semana
+// alcanza sola: la primera queda «No alcanza» y las otras se arman con la anterior (aproximado).
+const kiwi = () => [0, 1, 2, 3].flatMap((s) => [0, 1, 2].map((i) => R({ cliente: 'KIWI ' + 'AB'[s % 2] + (i + 1),
+  fecha: new Date(Date.UTC(2026, 5, 2 + 7 * s)).toISOString().slice(0, 10), familia: 'KIWI', producto: 'GRANDE', envase: '',
+  cantidad: 10, precio: 20000 + 1000 * i, remito: 'K' + s + i })));
+
+test('el ancho: se dibuja al ancho recibido, entre 320 y 1.800, y en las dos vistas nada se sale', () => {
+  const filas = temporada();
+  for (const vista of ['clientes', 'productos']) {
+    for (const [pedido, W] of [[100, 320], [360, 360], [720, 720], [1400, 1400], [5000, 1800]]) {
+      const { r } = correr(filas, { seguidos: LARGOS }, { vista }, pedido);
+      assert.match(r.svg, new RegExp('^<svg [^>]*width="' + W + '" height="' + r.alto + '" viewBox="0 0 ' + W + ' ' + r.alto + '"'));
+      for (const m of r.svg.matchAll(/<rect x="([\d.-]+)" y="([\d.-]+)" width="([\d.]+)" height="([\d.]+)"/g)) {
+        assert.ok(Number(m[1]) >= -0.5 && Number(m[1]) + Number(m[3]) <= W + 0.5, vista + ': una barra se sale a ' + W + ' px');
+        assert.ok(Number(m[2]) >= -0.5 && Number(m[2]) + Number(m[4]) <= r.alto + 0.5, vista + ': una barra se sale por abajo a ' + W + ' px');
+      }
+      // Los textos: ninguno empieza antes de 0 ni termina después del ancho (la negrita, 8% más ancha).
+      const ts = textos(r.svg);
+      assert.ok(ts.length > 20, 'no se encontraron los textos');
+      for (const t of ts) {
+        const w = A.anchoTexto(t.t, t.tam) * (t.negrita ? 1.08 : 1);
+        const x0 = t.ancla === 'end' ? t.x - w : t.ancla === 'middle' ? t.x - w / 2 : t.x;
+        assert.ok(x0 >= -0.5 && x0 + w <= W + 0.5, vista + ': «' + t.t + '» se sale a ' + W + ' px');
+        assert.ok(t.y <= r.alto, vista + ': «' + t.t + '» queda abajo del dibujo');
+      }
+      // En «Clientes» el nombre no pisa la barra.
+      if (vista === 'clientes') {
+        const x0Barra = Math.min(...[...r.svg.matchAll(/data-tramo="\w+"><rect x="([\d.]+)"/g)].map((m) => Number(m[1])));
+        for (const t of ts.filter((z) => z.x === 8 && z.y > 38)) {
+          assert.ok(8 + A.anchoTexto(t.t, t.tam) * (t.negrita ? 1.08 : 1) <= x0Barra, '«' + t.t + '» pisa la barra a ' + W + ' px');
+        }
+      }
+    }
+  }
+});
+
+test('la tabla entra en su ancho: ningún título ni número se corta, y lo que no entra queda en el globito', () => {
+  // Y uno que no se puede juzgar: es el único que lleva peras.
+  const filas = temporada().concat(kiwi(), R({ cliente: 'SOLITARIO', fecha: '2026-06-02', familia: 'PERA', producto: 'UNICA', envase: '', cantidad: 10, precio: 15000, remito: 'S1' }));
+  // Lo mínimo que mide en el navegador (anchoTexto mide de más: títulos hasta 14%, números hasta 21%).
+  const titulo = (t) => Math.max(...t.split(/\s+/).map((p) => (A.anchoTexto(p.toUpperCase(), 10.5) + 0.84 * p.length) / 1.14));
+  const valor = (t) => A.anchoTexto(t, 12) / 1.21;
+  const vistas = {};
+  for (const vista of ['clientes', 'productos']) {
+    for (const W of [360, 650, 1000, 1400]) {
+      const { r } = correr(filas, { seguidos: LARGOS }, { vista }, W);
+      const T = Math.max(540, W);   // en un teléfono el panel la deja en 540 y la desliza adentro de su recuadro
+      const pct = [...r.tabla.matchAll(/<col style="width:([\d.]+)%">/g)].map((m) => Number(m[1]));
+      assert.ok(A.sumar(pct) <= 100.01, vista + ' ' + W + ': suman ' + A.sumar(pct) + '%');
+      const px = pct.map((p) => p / 100 * T - 12);
+      const th = [...r.tabla.matchAll(/<th [^>]*>([^<]*)<\/th>/g)].map((m) => desc(m[1]));
+      assert.equal(th.length, pct.length);
+      th.forEach((t, i) => assert.ok(px[i] >= titulo(t), vista + ' ' + W + ': el título «' + t + '» no entra'));
+      // Los números: ninguno se corta (el nombre sí, con «…» y su title; lo que se parte, en renglones).
+      for (const fila of r.tabla.split('<tbody>')[1].split('</tbody>')[0].split('</tr>').filter((x) => x.includes('<td'))) {
+        [...fila.matchAll(/<td style="([^"]*)"[^>]*>(.*?)<\/td>/g)].forEach((m, i) => {
+          if (i === 0) return;
+          const t = desc(m[2].replace(/<[^>]*>/g, ''));
+          // Lo que se parte, se parte en los espacios comunes: cada pedazo entra entero.
+          const pedazos = m[1].includes('white-space:normal') ? t.split(/[ \t\n]+/) : [t];
+          for (const p of pedazos) assert.ok(px[i] >= valor(p), vista + ' ' + W + ': «' + p + '» no entra en «' + th[i] + '»');
+        });
+      }
+      vistas[vista + W] = { th, r, px };
+    }
+  }
+  // Ancho: todas las columnas.
+  assert.equal(vistas.clientes1400.th.length, 10);
+  assert.equal(vistas.productos1400.th.length, 10);
+  // A 650 no entran «Contra el objetivo» ni el margen: los dos quedan en el globito de «Confianza».
+  assert.ok(!vistas.clientes650.th.includes('Contra el objetivo'));
+  assert.ok(vistas.clientes650.th.includes('Piso a objetivo'));
+  assert.match(vistas.clientes650.r.tabla, /title="[^"]*Contra el objetivo: [\d,]+ \(margen de error: [\d,]+ a [\d,]+\)/);
+  // En un teléfono, de los cuatro colores queda el rojo, y los cuatro van en su globito.
+  assert.deepEqual(vistas.clientes360.th.filter((t) => /piso|techo|objetivo/i.test(t)), ['Debajo del piso', 'Faltó para el piso', 'Contra el objetivo']);
+  assert.match(vistas.clientes360.r.tabla, /title="Debajo del piso: [^"]*&#10;Entre el piso y el objetivo: [^"]*&#10;Entre el objetivo y el techo: [^"]*&#10;Arriba del techo: /);
+  // «Esa semana» va siempre en un renglón (con espacio duro). Y con lugar de sobra, lo que se parte
+  // entra entero en uno: a 1.000 y a 1.400, «Con la anterior (aprox.)» y «Puede ser casualidad».
+  const entero = (t) => A.anchoTexto(t, 12) / 1.05;   // lo más que mide en el navegador
+  for (const W of [360, 650, 1000, 1400]) {
+    const v = vistas['productos' + W], i = v.th.indexOf('Cómo se armó');
+    assert.ok(v.px[i] >= valor('Esa semana'), W + ': «Esa semana» se parte');
+    assert.ok(v.r.tabla.includes('Esa\u00a0semana') && v.r.tabla.includes('Con la anterior (aprox.)') && v.r.tabla.includes('No\u00a0alcanza'));
+  }
+  for (const W of [1000, 1400]) {
+    const p = vistas['productos' + W], c = vistas['clientes' + W];
+    assert.ok(p.px[p.th.indexOf('Cómo se armó')] >= entero('Con la anterior (aprox.)'), W + ': «Con la anterior (aprox.)» se parte');
+    assert.ok(c.px[c.th.indexOf('Confianza')] >= entero('Puede ser casualidad'), W + ': «Puede ser casualidad» se parte');
+  }
+  // Una razón larga (la de uno que no se pudo juzgar) se parte en renglones: no se come la tabla.
+  const razon = 'nunca hubo otros 4 clientes con lo mismo la misma semana (ni sumando la anterior)';
+  const c14 = vistas.clientes1400;
+  assert.ok(c14.r.tabla.includes(razon));
+  assert.ok(c14.px[c14.th.indexOf('Confianza')] < entero(razon), 'la razón larga se come la tabla');
+  // En «Productos», lo que no entra (clientes y bultos de la semana) va en el globito de la semana.
+  assert.ok(!vistas.productos360.th.includes('Clientes'));
+  assert.match(vistas.productos360.r.tabla, /title="semana del [^"]*&#10;\d+ clientes con precio; [\d.]+ bultos con precio/);
+});
+
+test('con 14.000 renglones tarda menos de un segundo', () => {
+  const rnd = A.sorteador(3);
+  const filas = [];
+  for (let s = 0; s < 26; s++) {
+    const f = new Date(Date.UTC(2026, 5, 2 + 7 * s)).toISOString().slice(0, 10);
+    for (let pr = 0; pr < 8; pr++) {
+      for (let i = 0; i < 68; i++) {
+        const k = Math.floor(rnd() * 48);
+        filas.push(R({ cliente: 'CLIENTE ' + k, fecha: f, producto: 'P' + pr, envase: '', cantidad: 1 + Math.floor(rnd() * 30),
+          precio: rnd() < 0.45 ? 0 : Math.round(20000 + 5000 * rnd()), total: null, remito: s + '-' + pr + '-' + i }));
+      }
+    }
+  }
+  assert.ok(filas.length > 14000);
+  for (const vista of ['clientes', 'productos']) {
+    let mejor = Infinity;
+    for (let i = 0; i < 2; i++) {
+      const t0 = performance.now();
+      correr(filas, { seguidos: ['CLIENTE 1'] }, { vista }, 1400);
+      mejor = Math.min(mejor, performance.now() - t0);
+    }
+    assert.ok(mejor < 1000, vista + ': tardó ' + Math.round(mejor) + ' ms');
+  }
+});
+
+test('el catálogo la tiene lista: sin «pendiente», en «mesa», con sus controles, y corre de punta a punta', async () => {
+  const CAT = await imp('src/servicios/sg_precios_herramientas.js');
+  const h = CAT.herramienta('corredor');
+  assert.equal(h, COR);
+  assert.ok(!('pendiente' in h));
+  assert.equal(h.grupo, 'mesa');
+  assert.equal(h.orden, 10);
+  assert.equal(h.comoSeLee.length, 10);
+  assert.deepEqual(CAT.opcionesDe(h, {}), { vista: 'clientes', filas: '15' });
+  assert.deepEqual(CAT.opcionesDe(h, { vista: 'productos', filas: 'todos' }), { vista: 'productos', filas: 'todos' });
+  assert.deepEqual(CAT.opcionesDe(h, { vista: '<script>', filas: '99' }), { vista: 'clientes', filas: '15' });
+  const r = CAT.correrHerramienta('corredor', seisSemanas(), { seguidos: ['A'], momento: 'mes', vista: 'productos' }, { ancho: 700 });
+  assert.equal(r.pendiente, false);
+  assert.ok(r.svg.startsWith('<svg'));
+  assert.equal(r.op.vista, 'productos');
+  // No usa «Comparar en»: el aviso del mes no aparece.
+  assert.ok(!r.avisos.includes(CAT.AVISO_MOMENTO.mes));
+});
+
+test('el «Cómo se lee» dice los números del código', () => {
+  const c = COR.comoSeLee.join(' ');
+  assert.match(COR.comoSeLee[2], new RegExp('otros ' + M.MIN_CLIENTES + ' clientes\\*\\*.*\\*\\*' + M.MIN_BULTOS + ' bultos\\*\\*'));
+  assert.match(COR.comoSeLee[0], /cuarta parte de los bultos.*lo del medio.*cuarta parte/);
+  assert.match(COR.comoSeLee[4], /\*\*1 de cada 4\*\*/);
+  assert.match(COR.comoSeLee[8], new RegExp('Los puntos son los primeros ' + M.MAX_PUNTOS + ' clientes elegidos'));
+  assert.match(c, /\*\*rojo\*\*, debajo del piso; \*\*amarillo\*\*, entre el piso y el objetivo; \*\*verde\*\*, entre el objetivo y el techo; \*\*azul\*\*, arriba del techo/);
+  assert.ok(!/90 ?%/.test(c), 'el margen es al 95%, nunca «90%»');
+});

@@ -4,7 +4,7 @@
 // Pablo, 12/12/2026: «subilas todas, las quiero usar y después voy a decirte con cuál me
 // quedo». Cada herramienta es un archivo (sg_precios_h_<id>.js) que exporta:
 //   { id, titulo, corto, grupo, orden, origen, pregunta, comoSeLee[], usa[], controles[],
-//     necesita?[], avisaMomento?, analizar(ctx, op), dibujar(datos, { ancho, op, ctx }) }
+//     necesita?[], avisaMomento?, avisaRaros?, analizar(ctx, op), dibujar(datos, { ancho, op, ctx }) }
 // El panel NO sabe nada de cada una: pide el catálogo, arma los botones y los controles con
 // lo que dice `controles`, y pega lo que vuelve. Agregar una herramienta es agregar un
 // archivo y una línea acá; sacar la que no sirva, lo mismo al revés.
@@ -104,17 +104,25 @@ export function correrHerramienta(id, filas, pedido = {}, { ancho = 900, fuentes
   const h = herramienta(id);
   if (!h) return { error: 'No existe esa herramienta' };
   const op = opcionesDe(h, pedido);
+  // Lo que la pantalla no muestra no puede cambiar la cuenta: «Comparar en» y «Contra» se esconden
+  // en las herramientas que no los declaran en `usa` (cprAnCabeza), y ahí valen los de oficio (la
+  // misma semana, contra todos). Si no, una herramienta que llama a comparables() sin decir la base
+  // heredaría un «sólo los elegidos» que el usuario no ve.
+  const usa = h.usa || [];
   const ctx = armarContexto(filas, {
     desde: pedido.desde, hasta: pedido.hasta, familia: pedido.familia || '', producto: pedido.producto || '',
     ocultos: pedido.ocultos || [], seguidos: pedido.seguidos || [],
-    momento: pedido.momento, base: pedido.base, minOtros: pedido.minOtros, fuentes,
+    momento: usa.includes('momento') ? pedido.momento : undefined,
+    base: usa.includes('base') ? pedido.base : undefined,
+    minOtros: pedido.minOtros, fuentes,
     raros: pedido.raros === 'dejar' ? 'dejar' : 'sacar',
   });
   const datos = h.analizar(ctx, op);
   const r = h.dibujar(datos, { ancho, op, ctx });
   // Los precios raros se avisan en TODAS las herramientas, con la regla en una línea: si no se
-  // dijera, un cliente con un error de carga tendría un número distinto en el mapa y acá.
-  if (ctx.raros.length) {
+  // dijera, un cliente con un error de carga tendría un número distinto en el mapa y acá. La que
+  // los cuenta a su manera (la ficha: sólo los del cliente) lo declara con `avisaRaros`.
+  if (ctx.raros.length && !h.avisaRaros) {
     const b = ctx.raros.reduce((s, x) => s + x.q, 0);
     r.avisos = (r.avisos || []).concat('Se dejaron **afuera del precio ' + ctx.raros.length + ' renglón(es)** (' + fmtNum(b)
       + ' bultos) con un precio raro: más del triple o menos de un tercio de lo que se pagó por lo mismo esa semana. Casi seguro son errores de carga; siguen contando en el volumen. Se ven en el «Mapa de precios».');

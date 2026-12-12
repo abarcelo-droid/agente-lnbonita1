@@ -184,7 +184,19 @@ export function ventanaDe(fecha, momento) {
   if (momento === 'dia') return fecha;
   if (momento === 'mes') return String(fecha).slice(0, 7);
   if (momento === 'periodo') return 'todo';
-  return lunesDe(fecha) || fecha;
+  return lunesGuardado(fecha);
+}
+// El lunes de una fecha se pide una vez por renglón y por herramienta (14.000 renglones en una
+// temporada) y hay pocas fechas distintas: la cuenta se hace una vez por fecha.
+const LUNES = new Map();
+function lunesGuardado(fecha) {
+  let l = LUNES.get(fecha);
+  if (l === undefined) {
+    l = lunesDe(fecha) || fecha;
+    if (LUNES.size > 20000) LUNES.clear();
+    LUNES.set(fecha, l);
+  }
+  return l;
 }
 export function ventanaTxt(v, momento) {
   if (momento === 'dia') return fmtFecha(v);
@@ -288,7 +300,7 @@ export function apartarRaros(filas) {
   const por = new Map();
   for (const r of filas) {
     if (!r.conPrecio) continue;
-    const k = r.item + '|' + r.env + '|' + (lunesDe(r.fecha) || r.fecha);
+    const k = r.item + '|' + r.env + '|' + lunesGuardado(r.fecha);
     if (!por.has(k)) por.set(k, []);
     por.get(k).push(r);
   }
@@ -711,6 +723,28 @@ export function cortarTexto(s, max, tam = 11) {
   while (b && anchoTexto(b + '…', tam) > max) b = b.slice(0, -1);
   return b.trimEnd() + '…';
 }
+// Parte un texto en renglones de a lo sumo `max` px, palabra por palabra; la palabra que sola no
+// entra se corta con «…». Con `maxR`, a lo sumo esos renglones, y si sobró texto el último
+// termina en «…». Sin texto, ningún renglón ([]).
+export function renglones(s, max, tam = 11, maxR = Infinity) {
+  const palabras = String(s == null ? '' : s).trim().split(/\s+/).filter(Boolean);
+  const out = [];
+  let linea = '';
+  for (const p of palabras) {
+    const prueba = linea ? linea + ' ' + p : p;
+    if (!linea || anchoTexto(prueba, tam) <= max) { linea = prueba; continue; }
+    out.push(linea);
+    linea = p;
+  }
+  if (linea) out.push(linea);
+  const r = out.map((l) => cortarTexto(l, max, tam));
+  if (r.length <= maxR) return r;
+  const corto = r.slice(0, Math.max(1, maxR));
+  let u = corto[corto.length - 1].replace(/…$/, '');
+  while (u && anchoTexto(u + '…', tam) > max) u = u.slice(0, -1);
+  corto[corto.length - 1] = u.trimEnd() + '…';
+  return corto;
+}
 
 export function texto(x, y, s, { tam = 11, color = COLOR.tinta, ancla = 'start', peso = 400, halo = false, clase = '', cursiva = false } = {}) {
   return '<text x="' + n1(x) + '" y="' + n1(y) + '" font-size="' + tam + '" fill="' + color + '"'
@@ -851,13 +885,13 @@ export function tablaHtml({ columnas, filas, pie = null, vacio = 'No hay nada pa
   let enPie = false;   // el pie lleva rótulos fijos y cortos: sin title
   const celda = (v, col, tag = 'td') => {
     const st = ' style="text-align:' + al(col.a) + (col.partir ? ';white-space:normal;overflow-wrap:anywhere' : '') + '"';
-    if (v && typeof v === 'object' && 'h' in v) return '<' + tag + st + (v.tip ? ' title="' + esc(v.tip) + '"' : '') + '>' + v.h + '</' + tag + '>';
-    if (v && typeof v === 'object') return '<' + tag + st + (v.tip ? ' title="' + esc(v.tip) + '"' : '') + '>' + esc(v.t) + '</' + tag + '>';
+    if (v && typeof v === 'object' && 'h' in v) return '<' + tag + st + (v.tip ? ' title="' + escTip(v.tip) + '"' : '') + '>' + v.h + '</' + tag + '>';
+    if (v && typeof v === 'object') return '<' + tag + st + (v.tip ? ' title="' + escTip(v.tip) + '"' : '') + '>' + esc(v.t) + '</' + tag + '>';
     const t = v == null ? '' : String(v);
     return '<' + tag + st + (t.length > 12 && !col.partir && tag === 'td' && !enPie ? ' title="' + esc(t) + '"' : '') + '>' + esc(t) + '</' + tag + '>';
   };
   let s = '<table class="cpr-at"><colgroup>' + cols.map((c) => '<col' + (c.w ? ' style="width:' + esc(c.w) + '"' : '') + '>').join('')
-    + '</colgroup><thead><tr>' + cols.map((c) => '<th style="text-align:' + al(c.a) + '"' + (c.tip ? ' title="' + esc(c.tip) + '"' : '') + '>' + esc(c.t) + '</th>').join('')
+    + '</colgroup><thead><tr>' + cols.map((c) => '<th style="text-align:' + al(c.a) + '"' + (c.tip ? ' title="' + escTip(c.tip) + '"' : '') + '>' + esc(c.t) + '</th>').join('')
     + '</tr></thead><tbody>';
   if (!filas.length) s += '<tr><td colspan="' + cols.length + '" class="cpr-at-vacio">' + esc(vacio) + '</td></tr>';
   for (const f of filas) {

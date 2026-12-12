@@ -592,10 +592,10 @@ test('la tabla: completa, mediana o de teléfono según el ancho, con los mismos
 });
 
 // ── la herramienta en el catálogo ───────────────────────────────────────────────────
-test('el catálogo la arma sola: grupo precio, orden 5, usa el momento, controles sanos y ya no está pendiente', () => {
+test('el catálogo la arma sola: grupo precio, orden 6, usa el momento, controles sanos y ya no está pendiente', () => {
   assert.equal(H.id, 'explica');
   assert.equal(H.grupo, 'precio');
-  assert.equal(H.orden, 5);
+  assert.equal(H.orden, 6);
   assert.ok(!('pendiente' in H));
   const c = CAT.catalogo().herramientas.find((h) => h.id === 'explica');
   assert.equal(c.pendiente, false);

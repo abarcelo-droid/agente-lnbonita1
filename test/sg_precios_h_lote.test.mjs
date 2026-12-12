@@ -473,13 +473,13 @@ test('se dibuja al ancho que llega (320 a 1800) y ningún texto se sale, ni en u
 });
 
 // ── EL CATÁLOGO ────────────────────────────────────────────────────────────────────
-test('el catálogo la ofrece lista: grupo precio, orden 7, sin globales, y con sus dos controles', () => {
+test('el catálogo la ofrece lista: grupo precio, orden 8, sin globales, y con sus dos controles', () => {
   const h = CAT.herramienta('lote');
   assert.equal(h, LOTE);
   const c = CAT.catalogo().herramientas.find((x) => x.id === 'lote');
   assert.equal(c.pendiente, false);
   assert.equal(c.grupo, 'precio');
-  assert.equal(c.orden, 7);
+  assert.equal(c.orden, 8);
   assert.deepEqual(c.usa, []);
   assert.ok(c.comoSeLee.length >= 5);
   assert.deepEqual(CAT.opcionesDe(LOTE, {}), { vista: 'lotes', dentro: 'lote' });
