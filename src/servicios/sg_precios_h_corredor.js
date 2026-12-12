@@ -71,7 +71,7 @@ import {
   hashTexto, sumar, MIN_BULTOS_COMPARABLES, MIN_CELDAS, COBERTURA_MINIMA, NIVEL_MARGEN, nivelTxt,
   fmtNum, fmtPlata, fmtPlataCorta, fmtPct, fmtIndice, COLOR, esc, escTip, texto, svgDoc,
   anchoTexto, cortarTexto, escalaLineal, ejeX, ejeY, punto, tablaHtml, kpi,
-  resultado, sinDatos, corto,
+  resultado, sinDatos, corto, pisoDeClientes,
 } from './sg_precios_analisis.js';
 
 export const MIN_CLIENTES = 4;    // la ficha: con menos clientes con precio no se publica corredor
@@ -133,7 +133,8 @@ export function tramoDe(p, c) {
   return 'azul';
 }
 
-const sinEl = (rs, k) => (k == null ? rs || [] : (rs || []).filter((x) => x.clave !== k));
+// k: la clave de un cliente, o (con clusters) el Set de los clientes del cluster que se juzga.
+const sinEl = (rs, k) => (k == null ? rs || [] : k instanceof Set ? (rs || []).filter((x) => !k.has(x.clave)) : (rs || []).filter((x) => x.clave !== k));
 const cuantos = (rs) => new Set(rs.map((x) => x.clave)).size;
 const porPrecio = (a, b) => (a.p - b.p) || cmp(a.clave, b.clave) || (a.q - b.q);
 
@@ -189,9 +190,9 @@ const MOTIVO_SIN = 'todo sin precio todavía';
 // va). falta: { clientes, bultos } — en alguna semana faltaron otros clientes / había otros 4 o
 // más pero no sumaban los bultos. «Tampoco sumando la anterior» es cierto siempre: si alcanzaba,
 // se lo juzgaba.
-function motivoAfuera(c, base, falta = {}) {
+function motivoAfuera(c, tx, falta = {}) {
   if (!(c.qP > 0)) return c.qRaro > 0 && !(c.qSin > 0) ? 'su precio quedó afuera por raro' : MOTIVO_SIN;
-  const quienes = base === 'elegidos' ? 'elegidos' : 'clientes';
+  const quienes = tx.otros;
   const que = falta.bultos && !falta.clientes
     ? 'hubo otros ' + MIN_CLIENTES + ' ' + quienes + ' con precio en lo mismo la misma semana, pero entre ellos no llegaron a ' + MIN_BULTOS + ' bultos'
     : falta.bultos
@@ -202,6 +203,186 @@ function motivoAfuera(c, base, falta = {}) {
 
 function nombreProducto(p) {
   return itemTxt(p.item) + (p.variosEnv ? ' (' + p.envase + ')' : '');
+}
+
+// ── CLIENTES O CLUSTERS (V1166) ───────────────────────────────────────────────────────────────
+// Pablo, 12/12/2026: «agrupar los clientes en distintos clusters... comparar clientes dentro de un
+// cluster o comparar clusters entre sí». Con «Comparar: Clusters», a cada cluster se lo juzga como a
+// un cliente: el corredor con que se lo juzga se arma con los renglones de los clientes que NO están
+// en él (cada renglón de ésos, una sola vez: un cliente de otros dos clusters no pesa doble), y sus
+// renglones son los de todos sus clientes. «Otros 4 clientes» se cuentan en CLIENTES distintos de
+// afuera. Un cliente que está en dos clusters se juzga en los dos (contra corredores distintos); en
+// los TOTALES (las fichas de arriba, cada semana de «Productos») cada renglón cuenta una sola vez:
+// lo suyo se reparte en partes iguales entre los clusters suyos que lo juzgaron esa semana. Con
+// «Sólo los del cluster X» (base 'c:<id>') la base llega como «sólo los elegidos» con los clientes
+// del cluster: las cuentas no cambian, sólo los textos.
+function textosDe(ctx) {
+  const cl = ctx.unidad === 'clusters';
+  const restr = ctx.baseRestringida != null ? !!ctx.baseRestringida : ctx.base === 'elegidos';
+  const bc = !cl && restr && ctx.baseCluster ? ctx.baseCluster.nombre : null;
+  return {
+    clusters: cl, restringida: restr, baseCluster: bc,
+    uno: cl ? 'cluster' : 'cliente', varios: cl ? 'clusters' : 'clientes',
+    // «nunca hubo otros 4 … con precio en lo mismo la misma semana»
+    otros: cl ? (restr ? 'clientes de los otros clusters elegidos' : 'clientes de afuera del cluster')
+      : bc ? 'clientes del cluster «' + bc + '»' : restr ? 'elegidos' : 'clientes',
+  };
+}
+
+// Pasos 1 y 2: los renglones de cada celda y el juicio de cada unidad. Aparte, para poder medir la
+// misma cuenta de a un cliente (ctx.comoClientes()) y usarla de piso de la casualidad.
+function juzgar(ctx, tx) {
+  const porUnidades = tx.clusters;
+  // La base mira al CLIENTE (¿sus renglones entran en el corredor?); la elección es de la UNIDAD
+  // (¿se la juzga?). Con clientes, las dos son «elegido».
+  const enBase = ctx.enBase || ((k) => !tx.restringida || ctx.esSeguido(k));
+  const entraU = (u) => !tx.restringida || ctx.esSeguido(u);
+  const unidadesDe = ctx.unidadesDe || ((k) => [k]);
+  const miembros = ctx.miembros || ((u) => new Set([u]));
+  // Lo de cada unidad (lo remitido, con y sin precio): la misma cuenta que porCliente() de la
+  // base, sin los kilos, que acá no se usan y son lo caro (la herramienta tarda el doble).
+  // El volumen VALORIZADO (regla 5: un bin y una caja no son «2») sale de valorDeBulto() de la
+  // base, pedido una vez por celda y no por renglón: el valor de un bulto depende sólo del
+  // producto, el envase y la semana, que son la celda.
+  const pc = new Map();
+  const pcDe = (u) => {
+    let o = pc.get(u);
+    if (!o) {
+      o = { clave: u, nombre: ctx.nombre(u), q: 0, qP: 0, qSin: 0, qRaro: 0, vv: 0 };
+      if (porUnidades) o._cli = new Set();
+      pc.set(u, o);
+    }
+    return o;
+  };
+
+  // 1) Los renglones de cada celda (producto × envase × semana), de los que entran.
+  const celdas = new Map(), productos = new Map();
+  const noEntran = new Set();
+  const remitido = { q: 0, qP: 0, qSin: 0 };
+  const compartidos = new Set();
+  for (const r of ctx.filas) {
+    for (const u of unidadesDe(r.clave)) {
+      const o = pcDe(u);
+      o.q += r.q;
+      if (r.conPrecio) o.qP += r.q; else if (r.raro) o.qRaro += r.q; else o.qSin += r.q;
+      if (porUnidades) o._cli.add(r.clave);
+      if (!entraU(u)) noEntran.add(u);
+    }
+    // Sólo entre los clusters que se juzgan (con «sólo los elegidos», los elegidos; revisión V1166).
+    if (porUnidades && unidadesDe(r.clave).filter(entraU).length > 1) compartidos.add(r.clave);
+    if (!enBase(r.clave)) continue;
+    remitido.q += r.q;
+    if (r.conPrecio) remitido.qP += r.q; else if (!r.raro) remitido.qSin += r.q;
+    const v = ventanaDe(r.fecha, 'semana');
+    const prod = r.item + '|' + r.env;
+    const k = prod + '|' + v;
+    let c = celdas.get(k);
+    if (!c) {
+      c = { key: k, prod, item: r.item, env: r.env, familia: r.familia, ventana: v, rs: [], qP: 0, qSin: 0, qRaro: 0, muestra: r, qCli: new Map() };
+      celdas.set(k, c);
+    }
+    let p = productos.get(prod);
+    if (!p) {
+      p = { prod, item: r.item, env: r.env, familia: r.familia, producto: r.producto, q: 0, qP: 0, qSin: 0, vv: 0, envases: new Map(), celdas: [] };
+      productos.set(prod, p);
+    }
+    p.q += r.q;
+    c.qCli.set(r.clave, (c.qCli.get(r.clave) || 0) + r.q);
+    p.envases.set(r.envase, (p.envases.get(r.envase) || 0) + r.q);
+    if (r.conPrecio) { c.rs.push({ clave: r.clave, p: r.imp / r.q, q: r.q, imp: r.imp }); c.qP += r.q; p.qP += r.q; }
+    else if (r.raro) c.qRaro += r.q;
+    else { c.qSin += r.q; p.qSin += r.q; }
+  }
+  const valor = valorDeBulto(ctx);
+  for (const c of celdas.values()) {
+    c.rs.sort(porPrecio);
+    const vb = valor(c.muestra) || 0;
+    for (const [k, q] of c.qCli) {
+      for (const u of unidadesDe(k)) pc.get(u).vv += q * vb;
+      productos.get(c.prod).vv += q * vb;
+    }
+    delete c.muestra; delete c.qCli;
+  }
+  for (const o of pc.values()) {
+    o.cobPrecio = o.q > 0 ? o.qP / o.q : 0;
+    if (porUnidades) { o.nClientes = o._cli.size; delete o._cli; }
+  }
+  // El nombre de cada producto: si el mismo producto viene en dos envases, va con el envase.
+  const porItem = new Map();
+  for (const p of productos.values()) porItem.set(p.item, (porItem.get(p.item) || 0) + 1);
+  for (const p of productos.values()) {
+    p.envase = [...p.envases.entries()].sort((a, b) => (b[1] - a[1]) || cmp(a[0], b[0]))[0][0] || p.env;
+    p.variosEnv = porItem.get(p.item) > 1;
+    p.nombre = nombreProducto(p);
+    delete p.envases;
+  }
+
+  // 2) El corredor publicado de cada celda (todos) y el de cada unidad (sin ella: con clusters,
+  //    sin NINGUNO de sus clientes).
+  const clientes = new Map();
+  const cli = (k) => {
+    let o = clientes.get(k);
+    if (!o) {
+      o = { clave: k, nombre: ctx.nombre(k), qJ: 0, qAprox: 0, por: ceros(), plata: 0, plataAprox: 0, imp: 0, aObj: 0, cs: [] };
+      clientes.set(k, o);
+    }
+    return o;
+  };
+  const tot = { qJ: 0, qAprox: 0, por: ceros(), plata: 0, plataAprox: 0, imp: 0, aObj: 0 };
+  const familiasJ = new Set();
+  // Por qué no se pudo juzgar a cada uno (para que el motivo de «afuera» sea LA razón).
+  const faltas = new Map();
+  for (const c of celdas.values()) {
+    const previa = celdas.get(c.prod + '|' + semanaAnterior(c.ventana)) || null;
+    c.nClientes = cuantos(c.rs);
+    c.corredor = c.rs.length ? corredorPara(c, previa, null) : null;
+    c.previa = previa ? previa.ventana : null;
+    c.por = ceros(); c.qJ = 0; c.plata = 0; c.juzgados = new Map();
+    const claves = [...new Set(c.rs.map((x) => x.clave))].sort(cmp);
+    const us = porUnidades ? [...new Set(claves.flatMap((k) => unidadesDe(k)))].filter(entraU).sort(cmp) : claves;
+    const conCorredor = [];
+    for (const u of us) {
+      if (!faltas.has(u)) faltas.set(u, {});
+      const cor = corredorPara(c, previa, porUnidades ? miembros(u) : u, faltas.get(u));
+      if (cor) conCorredor.push([u, cor]);
+    }
+    // Con clusters: en cuántos clusters juzgados está cada cliente en esta celda (los totales
+    // reparten lo suyo para contar cada renglón una sola vez).
+    let veces = null;
+    if (porUnidades) {
+      veces = new Map();
+      for (const [u] of conCorredor) for (const k of miembros(u)) veces.set(k, (veces.get(k) || 0) + 1);
+    }
+    for (const [u, cor] of conCorredor) {
+      const o = cli(u);
+      familiasJ.add(c.familia);
+      const mios = porUnidades ? miembros(u) : null;
+      const x = { q: 0, imp: 0, aObj: 0, por: ceros(), plata: 0, cor };
+      // xw: lo mismo, con cada renglón repartido entre los clusters que lo juzgaron (para los totales).
+      const xw = porUnidades ? { q: 0, imp: 0, aObj: 0, por: ceros(), plata: 0 } : x;
+      for (const r of c.rs) {
+        if (porUnidades ? !mios.has(r.clave) : r.clave !== u) continue;
+        const t = tramoDe(r.p, cor);
+        x.por[t] += r.q;
+        if (t === 'rojo') x.plata += r.q * (cor.piso - r.p);
+        x.q += r.q; x.imp += r.imp; x.aObj += r.q * cor.objetivo;
+        if (porUnidades) {
+          const w = 1 / veces.get(r.clave);
+          xw.por[t] += r.q * w;
+          if (t === 'rojo') xw.plata += r.q * (cor.piso - r.p) * w;
+          xw.q += r.q * w; xw.imp += r.imp * w; xw.aObj += r.q * cor.objetivo * w;
+        }
+      }
+      c.juzgados.set(u, x);
+      for (const t of TRAMOS) { o.por[t.id] += x.por[t.id]; c.por[t.id] += xw.por[t.id]; tot.por[t.id] += xw.por[t.id]; }
+      o.plata += x.plata; c.plata += xw.plata; tot.plata += xw.plata;
+      o.qJ += x.q; c.qJ += xw.q; tot.qJ += xw.q;
+      o.imp += x.imp; o.aObj += x.aObj; tot.imp += xw.imp; tot.aObj += xw.aObj;
+      if (cor.nivel === 'dos') { o.qAprox += x.q; tot.qAprox += xw.q; o.plataAprox += x.plata; tot.plataAprox += xw.plata; }
+      o.cs.push({ key: c.key, ventana: c.ventana, imp: x.imp, aRef: x.aObj, qP: x.q });
+    }
+  }
+  return { pc, celdas, productos, clientes, tot, familiasJ, faltas, entraU, noElegidos: noEntran.size, remitido, compartidos: compartidos.size };
 }
 
 // ══ LA HERRAMIENTA ══════════════════════════════════════════════════════════════════════
@@ -226,6 +407,8 @@ const corredor = {
     'Un clic en una barra, en un nombre o en un punto abre la ficha del cliente.',
   ],
   usa: ['base'],
+  // V1166: juzga clientes o clusters (cada cluster, con el corredor de los clientes de afuera de él).
+  unidades: ['clientes', 'clusters'],
   controles: [
     { id: 'vista', t: 'Ver', tipo: 'seg', def: 'clientes', opciones: [{ v: 'clientes', t: 'Clientes' }, { v: 'productos', t: 'Productos' }] },
     { id: 'filas', t: 'Cuántos se ven', tipo: 'seg', def: '15', opciones: [{ v: '15', t: 'Los 15 que más llevan' }, { v: '30', t: 'Los 30' }, { v: 'todos', t: 'Todos' }] },
@@ -233,114 +416,25 @@ const corredor = {
 
   analizar(ctx, op = {}) {
     const base = ctx.base;
-    const entra = (k) => base !== 'elegidos' || ctx.esSeguido(k);
-    // Lo de cada cliente (lo remitido, con y sin precio): la misma cuenta que porCliente() de la
-    // base, sin los kilos, que acá no se usan y son lo caro (la herramienta tarda el doble).
-    // El volumen VALORIZADO (regla 5: un bin y una caja no son «2») sale de valorDeBulto() de la
-    // base, pedido una vez por celda y no por renglón: el valor de un bulto depende sólo del
-    // producto, el envase y la semana, que son la celda.
-    const pc = new Map();
+    const tx = textosDe(ctx);
+    const J = juzgar(ctx, tx);
+    const { pc, celdas, productos, clientes, tot, familiasJ, faltas, entraU } = J;
 
-    // 1) Los renglones de cada celda (producto × envase × semana), de los que entran.
-    const celdas = new Map(), productos = new Map();
-    let noElegidos = 0;
-    const vistos = new Set();
-    for (const r of ctx.filas) {
-      let o = pc.get(r.clave);
-      if (!o) { o = { clave: r.clave, nombre: ctx.nombre(r.clave), q: 0, qP: 0, qSin: 0, qRaro: 0, vv: 0 }; pc.set(r.clave, o); }
-      o.q += r.q;
-      if (r.conPrecio) o.qP += r.q; else if (r.raro) o.qRaro += r.q; else o.qSin += r.q;
-      if (!entra(r.clave)) { if (!vistos.has(r.clave)) { vistos.add(r.clave); noElegidos++; } continue; }
-      const v = ventanaDe(r.fecha, 'semana');
-      const prod = r.item + '|' + r.env;
-      const k = prod + '|' + v;
-      let c = celdas.get(k);
-      if (!c) {
-        c = { key: k, prod, item: r.item, env: r.env, familia: r.familia, ventana: v, rs: [], qP: 0, qSin: 0, qRaro: 0, muestra: r, qCli: new Map() };
-        celdas.set(k, c);
-      }
-      let p = productos.get(prod);
-      if (!p) {
-        p = { prod, item: r.item, env: r.env, familia: r.familia, producto: r.producto, q: 0, qP: 0, qSin: 0, vv: 0, envases: new Map(), celdas: [] };
-        productos.set(prod, p);
-      }
-      p.q += r.q;
-      c.qCli.set(r.clave, (c.qCli.get(r.clave) || 0) + r.q);
-      p.envases.set(r.envase, (p.envases.get(r.envase) || 0) + r.q);
-      if (r.conPrecio) { c.rs.push({ clave: r.clave, p: r.imp / r.q, q: r.q, imp: r.imp }); c.qP += r.q; p.qP += r.q; }
-      else if (r.raro) c.qRaro += r.q;
-      else { c.qSin += r.q; p.qSin += r.q; }
+    // 3) Cada cliente (o cluster): lo suyo, el cumplimiento del objetivo y su margen (el método de
+    //    la base). Con clusters, la casualidad tiene de piso la de los clientes (la misma cuenta, de
+    //    a un cliente, con la misma base): pisoDeClientes de la base.
+    let disp = dispersion([...clientes.values()].map((o) => o.cs));
+    if (tx.clusters && ctx.comoClientes) {
+      const cc = juzgar(ctx.comoClientes(), textosDe(ctx.comoClientes()));
+      disp = pisoDeClientes(disp, dispersion([...cc.clientes.values()].map((o) => o.cs)));
     }
-    const valor = valorDeBulto(ctx);
-    for (const c of celdas.values()) {
-      c.rs.sort(porPrecio);
-      const vb = valor(c.muestra) || 0;
-      for (const [k, q] of c.qCli) { pc.get(k).vv += q * vb; productos.get(c.prod).vv += q * vb; }
-      delete c.muestra; delete c.qCli;
-    }
-    for (const o of pc.values()) o.cobPrecio = o.q > 0 ? o.qP / o.q : 0;
-    // El nombre de cada producto: si el mismo producto viene en dos envases, va con el envase.
-    const porItem = new Map();
-    for (const p of productos.values()) porItem.set(p.item, (porItem.get(p.item) || 0) + 1);
-    for (const p of productos.values()) {
-      p.envase = [...p.envases.entries()].sort((a, b) => (b[1] - a[1]) || cmp(a[0], b[0]))[0][0] || p.env;
-      p.variosEnv = porItem.get(p.item) > 1;
-      p.nombre = nombreProducto(p);
-      delete p.envases;
-    }
-
-    // 2) El corredor publicado de cada celda (todos) y el de cada cliente (sin él).
-    const clientes = new Map();
-    const cli = (k) => {
-      let o = clientes.get(k);
-      if (!o) {
-        o = { clave: k, nombre: ctx.nombre(k), qJ: 0, qAprox: 0, por: ceros(), plata: 0, plataAprox: 0, imp: 0, aObj: 0, cs: [] };
-        clientes.set(k, o);
-      }
-      return o;
-    };
-    const tot = { qJ: 0, qAprox: 0, por: ceros(), plata: 0, plataAprox: 0, imp: 0, aObj: 0 };
-    const familiasJ = new Set();
-    // Por qué no se pudo juzgar a cada uno (para que el motivo de «afuera» sea LA razón).
-    const faltas = new Map();
-    for (const c of celdas.values()) {
-      const previa = celdas.get(c.prod + '|' + semanaAnterior(c.ventana)) || null;
-      c.nClientes = cuantos(c.rs);
-      c.corredor = c.rs.length ? corredorPara(c, previa, null) : null;
-      c.previa = previa ? previa.ventana : null;
-      c.por = ceros(); c.qJ = 0; c.plata = 0; c.juzgados = new Map();
-      for (const k of [...new Set(c.rs.map((x) => x.clave))].sort(cmp)) {
-        if (!faltas.has(k)) faltas.set(k, {});
-        const cor = corredorPara(c, previa, k, faltas.get(k));
-        if (!cor) continue;
-        const o = cli(k);
-        familiasJ.add(c.familia);
-        const x = { q: 0, imp: 0, aObj: 0, por: ceros(), plata: 0, cor };
-        for (const r of c.rs) {
-          if (r.clave !== k) continue;
-          const t = tramoDe(r.p, cor);
-          x.por[t] += r.q;
-          if (t === 'rojo') x.plata += r.q * (cor.piso - r.p);
-          x.q += r.q; x.imp += r.imp; x.aObj += r.q * cor.objetivo;
-        }
-        c.juzgados.set(k, x);
-        for (const t of TRAMOS) { o.por[t.id] += x.por[t.id]; c.por[t.id] += x.por[t.id]; tot.por[t.id] += x.por[t.id]; }
-        o.plata += x.plata; c.plata += x.plata; tot.plata += x.plata;
-        o.qJ += x.q; c.qJ += x.q; tot.qJ += x.q;
-        o.imp += x.imp; o.aObj += x.aObj; tot.imp += x.imp; tot.aObj += x.aObj;
-        if (cor.nivel === 'dos') { o.qAprox += x.q; tot.qAprox += x.q; o.plataAprox += x.plata; tot.plataAprox += x.plata; }
-        o.cs.push({ key: c.key, ventana: c.ventana, imp: x.imp, aRef: x.aObj, qP: x.q });
-      }
-    }
-
-    // 3) Cada cliente: lo suyo, el cumplimiento del objetivo y su margen (el método de la base).
-    const disp = dispersion([...clientes.values()].map((o) => o.cs));
     const juzgados = [], afuera = [];
     for (const c of pc.values()) {
-      if (!entra(c.clave)) continue;
+      if (!entraU(c.clave)) continue;
       const o = clientes.get(c.clave);
-      const comun = { clave: c.clave, nombre: c.nombre, q: c.q, qP: c.qP, qSin: c.qSin, qRaro: c.qRaro, vv: c.vv, cobPrecio: c.cobPrecio, seguido: ctx.esSeguido(c.clave) };
-      if (!o || !(o.qJ > 0)) { afuera.push({ ...comun, motivo: motivoAfuera(c, base, faltas.get(c.clave)) }); continue; }
+      const comun = { clave: c.clave, nombre: c.nombre, q: c.q, qP: c.qP, qSin: c.qSin, qRaro: c.qRaro, vv: c.vv, cobPrecio: c.cobPrecio, seguido: ctx.esSeguido(c.clave),
+        ...(tx.clusters ? { nClientes: c.nClientes } : {}) };
+      if (!o || !(o.qJ > 0)) { afuera.push({ ...comun, motivo: motivoAfuera(c, tx, faltas.get(c.clave)) }); continue; }
       o.cs.sort((a, b) => cmp(a.key, b.key));
       const ic = margenIndice(o.cs, { semilla: hashTexto('corredor|' + c.clave), sigma: disp });
       const pocaBase = o.qJ < MIN_BULTOS_COMPARABLES || o.cs.length < MIN_CELDAS;
@@ -369,18 +463,27 @@ const corredor = {
     }
     listaProd.sort((a, b) => (b.vv - a.vv) || (b.q - a.q) || cmp(a.prod, b.prod));
 
-    const qTot = sumar(juzgados, (x) => x.q) + sumar(afuera, (x) => x.q);
-    const qP = sumar(juzgados, (x) => x.qP) + sumar(afuera, (x) => x.qP);
-    const qSin = sumar(juzgados, (x) => x.qSin) + sumar(afuera, (x) => x.qSin);
+    // Lo remitido de los que entran. Con clusters, renglón por renglón (un cliente de dos clusters
+    // está en los dos, y sumar por cluster lo contaría dos veces).
+    const R0 = J.remitido;
+    const qTot = tx.clusters ? R0.q : sumar(juzgados, (x) => x.q) + sumar(afuera, (x) => x.q);
+    const qP = tx.clusters ? R0.qP : sumar(juzgados, (x) => x.qP) + sumar(afuera, (x) => x.qP);
+    const qSin = tx.clusters ? R0.qSin : sumar(juzgados, (x) => x.qSin) + sumar(afuera, (x) => x.qSin);
     const vista = op.vista === 'productos' ? 'productos' : 'clientes';
     const tope = op.filas === 'todos' ? null : (Number(op.filas) > 0 ? Math.floor(Number(op.filas)) : FILAS_DEF);
     return {
-      vista, tope, base, noElegidos, nElegidos: ctx.seguidos.length, familiasJuzgadas: familiasJ.size,
+      vista, tope, base, noElegidos: J.noElegidos, nElegidos: ctx.seguidos.length, familiasJuzgadas: familiasJ.size,
       clientes: juzgados, afuera, productos: listaProd,
       tot: { ...tot, cumplimiento: tot.aObj > 0 ? tot.imp / tot.aObj * 100 : null, qTot, qP, qSin },
       hayFilas: ctx.filas.length > 0,
       faltan: ctx.seguidos.filter((k) => !pc.has(k)).map((k) => ({ clave: k, nombre: ctx.nombre(k) })),
       seguidos: ctx.seguidos.slice(),
+      // Qué se compara (V1166): los textos, cuántas unidades tienen remitos, cuántos elegidos tienen
+      // remitos (con «Sólo los del cluster X», los clientes del cluster), los clientes que están en
+      // más de un cluster y la casualidad con que se midió el margen.
+      unidad: tx.clusters ? 'clusters' : 'clientes', basePedida: ctx.basePedida || base, tx,
+      nUnidades: pc.size, nElegidosConRemitos: ctx.seguidos.filter((k) => pc.has(k)).length,
+      compartidos: J.compartidos, casualidad: disp,
     };
   },
 
@@ -442,7 +545,8 @@ function dibujoClientes(d, W) {
   let s = '';
 
   // La cabecera: de qué se trata la columna del nombre, la raya del 1 de cada 4 y la plata.
-  s += texto(8, 14, 'Clientes', { tam: 11, color: COLOR.tinta2, peso: 600 });
+  const tx = d.tx || textosDe({ base: d.base });
+  s += texto(8, 14, tx.clusters ? 'Clusters' : 'Clientes', { tam: 11, color: COLOR.tinta2, peso: 600 });
   const sub = ['los de más rojo, arriba', 'más rojo, arriba'].find((t) => anchoTexto(t, 10.5) <= nombreW - 10) || 'más rojo, arriba';
   s += texto(8, 29, cortarTexto(sub, nombreW - 10, 10.5), { tam: 10.5, color: COLOR.tinta2 });
   const x25 = xDe(0.25);
@@ -486,12 +590,12 @@ function dibujoClientes(d, W) {
   });
   let alto = yFin + 6;
   if (ocultos > 0) {
-    s += texto(8, alto + 12, 'y ' + plural(ocultos, 'cliente más', 'clientes más') + ' en la tabla', { tam: 11, color: COLOR.tinta2 });
+    s += texto(8, alto + 12, 'y ' + plural(ocultos, tx.uno + ' más', tx.varios + ' más') + ' en la tabla', { tam: 11, color: COLOR.tinta2 });
     alto += 20;
   }
   const H = Math.round(alto + 4);
-  const svg = svgDoc({ ancho: W, alto: H, titulo: 'Corredor de precios: ' + plural(filas.length, 'cliente', 'clientes'),
-    desc: 'Cada barra es un cliente: qué parte de sus bultos quedó debajo del piso, entre el piso y el objetivo, entre el objetivo y el techo, y arriba del techo.',
+  const svg = svgDoc({ ancho: W, alto: H, titulo: 'Corredor de precios: ' + plural(filas.length, tx.uno, tx.varios),
+    desc: 'Cada barra es un ' + tx.uno + ': qué parte de sus bultos quedó debajo del piso, entre el piso y el objetivo, entre el objetivo y el techo, y arriba del techo.',
     cuerpo: s });
   return {
     svg, alto: H, ocultos,
@@ -576,7 +680,7 @@ function dibujoProductos(d, W) {
         const x = c.juzgados.get(k);
         if (!x || !(x.q > 0)) return;
         conPuntos.add(k);
-        s += punto(cx + (j - (colorEleg.size - 1) / 2) * corre, sy(x.imp / x.q), { r: 4, color, tip: tipPunto(nombreDe.get(k) || k, p, c, x), clave: k });
+        s += punto(cx + (j - (colorEleg.size - 1) / 2) * corre, sy(x.imp / x.q), { r: 4, color, tip: tipPunto(nombreDe.get(k) || k, p, c, x, !!(d.tx && d.tx.clusters)), clave: k });
       });
     }
   });
@@ -630,8 +734,9 @@ function confianzaTxt(c) {
   if (!c.firme) return 'Puede ser casualidad: el margen de error cruza el 100';
   return c.cumplimiento >= 100 ? 'Firme: paga más que lo del medio' : 'Firme: paga menos que lo del medio';
 }
-function tipCliente(c) {
+function tipCliente(c, d = {}) {
   const l = [c.nombre];
+  if (c.nClientes != null) l.push('Cluster de ' + plural(c.nClientes, 'cliente', 'clientes') + ' con remitos, juzgado con el corredor de los clientes de afuera de él');
   l.push(fmtNum(c.q) + ' bultos remitidos' + (c.q > c.qP ? ' (' + fmtNum(c.qP) + ' con precio)' : ''));
   l.push('Juzgados: ' + fmtNum(c.qJ) + ' bultos en ' + plural(c.nCeldas, unidadCelda('semana', 1), unidadCelda('semana', 2))
     + (c.qP > 0 ? ' (' + fmtPct(c.qJ / c.qP * 100) + ' de lo que tiene precio)' : ''));
@@ -641,7 +746,7 @@ function tipCliente(c) {
   if (c.ic) l.push('Margen de error: entre ' + fmtIndice(c.ic.lo) + ' y ' + fmtIndice(c.ic.hi));
   if (c.qAprox > 0) l.push(fmtPct(c.qAprox / c.qJ * 100) + ' juzgado con la semana anterior (aproximado)');
   l.push((c.solido ? '' : '⚠ ') + confianzaTxt(c));
-  if (c.seguido) l.push('Es uno de los clientes elegidos');
+  if (c.seguido) l.push(c.nClientes != null ? 'Es uno de los clusters elegidos' : d.tx && d.tx.baseCluster ? 'Es del cluster «' + d.tx.baseCluster + '»' : 'Es uno de los clientes elegidos');
   l.push('Clic: abre su ficha');
   return l.join('\n');
 }
@@ -684,21 +789,22 @@ function tipSemana(p, c) {
   if (c.qJ > 0) l.push('Debajo del piso: ' + fmtPct(c.por.rojo / c.qJ * 100) + ' de los bultos juzgados' + (c.plata > 0.5 ? '; faltaron ' + fmtPlata(c.plata) : ''));
   return l.join('\n');
 }
-function tipPunto(nombre, p, c, x) {
+function tipPunto(nombre, p, c, x, clusters = false) {
   const k = x.cor, pr = x.imp / x.q;
   const t = TRAMOS.filter((tr) => x.por[tr.id] > 0).map((tr) => tr.t.toLowerCase() + ' ' + fmtNum(x.por[tr.id])).join(', ');
   return [nombre + ' · ' + p.nombre, ventanaTxt(c.ventana, 'semana'),
     'Pagó ' + fmtPlata(pr) + ' por bulto (' + fmtNum(x.q) + ' bultos)',
-    'Su corredor, sin él' + (k.nivel === 'dos' ? ' (aproximado)' : '') + ': piso ' + fmtPlata(k.piso) + ' · objetivo ' + fmtPlata(k.objetivo) + ' · techo ' + fmtPlata(k.techo),
+    (clusters ? 'Su corredor, sin sus clientes' : 'Su corredor, sin él') + (k.nivel === 'dos' ? ' (aproximado)' : '') + ': piso ' + fmtPlata(k.piso) + ' · objetivo ' + fmtPlata(k.objetivo) + ' · techo ' + fmtPlata(k.techo),
     'Bultos: ' + t].concat(x.plata > 0.5 ? ['Faltó para llegar al piso: ' + fmtPlata(x.plata)] : [], ['Clic: abre su ficha']).join('\n');
 }
 
 // ══ LAS FICHAS DE ARRIBA, LOS AVISOS Y LAS NOTAS ══════════════════════════════════════════
 function kpisDe(d) {
   const T = d.tot;
+  const tx = d.tx || textosDe({ base: d.base });
   const nRojo = d.clientes.filter((c) => c.por.rojo > 0).length;
   const out = [
-    kpi('Faltó para llegar al piso', fmtPlataCorta(T.plata), 'en ' + plural(nRojo, 'cliente', 'clientes') + ': lo que habrían pagado esos bultos al precio del piso, menos lo que pagaron', 'menos'),
+    kpi('Faltó para llegar al piso', fmtPlataCorta(T.plata), 'en ' + plural(nRojo, tx.uno, tx.varios) + ': lo que habrían pagado esos bultos al precio del piso, menos lo que pagaron', 'menos'),
     kpi('Debajo del piso', fmtPct(T.qJ > 0 ? T.por.rojo / T.qJ * 100 : 0), fmtNum(T.por.rojo) + ' de ' + fmtNum(T.qJ) + ' bultos juzgados; a uno que paga como los demás le toca alrededor de 1 de cada 4'),
   ];
   if (d.vista === 'productos') {
@@ -712,7 +818,7 @@ function kpisDe(d) {
     const firmes = d.clientes.filter((c) => c.solido && c.plata > 0.5).sort((a, b) => (b.plata - a.plata) || (b.parte.rojo - a.parte.rojo) || cmp(a.clave, b.clave));
     out.push(firmes.length
       ? kpi('A quién le faltó más', corto(firmes[0].nombre, 24), fmtPlataCorta(firmes[0].plata) + ' para el piso; ' + fmtPct(firmes[0].parte.rojo * 100) + ' de sus bultos juzgados debajo')
-      : kpi('A quién le faltó más', '—', 'ningún cliente con base firme compró debajo del piso'));
+      : kpi('A quién le faltó más', '—', 'ningún ' + tx.uno + ' con base firme compró debajo del piso'));
   }
   out.push(kpi('Bultos juzgados', fmtPct(T.qP > 0 ? T.qJ / T.qP * 100 : 0), 'de los que tienen precio; '
     + fmtPct(T.qTot > 0 ? T.qSin / T.qTot * 100 : 0) + ' de lo remitido está sin precio todavía'));
@@ -721,10 +827,17 @@ function kpisDe(d) {
 
 function avisosDe(d) {
   const av = [];
+  const tx = d.tx || textosDe({ base: d.base });
   if (d.base === 'elegidos') {
-    av.push('Se compara **sólo entre los clientes elegidos**: el corredor se arma con lo que pagaron ellos y cada uno se juzga contra los otros elegidos.'
-      + (d.noElegidos === 1 ? ' El otro cliente no entra.' : d.noElegidos > 1 ? ' Los otros ' + fmtNum(d.noElegidos) + ' clientes no entran.' : '')
-      + ' Hacen falta ' + (MIN_CLIENTES + 1) + ' elegidos o más que lleven lo mismo la misma semana.');
+    const otros = d.noElegidos === 1 ? ' El otro ' + tx.uno + ' no entra.' : d.noElegidos > 1 ? ' Los otros ' + fmtNum(d.noElegidos) + ' ' + tx.varios + ' no entran.' : '';
+    av.push(tx.clusters
+      ? 'Se compara **sólo entre los clusters elegidos**: el corredor se arma con lo que pagaron sus clientes y cada cluster se juzga contra los clientes de los otros clusters elegidos.'
+        + otros + ' Hacen falta otros ' + MIN_CLIENTES + ' ' + tx.otros + ' que lleven lo mismo la misma semana.'
+      : tx.baseCluster
+        ? 'Se compara **sólo entre los del cluster «' + tx.baseCluster + '»**: el corredor se arma con lo que pagaron ellos y cada uno se juzga contra los otros del mismo cluster.'
+          + otros + ' Hacen falta ' + (MIN_CLIENTES + 1) + ' clientes del cluster o más que lleven lo mismo la misma semana.'
+        : 'Se compara **sólo entre los clientes elegidos**: el corredor se arma con lo que pagaron ellos y cada uno se juzga contra los otros elegidos.'
+          + otros + ' Hacen falta ' + (MIN_CLIENTES + 1) + ' elegidos o más que lleven lo mismo la misma semana.');
   }
   const T = d.tot;
   if (T.qSin > 0) {
@@ -745,22 +858,27 @@ function avisosDe(d) {
   if (vis.length && vis.filter((c) => !c.solido).length > vis.length / 2) {
     av.push('Más de la mitad de las barras son **huecas**: poca base, mucho sin precio todavía, o un precio tan parecido al de los demás que la diferencia puede ser casualidad. No decidir con ellas.');
   }
-  for (const f of d.faltan) av.push('**' + f.nombre + '** (elegido) no tiene remitos en lo que se está mirando.');
-  for (const a of d.afuera) if (a.seguido) av.push('**' + a.nombre + '** (elegido) no se pudo juzgar: ' + a.motivo + '.');
+  // Con clusters van todos elegidos de oficio: el nombre solo; con «Sólo los del cluster X», «(del cluster)».
+  const cual = tx.clusters ? '' : tx.baseCluster ? ' (del cluster)' : ' (elegido)';
+  for (const f of d.faltan) av.push('**' + f.nombre + '**' + cual + ' no tiene remitos en lo que se está mirando.');
+  for (const a of d.afuera) if (a.seguido) av.push('**' + a.nombre + '**' + cual + ' no se pudo juzgar: ' + a.motivo + '.');
   return av;
 }
 
 function notasDe(d, dib) {
   const notas = [];
+  const tx = d.tx || textosDe({ base: d.base });
   if (d.vista === 'clientes') {
     const mitad = d.clientes.filter((c) => c.solido && c.parte.rojo > 0.5)
       .sort((a, b) => (b.parte.rojo - a.parte.rojo) || cmp(a.clave, b.clave));
     notas.push(mitad.length
       ? '**Más de la mitad debajo del piso** (con base firme): ' + mitad.slice(0, 5).map((c) => c.nombre + ' (' + fmtPct(c.parte.rojo * 100) + ')').join(', ')
         + (mitad.length > 5 ? ' y ' + fmtNum(mitad.length - 5) + ' más' : '') + '. Ahí está la plata que queda en la mesa.'
-      : 'Ningún cliente con base firme compró más de la mitad debajo del piso.');
+      : 'Ningún ' + tx.uno + ' con base firme compró más de la mitad debajo del piso.');
   } else {
-    notas.push('**La franja es la de todos los clientes**; a cada uno se lo juzga con la de los demás, sin él: por eso un punto justo en el borde puede ser rojo.');
+    notas.push(tx.clusters
+      ? '**La franja es la de todos los clientes**; a cada cluster se lo juzga con la de los clientes de afuera de él: por eso un punto justo en el borde puede ser rojo.'
+      : '**La franja es la de todos los clientes**; a cada uno se lo juzga con la de los demás, sin él: por eso un punto justo en el borde puede ser rojo.');
     const sinCorr = d.productos.filter((p) => !p.semanasConCorredor).length;
     if (sinCorr) notas.push(plural(sinCorr, 'producto no tuvo', 'productos no tuvieron') + ' corredor ninguna semana (nunca hubo ' + MINIMO_TXT + '): ' + (sinCorr === 1 ? 'está' : 'están') + ' en la tabla.');
     if (d.seguidos.length > MAX_PUNTOS) {
@@ -776,13 +894,33 @@ function notasDe(d, dib) {
   notas.push('**Un rojo puede ser calidad:** si esa partida era de otra calidad, mirala en «Mismo lote». Y los pisos se ponen de a poco: de golpe, dejan en riesgo muchas ventas.');
   const T = d.tot;
   if (T.qJ > 0 && T.qAprox > 0 && T.qAprox / T.qJ <= 0.2) notas.push(fmtPct(T.qAprox / T.qJ * 100) + ' de los bultos juzgados usó la semana anterior sumada (aproximado), porque esa semana no hubo otros ' + MINIMO_TXT + '.');
-  if (dib.ocultos > 0 && d.vista === 'clientes') notas.push('Se ven los ' + fmtNum(d.tope) + ' clientes que más llevan (cada bulto a lo que valía esa semana) y los elegidos; los otros ' + fmtNum(dib.ocultos) + ' están en la tabla.');
+  if (tx.clusters && d.compartidos > 0) {
+    notas.push('**' + plural(d.compartidos, 'cliente está', 'clientes están') + ' en más de un cluster:** a cada cluster suyo lo juzga con su corredor, nunca entra en el corredor de un cluster suyo, y en el de los otros clusters cuenta una sola vez. En las fichas de arriba cada bulto suyo cuenta una sola vez, repartido en partes iguales entre sus clusters.');
+  }
+  if (dib.ocultos > 0 && d.vista === 'clientes') notas.push('Se ven los ' + fmtNum(d.tope) + ' ' + tx.varios + ' que más llevan (cada bulto a lo que valía esa semana) y los elegidos; los otros ' + fmtNum(dib.ocultos) + ' están en la tabla.');
   return notas;
 }
 
 // publicar: el corredor de la semana (con todos) y no el de juzgar a uno (con los demás).
 function textoVacio(d, publicar = false) {
   const n = publicar ? MIN_CLIENTES : MIN_CLIENTES + 1;
+  const tx = d.tx || textosDe({ base: d.base });
+  if (tx.clusters && d.nUnidades < 2) {
+    return 'Para comparar clusters hacen falta al menos dos clusters con remitos en lo que se está mirando (los clientes que no están en ningún cluster cuentan como uno más: «Sin cluster»). Armá otro cluster, o poné «Comparar: Clientes».';
+  }
+  if (tx.baseCluster && d.nElegidosConRemitos < 2) {
+    return 'El cluster «' + tx.baseCluster + '» necesita al menos dos clientes con remitos en lo que se está mirando, para juzgar a cada uno contra los otros. Sumale clientes, o compará contra todos los demás clientes.';
+  }
+  if (tx.baseCluster && d.nElegidos < n) {
+    return 'Comparando sólo los del cluster «' + tx.baseCluster + '», hacen falta al menos ' + n + ' clientes del cluster que lleven lo mismo la misma semana'
+      + (publicar ? '' : ' (el cliente y otros ' + MIN_CLIENTES + ')') + '. Sumale clientes al cluster, o compará contra todos.';
+  }
+  if (tx.clusters) {
+    if (!(d.tot.qP > 0)) return 'Todo lo que hay en lo que se está mirando está sin precio todavía (consignación sin liquidar): cuenta en lo remitido, pero no hay precios para armar el corredor.';
+    return publicar
+      ? 'Ninguna semana hubo ' + MINIMO_TXT + ' en el mismo producto, y sumando la semana anterior tampoco alcanzó. Probá con más fechas o con todas las familias.'
+      : 'Ninguna semana hubo, para ningún cluster, otros ' + MIN_CLIENTES + ' ' + tx.otros + ' con precio que sumen ' + MIN_BULTOS + ' bultos en el mismo producto, y sumando la semana anterior tampoco alcanzó. Probá con más fechas o con todas las familias.';
+  }
   if (d.base === 'elegidos' && d.nElegidos < n) {
     return 'Comparando «sólo entre los elegidos» hacen falta al menos ' + n + ' clientes elegidos que lleven lo mismo la misma semana'
       + (publicar ? '' : ' (el cliente y otros ' + MIN_CLIENTES + ')') + '. Elegí más, o compará contra todos.';
@@ -862,7 +1000,7 @@ function tablaClientes(d, W) {
   const plata = (c) => (c.plata > 0.5 ? fP(c.plata) : '—');
   const partes = (c) => TRAMOS.map((t) => t.t + ': ' + fmtPct(c.parte[t.id] * 100) + ' (' + fmtNum(c.por[t.id]) + ' bultos)').join('\n');
   const cols = [
-    { t: 'Cliente', a: 'l', valor: (f) => (f.c || f.a).nombre, celda: (f) => enlace(f.clave, (f.c || f.a).nombre), pie: 'Todos' },
+    { t: d.tx && d.tx.clusters ? 'Cluster' : 'Cliente', a: 'l', valor: (f) => (f.c || f.a).nombre, celda: (f) => enlace(f.clave, (f.c || f.a).nombre), pie: 'Todos' },
     { t: 'Bultos juzgados', a: 'r', tip: 'Bultos con precio que tuvieron corredor: lo que pagaron los demás por lo mismo esa semana',
       valor: (f) => num(f, (c) => fmtNum(c.qJ)), pie: fmtNum(T.qJ),
       celda: (f) => (f.c ? { t: fmtNum(f.c.qJ), tip: 'de ' + fmtNum(f.c.qP) + ' con precio' + (f.c.qAprox > 0 ? '; ' + fmtNum(f.c.qAprox) + ' con la semana anterior (aproximado)' : '') } : '—') },
@@ -880,7 +1018,7 @@ function tablaClientes(d, W) {
       celda: (f) => (f.c ? { t: confCorta(f.c), tip: confianzaTxt(f.c) + '\nContra el objetivo: ' + fmtIndice(f.c.cumplimiento) + (f.c.ic ? ' (margen de error: ' + margenTxt(f.c) + ')' : '') }
         : { t: f.a.motivo, tip: f.a.motivo }) },
   ];
-  return tablaQueEntra(W, cols, filas, { pie: T.qJ > 0, vacio: 'No hay clientes con remitos en lo que se está mirando' });
+  return tablaQueEntra(W, cols, filas, { pie: T.qJ > 0, vacio: 'No hay ' + (d.tx ? d.tx.varios : 'clientes') + ' con remitos en lo que se está mirando' });
 }
 
 function tablaProductos(d, W) {

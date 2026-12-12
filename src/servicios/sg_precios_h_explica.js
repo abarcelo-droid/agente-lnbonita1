@@ -100,6 +100,17 @@ const claveProd = (cel) => cel.item + '|' + cel.env;
 // Los nombres en negrita (los elegidos) son un poco más anchos que lo que mide anchoTexto.
 const NEGRITA = 1.05;
 
+// ── CLIENTES O CLUSTERS: LAS PALABRAS ───────────────────────────────────────────────
+// Con «Comparar: Clusters» cada renglón es un cluster, y «los demás» son los clientes que no
+// están en él. Esta herramienta compara SIEMPRE contra todos (no usa «Contra»), así que con
+// clientes las palabras son las de siempre.
+const may = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+function textosDe(ctx) {
+  const cl = ctx.unidad === 'clusters';
+  const uno = cl ? 'cluster' : 'cliente', varios = cl ? 'clusters' : 'clientes';
+  return { cl, uno, varios, Uno: may(uno), Varios: may(varios), nadie: cl ? 'nadie de afuera del cluster' : 'nadie más' };
+}
+
 // ── LA CUENTA DE UN CLIENTE ─────────────────────────────────────────────────────────
 // Devuelve null si no se puede explicar, con el motivo en `afuera`.
 function explicarCliente(c, { qT, impT, porProd, suyas, comp, minOtros, momento, envaseDe }) {
@@ -271,6 +282,7 @@ function confianzaTxt(c) {
 
 function tipResumen(c, enMomento) {
   const l = [c.nombre];
+  if (c.nClientes != null) l.push('Cluster de ' + fmtNum(c.nClientes) + (c.nClientes === 1 ? ' cliente' : ' clientes') + ' con remitos; los demás son los clientes de afuera');
   l.push('Por bulto pagó ' + fmtPlata(c.pc) + '; los demás, ' + fmtPlata(c.pd) + ' (' + fmtPct(c.dif / c.pd * 100, 1, true) + ')');
   l.push('· Por la mezcla: ' + conSigno(c.mezcla) + (c.mezclaPor ? ' — ' + mezclaTxt(c.mezclaPor) : ''));
   l.push('· Por el momento: ' + conSigno(c.momento) + (c.momentoMes ? ' — ' + momentoTxt(c) : ''));
@@ -301,7 +313,7 @@ function tipColumna(col, c, enMomento) {
       + (c.cobertura < MIN_COBERTURA ? '\n⚠ ' + fmtPct((1 - c.cobertura) * 100) + ' de sus bultos no tuvo con quién compararse ' + enMomento + ': lo de esos bultos queda acá y puede ser precio' : '')
       + '\nNo es bueno ni malo: es cuándo compra.';
   }
-  return tipCliente({ nombre: c.nombre, q: c.q, qP: c.qP, indice: c.indice, ic: c.ic, brecha: c.brecha, qComp: c.qComp,
+  return tipCliente({ nombre: c.nombre, nClientes: c.nClientes, q: c.q, qP: c.qP, indice: c.indice, ic: c.ic, brecha: c.brecha, qComp: c.qComp,
     celdas: { length: c.nCeldas }, momento: c.momentoCmp, cobertura: c.cobertura, pocaBase: c.pocaBase, firme: c.firme,
     provisorio: c.provisorio, cobPrecio: c.cobPrecio },
   ['Por el precio: ' + conSigno(c.precio) + ' por bulto (' + enMomento + ')']);
@@ -355,6 +367,8 @@ const explica = {
     'Entran los 15 de más volumen y los elegidos; el resto está en la tabla. El volumen es **valorizado**: cada bulto a lo que valía esa semana, así se suman familias distintas. Lo que no tiene precio todavía no entra en esta cuenta. Un clic en un cliente abre su ficha.',
   ],
   usa: ['momento'],
+  // Compara clientes o clusters: cada cluster contra los clientes de afuera (AN/specs/CLUSTERS_BASE.md).
+  unidades: ['clientes', 'clusters'],
   // El aviso de «el mismo mes» / «todo el período» lo da esta herramienta, más preciso que el
   // del catálogo: acá lo que se pierde es la columna del momento, que queda adentro del precio.
   avisaMomento: true,
@@ -372,8 +386,15 @@ const explica = {
     const C = celdas(ctx, momento, 'todos');
     const porProd = [...celdas(ctx, 'periodo', 'todos').values()];
     const comp = comparables(ctx, momento, 'todos', ctx.minOtros);
+    const T = textosDe(ctx);
+    // Con clusters, todos elegidos (lo de oficio) no es «elegir»: ninguno va en negrita.
+    const marcado = (u) => ctx.esSeguido(u) && !(T.cl && ctx.seguidos.length >= (ctx.unidades || []).length);
+    // Lo de TODOS, con cada cliente UNA vez: con clusters, un cliente que está en dos clusters
+    // suma en lo suyo de los dos, pero en el total (de donde sale «los demás») una sola vez. Así
+    // «los demás» de un cluster son los clientes de afuera, y nunca se resta dos veces a nadie.
+    const pcUna = ctx.comoClientes ? porCliente(ctx.comoClientes()) : pc;
     let qT = 0, impT = 0;
-    for (const c of pc.values()) { qT += c.qP; impT += c.imp; }
+    for (const c of pcUna.values()) { qT += c.qP; impT += c.imp; }
     // Cómo se llama cada envase (el texto que más bultos trae), para decirlo sólo en los productos
     // que vienen en más de uno: «lleva más DAMASCO · CAJA en CAJA 10 KG».
     const cuentaEnv = new Map(), envsDe = new Map();
@@ -403,18 +424,18 @@ const explica = {
     const clientes = [], afuera = [];
     const ordenados = [...pc.values()].sort((a, b) => (b.vv - a.vv) || (b.q - a.q) || porClave(a, b));
     for (const c of ordenados) {
-      const fila = { clave: c.clave, nombre: c.nombre, seguido: ctx.esSeguido(c.clave), q: c.q, vv: c.vv, qP: c.qP, qSin: c.qSin, qRaro: c.qRaro, imp: c.imp };
+      const fila = { clave: c.clave, nombre: c.nombre, seguido: marcado(c.clave), nClientes: c.nClientes, q: c.q, vv: c.vv, qP: c.qP, qSin: c.qSin, qRaro: c.qRaro, imp: c.imp };
       if (!(c.qP > 0)) {
         afuera.push({ ...fila, motivo: c.qRaro > 0 && !c.qSin ? 'sus precios quedaron afuera por raros' : 'todo sin precio todavía' });
         continue;
       }
       if (!(qT - c.qP > 0)) {
-        afuera.push({ ...fila, pc: c.imp / c.qP, motivo: 'ningún otro cliente tiene precio para comparar' });
+        afuera.push({ ...fila, pc: c.imp / c.qP, motivo: T.cl ? 'ningún cliente de afuera del cluster tiene precio para comparar' : 'ningún otro cliente tiene precio para comparar' });
         continue;
       }
       const o = comp.get(c.clave);
       if (!o || o.indice == null) {
-        afuera.push({ ...fila, pc: c.imp / c.qP, motivo: 'nadie más llevó lo mismo ' + enMomento });
+        afuera.push({ ...fila, pc: c.imp / c.qP, motivo: T.nadie + ' llevó lo mismo ' + enMomento });
         continue;
       }
       clientes.push({ ...fila, ...explicarCliente(c, { qT, impT, porProd, suyas: suyas.get(c.clave) || [], comp, minOtros: ctx.minOtros, momento, envaseDe }) });
@@ -443,7 +464,8 @@ const explica = {
     const caso = mayor(vueltas, plata) || mayor(firmes, plata);
     const qSinComp = sumar(clientes, (c) => c.qSinComp), qPExpl = sumar(clientes, (c) => c.qP);
     return {
-      momento, enMomento, minOtros: ctx.minOtros,
+      momento, enMomento, minOtros: ctx.minOtros, txt: T,
+      compartidos: T.cl ? [...pcUna.keys()].filter((k) => ctx.unidadesDe(k).length > 1).length : 0,
       general: { qP: qT, imp: impT, precio: qT > 0 ? impT / qT : null },
       clientes, afuera, participacion,
       vueltas: vueltas.map((c) => c.clave),
@@ -544,9 +566,10 @@ const explica = {
     }
     // Lo que dice el pie: la unidad, la misma escala, y lo que no entró.
     const pie = ['En $ por bulto. Las cuatro columnas tienen la misma escala.'];
-    if (resto > 0) pie.push('Y ' + resto + (resto === 1 ? ' cliente más' : ' clientes más') + ' en la tabla.');
+    const T = d.txt;
+    if (resto > 0) pie.push('Y ' + resto + ' ' + (resto === 1 ? T.uno : T.varios) + ' más en la tabla.');
     if (d.afuera.length) {
-      pie.push(d.afuera.length + (d.afuera.length === 1 ? ' cliente no se puede explicar' : ' clientes no se pueden explicar')
+      pie.push(d.afuera.length + ' ' + (d.afuera.length === 1 ? T.uno + ' no se puede explicar' : T.varios + ' no se pueden explicar')
         + ' (sin precio todavía, o sin nadie con quién compararlo): está' + (d.afuera.length === 1 ? '' : 'n') + ' en la tabla con el motivo.');
     }
     for (const linea of pie) {
@@ -554,14 +577,14 @@ const explica = {
     }
     const H = Math.round(y + 10);
     s = zebra.join('') + cuerpo.join('');
-    const svg = svgDoc({ ancho: W, alto: H, titulo: 'Por qué paga distinto: mezcla, momento y precio de ' + lista.length + ' clientes',
-      desc: 'Por cada cliente, la diferencia por bulto contra los demás partida en mezcla, momento y precio, en pesos por bulto y con la misma escala.', cuerpo: s });
+    const svg = svgDoc({ ancho: W, alto: H, titulo: 'Por qué paga distinto: mezcla, momento y precio de ' + lista.length + ' ' + T.varios,
+      desc: 'Por cada ' + T.uno + ', la diferencia por bulto contra los demás partida en mezcla, momento y precio, en pesos por bulto y con la misma escala.', cuerpo: s });
 
     // ── Las fichas de arriba ──
     const kpis = [];
     if (d.participacion) {
       const [pm, pt, pp] = porcentajesQueSuman([d.participacion.mezcla, d.participacion.momento, d.participacion.precio]);
-      kpis.push(kpi('Por la mezcla', pm + '%', 'de las diferencias por bulto entre clientes: llevan otros productos'));
+      kpis.push(kpi('Por la mezcla', pm + '%', 'de las diferencias por bulto entre ' + T.varios + ': llevan otros productos'));
       kpis.push(kpi('Por el momento', pt + '%', 'compran en otra época de la temporada'));
       kpis.push(kpi('Por el precio de verdad', pp + '%', 'pagan distinto por lo mismo, ' + enMomento));
     }
@@ -572,7 +595,7 @@ const explica = {
     } else if (pm) {
       kpis.push(kpi('Parece que paga menos, y no', corto(pm.nombre, 30), 'paga ' + fmtPlata(-pm.dif) + ' menos por bulto que los demás, pero por lo mismo paga ' + porLoMismo(pm)));
     } else {
-      kpis.push(kpi('El promedio por bulto', 'No engaña', 'ningún cliente parece pagar más y paga menos por lo mismo, o al revés (por más de un 1%)'));
+      kpis.push(kpi('El promedio por bulto', 'No engaña', 'ningún ' + T.uno + ' parece pagar más y paga menos por lo mismo, o al revés (por más de un 1%)'));
     }
 
     const tabla = tablaExplica(d, op, W);
@@ -582,10 +605,12 @@ const explica = {
     const k = d.caso ? porK.get(d.caso) : null;
     if (k) notas.push(notaEngania(k, d.vueltas.includes(k.clave), enMomento));
     if (d.vueltas.length) {
-      notas.push('En **' + d.vueltas.length + ' de ' + d.clientes.length + ' clientes** el promedio por bulto dice lo contrario que la comparación de lo mismo contra lo mismo: paga más por bulto y menos por lo mismo, o al revés.');
+      notas.push('En **' + d.vueltas.length + ' de ' + d.clientes.length + ' ' + T.varios + '** el promedio por bulto dice lo contrario que la comparación de lo mismo contra lo mismo: paga más por bulto y menos por lo mismo, o al revés.');
     }
-    notas.push('**Lo que se negocia es «por el precio»:** la mezcla y el momento explican por qué el bulto de un cliente vale distinto, pero no son plata que se pierde ni que se gana.');
-    notas.push('El bulto promedio de todos los clientes salió ' + fmtPlata(d.general.precio) + '. Cada cliente se compara con lo que pagaron **los demás, sin él**, así que la vara cambia un poco de uno a otro (más en los grandes): si se lo contara, el grande arrastraría el promedio hacia su propio precio.');
+    notas.push('**Lo que se negocia es «por el precio»:** la mezcla y el momento explican por qué el bulto de un ' + T.uno + ' vale distinto, pero no son plata que se pierde ni que se gana.');
+    notas.push('El bulto promedio de todos los clientes salió ' + fmtPlata(d.general.precio) + '. Cada ' + T.uno + ' se compara con lo que pagaron **los demás, sin él**, así que la vara cambia un poco de uno a otro (más en los grandes): si se lo contara, el grande arrastraría el promedio hacia su propio precio.');
+    // Con clusters, quiénes son «los demás» de un cluster, dicho una vez y con el número.
+    if (T.cl) notas.push('**Los demás de un cluster** son los clientes que no están en él: un cliente que está en dos clusters suma en lo de los dos, pero nunca se compara contra sí mismo y en «los demás» cuenta una sola vez.' + (d.compartidos ? ' Acá hay ' + d.compartidos + (d.compartidos === 1 ? ' cliente que está' : ' clientes que están') + ' en más de un cluster.' : ''));
 
     const avisos = [];
     // Lo que el catálogo avisa con el mes y el período (AVISO_MOMENTO), dicho para esta herramienta:
@@ -629,6 +654,7 @@ export function modoTabla(W) { return W >= TABLA_COMPLETA ? 'completa' : W >= TA
 
 export function tablaExplica(d, op, W) {
   const modo = modoTabla(W);
+  const T = d.txt;
   const chica = modo === 'chica';
   const P = chica ? numSigno : conSigno;
   const sub = (s) => '<br><small style="color:' + COLOR.tinta2 + '">' + esc(s) + '</small>';
@@ -649,10 +675,10 @@ export function tablaExplica(d, op, W) {
   let columnas, celdas, celdasAfuera, pie;
   if (modo === 'completa') {
     columnas = [
-      { t: 'Cliente', a: 'l', w: '17%', partir: true },
+      { t: T.Uno, a: 'l', w: '17%', partir: true },
       { t: 'Bultos con precio', a: 'r', w: '7.5%', tip: 'Lo que no tiene precio todavía cuenta en el volumen, pero no en esta cuenta' },
       { t: 'Por bulto', a: 'r', w: '8.5%', tip: 'Lo que pagó por bulto, en promedio' },
-      { t: 'Los demás', a: 'r', w: '8.5%', tip: 'Lo que pagaron por bulto los demás clientes, sin él' },
+      { t: 'Los demás', a: 'r', w: '8.5%', tip: (T.cl ? 'Lo que pagaron por bulto los clientes de afuera del cluster' : 'Lo que pagaron por bulto los demás clientes, sin él') },
       { t: 'Diferencia', a: 'r', w: '9%', tip: 'Por bulto contra los demás; abajo, en % de lo que pagaron los demás por bulto' },
       { t: 'Por la mezcla', a: 'r', w: '8.5%', tip: 'Lleva productos más caros o más baratos que los demás ($ por bulto)' },
       { t: 'Por el momento', a: 'r', w: '8.5%', tip: 'Compra cuando la fruta vale más o menos ($ por bulto)' },
@@ -668,7 +694,7 @@ export function tablaExplica(d, op, W) {
     pie = ['Promedio de todos los clientes', fmtNum(d.general.qP), fmtPlata(d.general.precio), '', '', '', '', '', '', ''];
   } else if (modo === 'media') {
     columnas = [
-      { t: 'Cliente (por bulto contra los demás)', a: 'l', w: '30%', partir: true },
+      { t: T.Uno + ' (por bulto contra los demás)', a: 'l', w: '30%', partir: true },
       { t: 'Diferencia', a: 'r', w: '14%', tip: 'Por bulto contra los demás; abajo, en % de lo que pagaron los demás por bulto' },
       { t: 'Por la mezcla', a: 'r', w: '12%' },
       { t: 'Por el momento', a: 'r', w: '12%' },
@@ -680,7 +706,7 @@ export function tablaExplica(d, op, W) {
     pie = ['Todos: ' + fmtPlata(d.general.precio) + ' por bulto', '', '', '', '', ''];
   } else {
     columnas = [
-      { t: 'Cliente ($ por bulto)', a: 'l', w: '40%', partir: true },
+      { t: T.Uno + ' ($ por bulto)', a: 'l', w: '40%', partir: true },
       { t: 'Diferencia', a: 'r', w: '20%' },
       { t: 'Mezcla / momento', a: 'r', w: '20%' },
       { t: 'Precio', a: 'r', w: '20%' },
@@ -704,25 +730,28 @@ function confianzaCorta(c) {
 function vacio(d, ancho = null) {
   // En %, como la otra tabla: con anchos fijos en px, a 320 px el nombre se quedaba sin lugar.
   const tablaAfuera = d.afuera.length ? tablaHtml({
-    columnas: [{ t: 'Cliente', a: 'l', w: '38%', partir: true }, { t: 'Bultos', a: 'r', w: '14%' }, { t: 'Con precio', a: 'r', w: '14%' }, { t: 'Por qué no entra', a: 'l', w: '34%' }],
+    columnas: [{ t: d.txt.Uno, a: 'l', w: '38%', partir: true }, { t: 'Bultos', a: 'r', w: '14%' }, { t: 'Con precio', a: 'r', w: '14%' }, { t: 'Por qué no entra', a: 'l', w: '34%' }],
     filas: d.afuera.map((a) => ({ clave: a.clave, clase: 'cpr-at-afuera', celdas: [
       { h: '<a class="cpr-at-cli" data-clave="' + esc(a.clave) + '">' + esc(a.nombre) + '</a>', tip: a.nombre }, fmtNum(a.q), fmtNum(a.qP),
       { t: a.motivo, tip: a.motivo }] })),
     ancho,
   }) : '';
+  const T = d.txt;
   let titulo, txt;
   if (!d.hayRemitos) {
     titulo = 'No hay remitos para explicar';
     txt = 'No hay remitos en lo que se está mirando. Probá con otras fechas u otra familia.';
   } else if (!(d.general.qP > 0)) {
     titulo = 'Todavía no hay precios para explicar';
-    txt = 'Hay ' + d.afuera.length + (d.afuera.length === 1 ? ' cliente' : ' clientes') + ' con remitos, pero todo está sin precio todavía (consignación sin liquidar). Esta herramienta explica precios: hace falta mercadería con precio.';
+    txt = 'Hay ' + d.afuera.length + ' ' + (d.afuera.length === 1 ? T.uno : T.varios) + ' con remitos, pero todo está sin precio todavía (consignación sin liquidar). Esta herramienta explica precios: hace falta mercadería con precio.';
   } else if (d.afuera.filter((a) => a.qP > 0).length <= 1) {
-    titulo = 'Hace falta más de un cliente con precio';
-    txt = 'Para explicar por qué un cliente paga distinto hay que tener con quién compararlo, y en lo que se está mirando hay un solo cliente con precio.';
+    titulo = T.cl ? 'Hacen falta al menos dos clusters con precio' : 'Hace falta más de un cliente con precio';
+    txt = T.cl
+      ? 'Para explicar por qué un cluster paga distinto hay que tener con quién compararlo: clientes con precio afuera de él. En lo que se está mirando hay un solo cluster con precio y nadie afuera. Armá otro cluster, o dejá algún cliente afuera (va a aparecer «Sin cluster»).'
+      : 'Para explicar por qué un cliente paga distinto hay que tener con quién compararlo, y en lo que se está mirando hay un solo cliente con precio.';
   } else {
     titulo = 'Nadie se puede comparar';
-    txt = 'Hay clientes con precio, pero ninguno llevó lo mismo ' + d.enMomento + ' que otro. ' + ({
+    txt = 'Hay ' + T.varios + ' con precio, pero ninguno llevó lo mismo ' + d.enMomento + ' que otro. ' + ({
       dia: 'Probá con «la misma semana» o con más fechas.',
       semana: 'Probá con «el mismo mes» o con más fechas.',
       mes: 'Probá con más fechas, o con «todo el período junto» (ahí el momento no se separa).',

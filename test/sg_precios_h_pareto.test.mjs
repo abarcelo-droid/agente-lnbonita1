@@ -228,6 +228,11 @@ test('cómo se lee 5: los tramos son menos de 97, de 97 a 103 y más de 103, con
   assert.equal(d.cruce.C.mas.n, 1);
   // La plata del casillero es la suma de la de cada uno, contra los demás.
   cerca(d.cruce.A.igual.brecha, ['G1', 'G2', 'M'].reduce((s, k) => s + cli(d, k).o.brecha, 0));
+  // Y el casillero lo dice con el verbo que corresponde: el de B que paga más es UNO, los tres A
+  // parecidos son varios.
+  const plata = [...r.svg.matchAll(/>((?:pagó|pagaron) [^<]*)</g)].map((m) => m[1]);
+  assert.ok(plata.some((t) => /^pagó \$/.test(t)), 'un cliente solo: «pagó» · ' + plata.join(' | '));
+  assert.ok(plata.some((t) => /^pagaron \$/.test(t)), 'tres clientes: «pagaron» · ' + plata.join(' | '));
   assert.match(r.tabla, /Paga menos \(menos de 97\)/);
   assert.match(r.svg, />de 97 a 103</);
   assert.ok(PARETO.comoSeLee[4].includes('**' + [M.TRAMO_TXT.menos.d, M.TRAMO_TXT.igual.d, M.TRAMO_TXT.mas.d].join(', ') + '**'));
@@ -702,4 +707,193 @@ test('el recuadro de la clase: lo que no se compara se dice entero o junto, nunc
     assert.ok(txt.length >= 3, 'están los textos');
     for (const t of txt) assert.ok(!t.endsWith('…'), '«' + t + '» cortado a ' + ancho);
   }
+});
+
+// ══ CON CLUSTERS (V1166) ════════════════════════════════════════════════════════════
+// Pablo, 12/12/2026: «agrupar los clientes en distintos clusters... comparar clientes dentro de un
+// cluster o comparar clusters entre sí».
+const CAT_ = () => imp('src/servicios/sg_precios_herramientas.js');
+// Que nada se salga del dibujo, a cualquier ancho (la misma regla del test del ancho).
+function nadaSeSale(r, W) {
+  assert.match(r.svg, new RegExp('^<svg [^>]*width="' + W + '" height="' + r.alto + '"'));
+  for (const m of r.svg.matchAll(/<rect x="([\d.-]+)" y="([\d.-]+)" width="([\d.]+)" height="([\d.]+)"/g)) {
+    if (m[0].includes('transparent')) continue;
+    assert.ok(Number(m[1]) >= -0.5 && Number(m[1]) + Number(m[3]) <= W + 0.5, 'un recuadro se sale a ' + W + ' px');
+  }
+  for (const m of r.svg.matchAll(/<text ([^>]*)>([^<]*)<\/text>/g)) {
+    const atr = (n) => (new RegExp('(?:^| )' + n + '="([^"]*)"').exec(m[1]) || [])[1];
+    if (atr('transform')) continue;
+    const x = Number(atr('x')), ancla = atr('text-anchor') || 'start';
+    const w = A.anchoTexto(m[2].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&'), Number(atr('font-size')));
+    const x0 = ancla === 'end' ? x - w : ancla === 'middle' ? x - w / 2 : x;
+    assert.ok(x0 >= -0.5 && x0 + w <= W + 0.5, '«' + m[2] + '» se sale a ' + W + ' px');
+  }
+}
+
+// La cartera de los clusters: 4 semanas iguales, un producto, bultos por semana:
+//   A 50 a 90 · B 25 a 100 · C 15 a 110 · D 10 a 100.
+const CL4 = semanas(4, [['A', 50, 90], ['B', 25, 100], ['C', 15, 110], ['D', 10, 100]]);
+
+test('con clusters: cada barra es un cluster con lo de sus clientes, y su precio es contra los clientes de afuera', () => {
+  // Cluster 1 «Grandes» = {A}; cluster 2 «Medianos» = {B, C}; D no está en ninguno («Sin cluster»).
+  // Por semana: Grandes 50, Medianos 40, Sin cluster 10 (de 100): 50%, 40%, 10%; sumado 50, 90, 100.
+  //   A: Grandes y Medianos (Medianos cruza el 80%); B: Sin cluster (cruza el 95%).
+  // El precio de cada cluster, contra los clientes de AFUERA (por semana):
+  //   Grandes: 4.500 contra 50 × (2.500 + 1.650 + 1.000) ÷ 50 = 50 × 103 = 5.150 → 87,38.
+  //   Medianos: 4.150 contra 40 × (4.500 + 1.000) ÷ 60 = 3.666,67 → 113,18.
+  //   Sin cluster: 1.000 contra 10 × (4.500 + 2.500 + 1.650) ÷ 90 = 961,11 → 104,05.
+  // La clase A (A, B, C) contra la B (D): 8.650 contra 90 × 100 = 9.000 → 96,11.
+  const cl = [{ id: 1, nombre: 'Grandes', claves: ['A'] }, { id: 2, nombre: 'Medianos', claves: ['B', 'C'] }];
+  const { d, r } = correr(CL4, { unidad: 'clusters', clusters: cl }, { volumen: 'bultos' });
+  assert.deepEqual(d.clientes.map((c) => c.clave + ' ' + c.clase), ['cl:1 A', 'cl:2 A', 'cl:sin B']);
+  assert.deepEqual(d.clientes.map((c) => c.nombre), ['Grandes', 'Medianos', 'Sin cluster']);
+  assert.deepEqual(d.clientes.map((c) => Math.round(c.s * 100)), [50, 40, 10]);
+  cerca(cli(d, 'cl:1').o.indice, 4500 / 5150 * 100);
+  cerca(cli(d, 'cl:2').o.indice, 4150 / (40 * 5500 / 60) * 100);
+  cerca(cli(d, 'cl:sin').o.indice, 1000 / (10 * 8650 / 90) * 100);
+  cerca(d.deClase.A.indice, 8650 / 9000 * 100);
+  assert.equal(cli(d, 'cl:2').nClientes, 2);
+  // Los textos hablan de clusters, y cada barra abre la ficha del cluster.
+  assert.match(r.svg, /Pareto de 3 clusters: 2 hacen el 80% del volumen/);
+  assert.match(r.svg, /data-clave="cl:2"/);
+  assert.match(r.tabla, /<th[^>]*>Cluster<\/th>/);
+  assert.match(r.tabla, /Total: 3 clusters/);
+  assert.equal(r.kpis[0].v, '2 clusters');
+  assert.ok(A.escTip('Cluster de 2 clientes con remitos').length && r.svg.includes(A.escTip('Medianos\nCluster de 2 clientes con remitos')), 'el globito dice cuántos clientes junta');
+  assert.ok(!r.avisos.some((t) => /100% es lo de/.test(t)), 'con todos elegidos no queda nadie afuera');
+  for (const W of [320, 360, 720, 1400, 1800]) nadaSeSale(correr(CL4, { unidad: 'clusters', clusters: cl }, { volumen: 'bultos' }, W).r, W);
+  // Un cluster sin precio para comparar (E, todo en consignación) también dice cuántos clientes junta.
+  const conE = CL4.concat(semanas(4, [['E', 5, 0]]).map((r) => ({ ...r, total: 0 })));
+  const e = correr(conE, { unidad: 'clusters', clusters: cl.concat([{ id: 3, nombre: 'Consigna', claves: ['E'] }]) }, { volumen: 'bultos' });
+  assert.equal(cli(e.d, 'cl:3').estado, 'sin');
+  assert.ok(e.r.svg.includes(A.escTip('Consigna\nCluster de 1 cliente con remitos\n20 bultos remitidos (0 con precio)')));
+  assert.ok(e.r.svg.includes(A.escTip('Sin precio comparable: todo sin precio todavía')));
+});
+
+test('con clusters que comparten un cliente: no se dibuja la escalera, se dice cuáles se pisan y cuántos clientes comparten', () => {
+  // A paga 120, B 100, C 80 y D 100: 10 bultos cada uno, la misma semana. «Uno» = {A, B} y
+  // «Dos» = {B, C}: comparten B. D, «Sin cluster».
+  // Cada cluster por su lado, contra los 40 bultos de los clusters elegidos (cada cliente UNA vez,
+  // no 20 + 20 + 10 = 50): Uno 20 → 50%, Dos 20 → 50%, Sin cluster 10 → 25%. Suman 125%: por eso no hay escalera.
+  // Y ninguno se compara contra sí mismo (B no está en «los demás» de ninguno de los dos):
+  //   Uno: 2.200 contra 20 × (800 + 1.000) ÷ 20 = 1.800 → 122,2 · Dos: 1.800 contra 20 × 110 = 2.200 → 81,8
+  //   Sin cluster: 1.000 contra 10 × (1.200 + 1.000 + 800) ÷ 30 = 1.000 → 100.
+  const F4 = [R({ cliente: 'A', precio: 120 }), R({ cliente: 'B', precio: 100 }), R({ cliente: 'C', precio: 80 }), R({ cliente: 'D', precio: 100 })];
+  const cl = [{ id: 1, nombre: 'Uno', claves: ['A', 'B'] }, { id: 2, nombre: 'Dos', claves: ['B', 'C'] }];
+  const { d, r } = correr(F4, { unidad: 'clusters', clusters: cl }, { volumen: 'bultos' });
+  assert.deepEqual(d.pisados.map((p) => [p.a, p.b, p.n]), [['cl:1', 'cl:2', 1]]);
+  assert.equal(d.compartidos, 1);
+  assert.ok(!r.svg, 'no hay escalera');
+  assert.equal(r.vacio.titulo, 'Los clusters elegidos se pisan: no se puede leer como Pareto');
+  assert.ok(r.vacio.texto.startsWith('«Uno» y «Dos» comparten 1 cliente. Un cliente que está en dos clusters sumaría dos veces y la escalera pasaría del 100%'));
+  assert.equal(d.xElegidos, 40);
+  // (Uno y Dos empatan: van por nombre.)
+  assert.deepEqual(d.cada.map((c) => c.clave + ' ' + c.s), ['cl:2 0.5', 'cl:1 0.5', 'cl:sin 0.25']);
+  const idx = Object.fromEntries(d.cada.map((c) => [c.clave, c.o.indice]));
+  cerca(idx['cl:1'], 2200 / 1800 * 100);
+  cerca(idx['cl:2'], 1800 / 2200 * 100);
+  cerca(idx['cl:sin'], 100);
+  assert.match(r.tabla, /Cada cluster por su lado \(no se suman\)/);
+  assert.match(r.tabla, /data-clave="cl:1"/);
+  assert.equal(r.kpis[0].v, '1');
+  // Eligiendo arriba los que no se pisan, la escalera vuelve: el 100% es lo de los elegidos y se
+  // dice quién queda afuera. Uno (A, B: 20) y Sin cluster (D: 10) = 30 → 66,7% y 33,3%. C queda
+  // afuera: 10 de 40 bultos = 25%. Con «Contra: todos», el precio de Uno sigue siendo contra C y D.
+  const e = correr(F4, { unidad: 'clusters', clusters: cl, clustersSel: ['1', 'sin'] }, { volumen: 'bultos' });
+  assert.deepEqual(e.d.pisados, []);
+  assert.deepEqual(e.d.clientes.map((c) => c.clave), ['cl:1', 'cl:sin']);
+  cerca(e.d.clientes[0].s, 2 / 3);
+  cerca(cli(e.d, 'cl:1').o.indice, 2200 / 1800 * 100);
+  assert.ok(e.r.svg.startsWith('<svg'));
+  assert.ok(e.r.avisos.includes('El 100% es lo de **los clusters elegidos**: 1 cliente (25% del volumen de lo que se está mirando) no está en ninguno y no entra en la escalera; en el precio sí cuentan, entre los de afuera de cada cluster.'));
+  for (const W of [320, 1400]) assert.ok(correr(F4, { unidad: 'clusters', clusters: cl }, { volumen: 'bultos' }, W).r.tabla.includes('Uno'));
+});
+
+test('con «Sólo los del cluster X»: la escalera es la de sus clientes, el 100% es lo del cluster y cada uno se compara contra los otros del cluster', () => {
+  // Cluster 1 «Uno» = {A, B, C}; D afuera. Por semana: A 50, B 25, C 15 = 90 → 55,6%, 27,8%, 16,7%;
+  // sumado 55,6, 83,3 (B cruza el 80%), 100 (C cruza el 95%) → A, A, B. D no entra: 10 de 100 = 10%.
+  // El precio, entre ellos (D no cuenta):
+  //   A: 4.500 contra 50 × (2.500 + 1.650) ÷ 40 = 5.187,5 → 86,75
+  //   B: 2.500 contra 25 × (4.500 + 1.650) ÷ 65 = 2.365,38 → 105,69
+  //   C: 1.650 contra 15 × (4.500 + 2.500) ÷ 75 = 1.400 → 117,86
+  const cl = [{ id: 1, nombre: 'Uno', claves: ['A', 'B', 'C'] }];
+  const { d, r } = correr(CL4, { base: 'c:1', clusters: cl }, { volumen: 'bultos' });
+  assert.deepEqual(d.clientes.map((c) => c.clave + ' ' + c.clase), ['A A', 'B A', 'C B']);
+  cerca(d.tot, 360);
+  cerca(cli(d, 'A').s, 200 / 360);
+  cerca(cli(d, 'A').o.indice, 4500 / 5187.5 * 100);
+  cerca(cli(d, 'B').o.indice, 2500 / (25 * 6150 / 65) * 100);
+  cerca(cli(d, 'C').o.indice, 1650 / 1400 * 100);
+  assert.ok(!d.clientes.some((c) => c.estado === 'noEleg'), 'D no está en gris: no está');
+  assert.ok(r.avisos.includes('Se mira **sólo el cluster «Uno»**: el volumen, las clases y el precio son de sus 3 clientes, y cada uno se compara contra los otros del cluster. El otro cliente (10% del volumen de lo que se está mirando) no entra en ninguna cuenta.'));
+  assert.match(r.svg, /Pareto de 3 clientes/);
+  // El motivo verdadero de uno sin con quién: E lleva uva, y en el cluster nadie más (D sí, pero no cuenta).
+  const conE = CL4.concat(semanas(4, [['E', 5, 100], ['D', 5, 100]], { familia: 'UVA', producto: 'RED', envase: 'CAJA 8 KG' }));
+  const e = correr(conE, { base: 'c:1', clusters: [{ id: 1, nombre: 'Uno', claves: ['A', 'B', 'C', 'E'] }] }, { volumen: 'bultos' });
+  assert.equal(cli(e.d, 'E').estado, 'sin');
+  assert.equal(cli(e.d, 'E').motivo, 'ningún otro del cluster «Uno» llevó lo mismo la misma semana');
+  // Con «sólo los elegidos» a mano, en cambio, sigue como siempre: D está, en gris.
+  const m = correr(CL4, { base: 'elegidos', seguidos: ['A', 'B', 'C'] }, { volumen: 'bultos' });
+  assert.equal(cli(m.d, 'D').estado, 'noEleg');
+  cerca(cli(m.d, 'A').o.indice, cli(d, 'A').o.indice);
+});
+
+test('con clusters y ninguno armado, se dice que todavía no hay clusters; con clusters armados, la herramienta los sabe comparar', async () => {
+  const CAT = await CAT_();
+  const sin = CAT.correrHerramienta('pareto', CL4, { unidad: 'clusters', volumen: 'bultos' }, { ancho: 900, clusters: [] });
+  assert.equal(sin.sinClusters, 'ninguno');
+  assert.equal(sin.vacio.titulo, 'Todavía no hay clusters');
+  assert.ok(!sin.svg);
+  assert.deepEqual(PARETO.unidades, ['clientes', 'clusters']);
+  assert.deepEqual(CAT.catalogo().herramientas.find((h) => h.id === 'pareto').unidades, ['clientes', 'clusters']);
+  const con = CAT.correrHerramienta('pareto', CL4, { unidad: 'clusters', volumen: 'bultos' }, { ancho: 900, clusters: [{ id: 7, nombre: 'Súper', claves: ['A', 'B'] }] });
+  assert.equal(con.sinClusters, undefined);
+  assert.equal(con.unidad, 'clusters');
+  assert.deepEqual(con.unidades.map((u) => u.clave + ' ' + u.clientes), ['cl:7 2', 'cl:sin 2']);
+  assert.match(con.svg, /data-clave="cl:7"/);
+});
+
+// ── REVISIÓN ADVERSARIA DE CLUSTERS (V1166) ─────────────────────────────────────────
+// Dos caminos de clusters que no tenían un test propio.
+// 1) «Al menos N más» cuenta CLIENTES, no clusters. CL4 (por semana: A 50 a 90, B 25 a 100, C 15 a
+//    110, D 10 a 100) con Big = {A, B} y Mid = {C}; D, «Sin cluster». Volumen: Big 75%, Mid 90%
+//    (cruza el 80: A), Sin cluster 100% (cruza el 95: B). Con «al menos 3 más»:
+//      · la clase B (D) contra la A: los de la A son 3 clientes (A, B, C) en 2 clusters → alcanza.
+//        D paga 100 contra (4.500 + 2.500 + 1.650) ÷ 90 = 96,11 → 104,05. Contando clusters (2) no
+//        alcanzaría.
+//      · la clase A contra la B: un solo cliente (D) → no alcanza: sin índice.
+// 2) Por familia, el renglón va a SU cluster: con DURAZNO (C 5 y D 20 por semana), en DAMASCO Big
+//    lleva 300 de 400 bultos (75%) y en DURAZNO «Sin cluster» 80 de 100 (80%). Mid es A en DAMASCO
+//    (cruza el 80) pero B en el total (Big 300, Sin cluster 120, Mid 80 de 500): «A en una familia
+//    sin ser A en el total». Con sólo Big y Mid elegidos (Contra: todos), «Sin cluster» no entra en
+//    la escalera de ninguna familia: DAMASCO 360 (Big 83,3%) y DURAZNO 20 (Mid, 100%).
+test('con clusters, «al menos N más» cuenta clientes, y por familia cada renglón va a su cluster de la escalera', () => {
+  const cl = [{ id: 1, nombre: 'Big', claves: ['A', 'B'] }, { id: 2, nombre: 'Mid', claves: ['C'] }];
+  const { d } = correr(CL4, { unidad: 'clusters', clusters: cl, minOtros: 3 }, { volumen: 'bultos' });
+  assert.deepEqual(d.clientes.map((c) => c.clave + ' ' + c.clase), ['cl:1 A', 'cl:2 A', 'cl:sin B']);
+  cerca(d.deClase.B.indice, 1000 / (10 * 8650 / 90) * 100);
+  assert.equal(d.deClase.A.indice, null);
+  const F2 = CL4.concat(semanas(4, [['C', 5, 100], ['D', 20, 100]], { familia: 'DURAZNO', producto: 'X', envase: 'X' }));
+  const g = correr(F2, { unidad: 'clusters', clusters: cl }, { volumen: 'bultos' }).d;
+  assert.equal(g.dim, 'familia');
+  const dam = g.grupos.find((x) => x.g === 'DAMASCO'), dur = g.grupos.find((x) => x.g === 'DURAZNO');
+  assert.deepEqual([dam.tot, dam.n, dam.mayor.clave, dam.mayor.nombre], [400, 3, 'cl:1', 'Big']);
+  cerca(dam.mayor.s, 0.75);
+  assert.deepEqual([...dam.letras], [['cl:1', 'A'], ['cl:2', 'A'], ['cl:sin', 'B']]);
+  assert.deepEqual(dam.nuevosA, ['cl:2']);
+  assert.deepEqual([dur.tot, dur.n, dur.mayor.clave], [100, 2, 'cl:sin']);
+  cerca(dur.mayor.s, 0.8);
+  const e = correr(F2, { unidad: 'clusters', clusters: cl, clustersSel: ['1', '2'] }, { volumen: 'bultos' }).d;
+  assert.deepEqual(e.grupos.map((x) => [x.g, x.tot, x.n, x.mayor.clave]), [['DAMASCO', 360, 2, 'cl:1'], ['DURAZNO', 20, 1, 'cl:2']]);
+});
+
+// «Sólo los del cluster X» con un cluster de UN cliente con remitos (Solo = {A, ZZZ}; ZZZ no vendió):
+// no es «sus 1 cliente, y cada uno se compara contra los otros»: es su único cliente, sin con quién.
+// Los de afuera: B, C y D, 50 de 100 bultos por semana = 50%.
+test('«Sólo los del cluster X» con un solo cliente con remitos: se dice en singular y sin «cada uno contra los otros»', () => {
+  const { d, r } = correr(CL4, { base: 'c:5', clusters: [{ id: 5, nombre: 'Solo', claves: ['A', 'ZZZ'] }] }, { volumen: 'bultos' });
+  assert.deepEqual(d.clientes.map((c) => c.clave + ' ' + c.estado), ['A sin']);
+  const av = r.avisos.find((a) => a.startsWith('Se mira **sólo el cluster «Solo»**'));
+  assert.equal(av, 'Se mira **sólo el cluster «Solo»**: el volumen, las clases y el precio son de su único cliente con remitos, y no hay otro del cluster con quién comparar su precio. Los otros 3 clientes (50% del volumen de lo que se está mirando) no entran en ninguna cuenta.');
+  assert.ok(r.avisos.includes('**1 cliente del cluster** no tiene remitos en lo que se está mirando: ZZZ.'));
 });

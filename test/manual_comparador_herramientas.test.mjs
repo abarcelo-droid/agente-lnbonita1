@@ -32,6 +32,28 @@ const seccion = (titulo) => {
 };
 
 const AFIRMACIONES = {
+  "matriz": {
+    "titulo": "La matriz con clusters",
+    "archivoTest": "test/sg_precios_h_matriz.test.mjs",
+    "frases": [
+      {
+        "frase": "Con «Comparar: Clusters», cada punto es un cluster: su volumen es el de sus clientes juntos, y su precio se compara contra los clientes que no están en él.",
+        "test": "con clusters, cada punto es un cluster contra los clientes de afuera, y la línea del volumen se calcula entre los clusters del dibujo"
+      },
+      {
+        "frase": "Con clusters, la línea del volumen parte a los clusters que se ven en el dibujo. Un cluster que no se puede comparar no la mueve.",
+        "test": "con clusters, cada punto es un cluster contra los clientes de afuera, y la línea del volumen se calcula entre los clusters del dibujo"
+      },
+      {
+        "frase": "Si un cliente está en dos clusters, su volumen cuenta en los dos y la pantalla lo avisa. En el precio, ningún cluster se compara contra sí mismo, y el «% del volumen» cuenta a cada cliente una sola vez.",
+        "test": "dos clusters que comparten un cliente: ninguno se compara contra sí mismo, cada renglón cuenta una vez, y el volumen del compartido cuenta en los dos"
+      },
+      {
+        "frase": "Con «Contra: Sólo los del cluster X», cada cliente del cluster se compara con los otros del mismo cluster. Los demás clientes no entran en la cuenta.",
+        "test": "«Sólo los del cluster X»: sus clientes se comparan entre ellos, y los de afuera no entran en la cuenta"
+      }
+    ]
+  },
   "embudo": {
     "titulo": "Embudo de confianza",
     "archivoTest": "test/sg_precios_h_embudo.test.mjs",
@@ -93,6 +115,26 @@ const AFIRMACIONES = {
       {
         "frase": "Una nota dice cuántos clientes pueden caer afuera del 95% por pura casualidad (con 40 clientes, unos 2) y cuántos están afuera del 99,8%.",
         "test": "con muchos clientes, alguno cae afuera del 95% por casualidad: se dice cuántos, y cuántos afuera del 99,8%"
+      },
+      {
+        "frase": "Con «Comparar: Clusters», cada punto del embudo es un cluster, contra los clientes de afuera de él.",
+        "test": "con clusters, cada punto es un cluster contra los clientes de afuera",
+        "ver": "V1166"
+      },
+      {
+        "frase": "Con clusters, el embudo nunca es más angosto que la casualidad de los clientes: aunque haya pocos clusters, se mide en los clientes si los productos de una misma semana suben y bajan juntos.",
+        "test": "con clusters, la casualidad nunca es más chica que la de los clientes: el ajuste por semanas se mide también en ellos",
+        "ver": "V1166"
+      },
+      {
+        "frase": "Con «Contra: Sólo los del cluster X», cada cliente del cluster se mide contra los otros del cluster. Si el cluster tiene un solo cliente con remitos, la pantalla dice que hacen falta al menos dos.",
+        "test": "«Sólo los del cluster X»: sus clientes se comparan entre ellos, y los de afuera no entran en la cuenta",
+        "ver": "V1166"
+      },
+      {
+        "frase": "Sin ningún cluster armado, la pantalla lo dice. Con un solo cluster que tiene a todos los clientes, avisa que para comparar hacen falta al menos dos clusters.",
+        "test": "sin clusters armados, o con uno solo que tiene a todos: se dice, y no se inventan números",
+        "ver": "V1166"
       }
     ]
   },
@@ -151,6 +193,26 @@ const AFIRMACIONES = {
       {
         "frase": "Las notas nombran las filas todas rojas (ese cliente paga menos en todo: es tema de sus condiciones) y las todas verdes. También nombran las columnas casi todas rojas.",
         "test": "las notas nombran las filas todas rojas y las columnas casi todas rojas"
+      },
+      {
+        "frase": "Con «Comparar: Clusters», cada fila del mapa de calor es un cluster. Cada casillero es lo que pagaron sus clientes contra lo que pagaron por lo mismo los clientes que no están en él.",
+        "test": "clusters: cada fila es un cluster, comparado contra los clientes que no están en él",
+        "ver": "V1166"
+      },
+      {
+        "frase": "Un cliente que está en dos clusters cuenta en los dos, pero nunca se compara contra sí mismo, y en lo remitido de cada producto cuenta una sola vez.",
+        "test": "clusters: dos clusters que comparten un cliente, ninguno se compara contra sí mismo y cada renglón cuenta una vez",
+        "ver": "V1166"
+      },
+      {
+        "frase": "Con «Contra: sólo los del cluster X» se ven sólo los clientes de ese cluster, cada uno contra los otros del mismo cluster. Los de afuera no entran, y un aviso dice cuántos son.",
+        "test": "adentro de un cluster («Sólo los del cluster X»): cada cliente contra los otros del mismo cluster, y los de afuera no entran",
+        "ver": "V1166"
+      },
+      {
+        "frase": "Si todavía no armaste ningún cluster, te lo dice. Si armaste uno solo con todos los clientes, te pide otro, o que dejes algún cliente afuera: ése aparece como «Sin cluster».",
+        "test": "clusters: sin clusters armados lo dice, y con un solo cluster que junta a todos pide otro",
+        "ver": "V1166"
       }
     ]
   },
@@ -209,6 +271,26 @@ const AFIRMACIONES = {
       {
         "frase": "El que no se puede comparar va a la tabla con su motivo verdadero: «ningún otro elegido llevó lo mismo», «los demás que llevaron lo mismo todavía no tienen precio», «nunca hubo N clientes más con precio» o «nadie más llevó lo mismo».",
         "test": "el motivo de los que quedan afuera es LA razón: con los elegidos, con los demás sin precio, con «al menos N»"
+      },
+      {
+        "frase": "Con «Comparar: Clusters», cada barra es un cluster contra los clientes de afuera de él. «Todos juntos» se arma con los clientes, y el número de cada cluster sale de sus clientes juntos.",
+        "test": "con clusters, cada barra es un cluster contra los clientes de afuera, y «todos juntos» se arma con los clientes",
+        "ver": "V1166"
+      },
+      {
+        "frase": "Si un cliente está en dos clusters, su plata cuenta en los dos: la plata de más y de menos de los clusters no se suma como si fueran clientes distintos, y la pantalla lo avisa.",
+        "test": "dos clusters que comparten un cliente: ninguno contra sí mismo, cada renglón cuenta una vez, y la plata del compartido se avisa",
+        "ver": "V1166"
+      },
+      {
+        "frase": "El margen de error de un cluster nunca es más angosto que lo que permite la casualidad de sus clientes: un cluster que paga parejo pero que está armado con clientes que suben y bajan va hueco.",
+        "test": "con clusters, el margen de cada fórmula nunca es más angosto que la casualidad de los clientes",
+        "ver": "V1166"
+      },
+      {
+        "frase": "Con «Contra: Sólo los del cluster X», los clientes del cluster se ordenan comparándose sólo entre ellos, y la nota dice cuántos quedaron sin medir.",
+        "test": "«Sólo los del cluster X»: sus clientes se comparan entre ellos, y los de afuera no entran en la cuenta",
+        "ver": "V1166"
       }
     ]
   },
@@ -282,6 +364,21 @@ const AFIRMACIONES = {
           "«todo el período junto»: el momento no se puede separar (da cero) y se avisa",
           "el aviso del mes y del período lo da la herramienta (avisaMomento), más preciso, y una sola vez"
         ]
+      },
+      {
+        "frase": "Con clusters, cada renglón es un cluster: lo que pagaron sus clientes por bulto contra lo que pagaron los clientes de afuera, partido en mezcla, momento y precio, que suman exacto la diferencia.",
+        "test": "clusters: cada renglón es un cluster, y su diferencia por bulto se parte contra los clientes de afuera",
+        "ver": "V1166"
+      },
+      {
+        "frase": "Un cliente que está en dos clusters suma en lo de los dos, pero en «los demás» cuenta una sola vez y nunca contra su propio cluster.",
+        "test": "clusters: dos clusters que comparten un cliente, ninguno se compara contra sí mismo y cada renglón cuenta una vez",
+        "ver": "V1166"
+      },
+      {
+        "frase": "«Mezcla, momento y precio» compara siempre contra todos: «Sólo los del cluster X» no le cambia nada.",
+        "test": "«Sólo los del cluster X» no cambia esta herramienta: compara siempre contra todos",
+        "ver": "V1166"
       }
     ]
   },
@@ -336,6 +433,26 @@ const AFIRMACIONES = {
       {
         "frase": "Si las comparaciones dan la vuelta (A más que B, B más que C y C más que A), se avisa que no se encadenan.",
         "test": "si las comparaciones dan la vuelta (A > B > C > A) se avisa que no se encadenan"
+      },
+      {
+        "frase": "Con «Comparar: Clusters», cada casillero pone cara a cara a dos clusters: lo de cada uno son los remitos de sus clientes, y «Sin cluster» junta a los que no están en ninguno.",
+        "test": "con clusters, cada casillero pone cara a cara a dos clusters: lo de cada uno son los renglones de sus clientes, y «Sin cluster» los que no están en ninguno",
+        "ver": "V1166"
+      },
+      {
+        "frase": "Si un cliente está en los dos clusters, queda afuera de las dos puntas: se compara lo que queda de cada uno, y el globito y la tabla dicen cuántos clientes quedaron afuera.",
+        "test": "dos clusters que comparten un cliente: queda afuera de las dos puntas, cada renglón cuenta una vez y ningún cluster se compara contra sí mismo",
+        "ver": "V1166"
+      },
+      {
+        "frase": "Si dos clusters tienen los mismos clientes, no queda nada que comparar: el casillero lleva un «=» y se dice.",
+        "test": "si dos clusters tienen los mismos clientes no hay nada que comparar, y se dice",
+        "ver": "V1166"
+      },
+      {
+        "frase": "Con «Contra: sólo los del cluster X», van cara a cara los clientes de ese cluster y nadie de afuera. Si el cluster tiene menos de dos clientes con remitos, se dice.",
+        "test": "«sólo los del cluster X»: van cara a cara los clientes de ese cluster, y nadie de afuera",
+        "ver": "V1166"
       }
     ]
   },
@@ -394,6 +511,21 @@ const AFIRMACIONES = {
       {
         "frase": "Un renglón sin número de partida no entra en esta herramienta (sí en las demás), y se avisa cuántos bultos son.",
         "test": "sin datos, un solo cliente, todo sin precio o sin partida: un cartel que dice por qué"
+      },
+      {
+        "frase": "Con «Comparar: Clusters», cada punto es un cluster, contra lo que pagaron por el mismo lote los clientes que no están en él.",
+        "test": "con clusters, cada punto es un cluster contra lo que pagaron por el mismo lote los clientes que no están en él",
+        "ver": "V1166"
+      },
+      {
+        "frase": "Un cliente que está en dos clusters cuenta una sola vez en el lote. Un lote que llevó un solo cliente no se compara, aunque ese cliente esté en dos clusters.",
+        "test": "dos clusters que comparten un cliente: cuenta una vez en el lote, ningún cluster se compara contra sí mismo, y un lote de un solo cliente no son dos clusters",
+        "ver": "V1166"
+      },
+      {
+        "frase": "Con «Contra: sólo los del cluster X», se comparan los clientes de ese cluster entre ellos. Los demás no entran en la cuenta, y se dice cuántos son.",
+        "test": "«sólo los del cluster X»: los clientes de ese cluster entre ellos; los demás no entran en la cuenta, y se dice",
+        "ver": "V1166"
       }
     ]
   },
@@ -448,6 +580,26 @@ const AFIRMACIONES = {
       {
         "frase": "Con «Contra: sólo los elegidos», los elegidos se comparan entre ellos y los demás no entran en la cuenta (se avisa cuántos).",
         "test": "contra «sólo los elegidos»: se comparan entre ellos y los demás se cuentan en un aviso, no como «afuera»"
+      },
+      {
+        "frase": "Con «Comparar: Clusters», cada línea es un cluster: lo que pagaron sus clientes cada semana contra lo que pagaron los clientes de afuera de él por lo mismo. Un cliente que está en dos clusters cuenta en la línea de los dos, pero nunca se compara contra sí mismo.",
+        "test": "con clusters, cada línea es un cluster: lo que pagaron sus clientes contra los clientes de afuera de él, y un cliente que está en dos nunca se compara contra sí mismo",
+        "ver": "V1166"
+      },
+      {
+        "frase": "Un cluster junta los remitos y lo sin liquidar de todos sus clientes: dos clientes con el mismo número de remito son dos remitos, y una semana va hueca si al cluster entero le falta liquidar más de la mitad.",
+        "test": "con clusters, un remito es del cliente y lo sin liquidar es lo de todos los clientes del cluster",
+        "ver": "V1166"
+      },
+      {
+        "frase": "La línea de un cluster puede verse lisa porque sus clientes se compensan, pero para decir si viene bajando se usa el vaivén de los clientes: así no se llama a un cluster por casualidad.",
+        "test": "un cluster cuyos clientes se compensan puede verse liso, pero su margen de error es el de los clientes",
+        "ver": "V1166"
+      },
+      {
+        "frase": "Con «Contra: Sólo los del cluster X», cada cliente del cluster se compara contra los otros del mismo cluster; los de afuera no entran en la cuenta y se dice cuántos son.",
+        "test": "«Sólo los del cluster X»: cada cliente del cluster contra los otros del mismo cluster, y los de afuera no entran en la cuenta",
+        "ver": "V1166"
       }
     ]
   },
@@ -506,6 +658,21 @@ const AFIRMACIONES = {
       {
         "frase": "Si no hay con qué armar un corredor (un solo cliente, todo sin precio o ninguna semana con otros 4 clientes con precio que sumen 30 bultos), la pantalla lo dice. La tabla muestra igual a cada cliente con su motivo verdadero: si faltaron clientes o si faltaron bultos.",
         "test": "casos borde: sin remitos, un solo cliente, todo sin precio y nadie con 4 más"
+      },
+      {
+        "frase": "Con «Comparar: Clusters», a cada cluster se lo juzga con el corredor de los clientes de afuera de él. Un cliente que está en dos clusters nunca entra en el corredor de un cluster suyo, y en el de los otros cuenta una sola vez.",
+        "test": "con clusters, a cada cluster se lo juzga con el corredor de los clientes de afuera de él: un cliente que está en dos nunca entra en el corredor de un cluster suyo, y en el de los otros cuenta una vez",
+        "ver": "V1166"
+      },
+      {
+        "frase": "En las fichas de arriba cada bulto cuenta una sola vez: lo de un cliente que está en dos clusters se reparte mitad y mitad. En la barra de cada cluster va entero.",
+        "test": "con clusters, en las fichas de arriba cada renglón cuenta una sola vez: lo de un cliente de dos clusters se reparte entre los dos",
+        "ver": "V1166"
+      },
+      {
+        "frase": "Con «Contra: Sólo los del cluster X», el corredor se arma sólo con lo que pagaron los clientes de ese cluster, y hacen falta 5 o más que lleven lo mismo la misma semana.",
+        "test": "«Sólo los del cluster X»: cada cliente del cluster con el corredor de los otros del mismo cluster, y los de afuera no entran",
+        "ver": "V1166"
       }
     ]
   },
@@ -564,6 +731,26 @@ const AFIRMACIONES = {
       {
         "frase": "Si no hay precios del Mercado Central de esas fechas, la pantalla dice qué botón apretar y qué período traer.",
         "test": "sin precios del Mercado Central: se dice qué apretar y qué período traer"
+      },
+      {
+        "frase": "Con «Comparar: Clusters», cada fila es un cluster: el punto es lo que pagaron sus clientes y la rayita gris es lo que cobraron, por lo mismo, los clientes que no están en ese cluster.",
+        "test": "con clusters: el punto es lo de sus clientes y la rayita gris lo que cobraron los clientes de afuera del cluster; ninguno contra sí mismo y cada renglón una vez",
+        "ver": "V1166"
+      },
+      {
+        "frase": "Si un cliente está en dos clusters, suma en los dos, pero nunca entra en «el resto» de ninguno de ellos: un cluster nunca se compara contra sí mismo, y en la cartera ese cliente cuenta una sola vez.",
+        "test": "con clusters: el punto es lo de sus clientes y la rayita gris lo que cobraron los clientes de afuera del cluster; ninguno contra sí mismo y cada renglón una vez",
+        "ver": "V1166"
+      },
+      {
+        "frase": "Los clientes de un cluster no negocian juntos: por eso el margen de error de un cluster nunca es más angosto que el que tendrían sus clientes de a uno.",
+        "test": "con clusters, el margen de error lleva el piso de la casualidad de los clientes",
+        "ver": "V1166"
+      },
+      {
+        "frase": "Con «Sólo los del cluster X», la cartera son los clientes de ese cluster: cada uno se compara contra los otros del mismo cluster, y los demás clientes no entran en ninguna cuenta.",
+        "test": "con «Sólo los del cluster X»: la cartera son sus clientes y cada uno va contra los otros del cluster",
+        "ver": "V1166"
       }
     ]
   },
@@ -676,6 +863,26 @@ const AFIRMACIONES = {
       {
         "frase": "Mide tamaño, no ganancia. Un clic en una barra, en un punto o en un nombre abre la ficha del cliente.",
         "test": "cómo se lee 7: mide tamaño, no ganancia; un clic en una barra, un punto o un nombre abre la ficha"
+      },
+      {
+        "frase": "Con «Comparar: Clusters», cada barra es un cluster con el volumen de todos sus clientes, y «Sin cluster» junta a los que no están en ninguno. Su color es el precio contra los clientes de afuera del cluster.",
+        "test": "con clusters: cada barra es un cluster con lo de sus clientes, y su precio es contra los clientes de afuera",
+        "ver": "V1166"
+      },
+      {
+        "frase": "Si los clusters elegidos comparten algún cliente, la escalera pasaría del 100% y no se dibuja: la pantalla te dice qué clusters se pisan y cuántos clientes comparten, y muestra cada cluster por su lado. Para verlo como Pareto, elegí clusters que no compartan clientes.",
+        "test": "con clusters que comparten un cliente: no se dibuja la escalera, se dice cuáles se pisan y cuántos clientes comparten",
+        "ver": "V1166"
+      },
+      {
+        "frase": "Con «Sólo los del cluster X», la escalera es la de los clientes de ese cluster: el 100% es lo del cluster, y cada uno se compara contra los otros del mismo cluster.",
+        "test": "con «Sólo los del cluster X»: la escalera es la de sus clientes, el 100% es lo del cluster y cada uno se compara contra los otros del cluster",
+        "ver": "V1166"
+      },
+      {
+        "frase": "Si todavía no armaste ningún cluster, la pantalla te avisa que no hay clusters y que mientras tanto compares por clientes.",
+        "test": "con clusters y ninguno armado, se dice que todavía no hay clusters; con clusters armados, la herramienta los sabe comparar",
+        "ver": "V1166"
       }
     ]
   },
@@ -742,6 +949,26 @@ const AFIRMACIONES = {
           "las notas dicen dónde paga de más y de menos, con la plata primero, y contra qué se comparó",
           "la cuenta a mano, otros dos casos: lo que manda el total, lo no comparado fuera de su precio, «contra cuántos» sólo con precio, y el mismo mes contra los elegidos"
         ]
+      },
+      {
+        "frase": "Un clic en un cluster abre su ficha: arriba dice cuántos clientes tiene, y va producto por producto contra los clientes de afuera del cluster.",
+        "test": "ficha de un cluster: dice que es un cluster y cuántos clientes tiene, y va producto por producto contra los de afuera",
+        "ver": "V1166"
+      },
+      {
+        "frase": "En «Sus clientes» ves cuánto pesa cada uno en el volumen del cluster y cuánta plata pone de más o de menos. La de todos suma la del cluster.",
+        "test": "ficha de un cluster: dice qué clientes del cluster pesan más, y su plata suma la del cluster",
+        "ver": "V1166"
+      },
+      {
+        "frase": "Que sus clientes se compensen entre ellos no hace más firme a un cluster: su margen de error nunca es más chico que lo que permite el vaivén de cada cliente.",
+        "test": "ficha de un cluster: no queda más firme que lo que permite el vaivén de sus clientes",
+        "ver": "V1166"
+      },
+      {
+        "frase": "Con «Sólo los del cluster X», la ficha de un cliente lo compara con los otros del mismo cluster. Si el cliente no está en ese cluster, dice «No se lo compara».",
+        "test": "ficha adentro de un cluster («Sólo los del cluster X»): cada cliente contra los otros del mismo cluster",
+        "ver": "V1166"
       }
     ]
   }
@@ -763,7 +990,8 @@ test('cada frase está en la sección de SU herramienta, y el test que la clava 
     assert.ok(sec, id + ': sin sección');
     const src = fs.readFileSync(path.join(RAIZ, x.archivoTest), 'utf8');
     for (const f of x.frases) {
-      assert.ok(sec.includes("+ '<li>" + enFuente(f.frase) + "</li>'"), id + ': el manual ya no dice «' + f.frase.slice(0, 70) + '…»');
+      const ver = f.ver ? '<span class="ver">' + f.ver + '</span> ' : '';
+      assert.ok(sec.includes("+ '<li>" + ver + enFuente(f.frase) + "</li>'"), id + ': el manual ya no dice «' + f.frase.slice(0, 70) + '…»');
       // Una afirmación puede estar clavada por más de un test: tienen que estar todos.
       for (const n of [].concat(f.test)) {
         const hay = ['test(', 't('].some((p) => ["'", '"', '`'].some((q) => src.includes(p + q + n + q)));

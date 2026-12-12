@@ -13,7 +13,7 @@
 // la base importara las herramientas, importar una herramienta sola (como hacen los tests)
 // sería un ciclo.
 
-import { armarContexto, MOMENTOS, BASES, fmtNum } from './sg_precios_analisis.js';
+import { armarContexto, MOMENTOS, BASES, UNIDADES, fmtNum, sinDatos } from './sg_precios_analisis.js';
 import matriz from './sg_precios_h_matriz.js';
 import indice from './sg_precios_h_indice.js';
 import explica from './sg_precios_h_explica.js';
@@ -52,6 +52,14 @@ export const GRUPOS = [
 
 export function herramienta(id) { return POR_ID.get(String(id || '')) || null; }
 
+// Qué sabe comparar cada herramienta: `unidades: ['clientes']` o `['clientes', 'clusters']`
+// (V1166). La que no lo declara, sólo clientes: una herramienta que arma sus cuentas por
+// r.clave, corrida con clusters, mezclaría números de clientes con nombres de clusters.
+export function unidadesDe(h) {
+  const u = Array.isArray(h && h.unidades) ? h.unidades.filter((x) => UNIDADES.some((d) => d.v === x)) : [];
+  return u.length ? u : ['clientes'];
+}
+
 // Lo que el panel necesita para armar la pantalla. La «ficha» no va en la lista: se abre con
 // un clic en un cliente.
 export function catalogo() {
@@ -59,13 +67,27 @@ export function catalogo() {
     grupos: GRUPOS,
     momentos: MOMENTOS,
     bases: BASES,
+    unidades: UNIDADES,
     herramientas: HERRAMIENTAS.map((h) => ({
       id: h.id, titulo: h.titulo, corto: h.corto || h.titulo, grupo: h.grupo, orden: h.orden,
       pendiente: !!h.pendiente, origen: h.origen, pregunta: h.pregunta, comoSeLee: h.comoSeLee || [],
       usa: h.usa || [], controles: h.controles || [], necesita: h.necesita || [],
+      unidades: unidadesDe(h),
     })),
   };
 }
+
+// Lo que se contesta cuando se pide comparar clusters y no se puede. Nunca números mezclados.
+export const SIN_CLUSTERS_TXT = {
+  noSabe: (titulo) => ({
+    titulo: 'Esta herramienta todavía compara de a un cliente',
+    texto: '«' + titulo + '» no sabe comparar clusters todavía. Para usarla, poné «Comparar: Clientes»; para comparar clusters, elegí otra herramienta.',
+  }),
+  ninguno: {
+    titulo: 'Todavía no hay clusters',
+    texto: 'Un cluster es un grupo de clientes con nombre (por ejemplo, «Supermercados»). Armá al menos uno para comparar por clusters; mientras tanto, poné «Comparar: Clientes».',
+  },
+};
 
 // ── LAS OPCIONES DE UNA HERRAMIENTA, LEÍDAS DEL PEDIDO ──────────────────────────────
 // Sólo valen las que la herramienta declara, y sólo con los valores que declara. Lo que no
@@ -98,12 +120,15 @@ export const AVISO_MOMENTO = {
 
 // ── CORRER UNA HERRAMIENTA ──────────────────────────────────────────────────────────
 // filas: los renglones de sg_precios_remitos (ya acotados a las fechas).
-// pedido: { desde, hasta, familia, producto, momento, base, minOtros, seguidos[], ocultos[], ...controles }
+// pedido: { desde, hasta, familia, producto, momento, base, minOtros, seguidos[], ocultos[],
+//           unidad, clustersSel[], ...controles }
 // fuentes: lo que la herramienta pidió en `necesita` (mcba, kg, condiciones), lo carga la ruta.
-export function correrHerramienta(id, filas, pedido = {}, { ancho = 900, fuentes = {} } = {}) {
+// clusters: los clusters guardados ([{ id, nombre, claves }], sin los borrados), los lee la ruta.
+export function correrHerramienta(id, filas, pedido = {}, { ancho = 900, fuentes = {}, clusters = [] } = {}) {
   const h = herramienta(id);
   if (!h) return { error: 'No existe esa herramienta' };
   const op = opcionesDe(h, pedido);
+  const unidad = pedido.unidad === 'clusters' ? 'clusters' : 'clientes';
   // Lo que la pantalla no muestra no puede cambiar la cuenta: «Comparar en» y «Contra» se esconden
   // en las herramientas que no los declaran en `usa` (cprAnCabeza), y ahí valen los de oficio (la
   // misma semana, contra todos). Si no, una herramienta que llama a comparables() sin decir la base
@@ -116,7 +141,26 @@ export function correrHerramienta(id, filas, pedido = {}, { ancho = 900, fuentes
     base: usa.includes('base') ? pedido.base : undefined,
     minOtros: pedido.minOtros, fuentes,
     raros: pedido.raros === 'dejar' ? 'dejar' : 'sacar',
+    unidad, clusters, clustersSel: pedido.clustersSel,
   });
+  const cabeza = {
+    id: h.id, titulo: h.titulo, pendiente: !!h.pendiente, op,
+    momento: ctx.momento, base: ctx.basePedida, unidad: ctx.unidad,
+    periodo: { desde: ctx.desde, hasta: ctx.hasta },
+    familias: ctx.familias, productos: ctx.productos,
+  };
+  if (ctx.unidad === 'clusters') {
+    cabeza.unidades = ctx.unidades.map((u) => ({ clave: u, nombre: ctx.nombre(u), clientes: ctx.miembros(u).size, elegido: ctx.esSeguido(u) }));
+    // Pedirle clusters a una herramienta que no los sabe hacer, o comparar clusters sin ninguno
+    // armado: se dice, y no se corre nada.
+    if (!unidadesDe(h).includes('clusters')) {
+      const t = SIN_CLUSTERS_TXT.noSabe(h.titulo);
+      return { ...cabeza, ...sinDatos(t.titulo, t.texto), sinClusters: 'no-sabe' };
+    }
+    if (!ctx.clusters.length) {
+      return { ...cabeza, ...sinDatos(SIN_CLUSTERS_TXT.ninguno.titulo, SIN_CLUSTERS_TXT.ninguno.texto), sinClusters: 'ninguno' };
+    }
+  }
   const datos = h.analizar(ctx, op);
   const r = h.dibujar(datos, { ancho, op, ctx });
   // Los precios raros se avisan en TODAS las herramientas, con la regla en una línea: si no se
@@ -134,11 +178,5 @@ export function correrHerramienta(id, filas, pedido = {}, { ancho = 900, fuentes
   if (avMomento) r.avisos = (r.avisos || []).concat(avMomento);
   // El mismo aviso dos veces (la herramienta y el catálogo) se dice una sola.
   if (r.avisos) r.avisos = [...new Set(r.avisos)];
-  return {
-    id: h.id, titulo: h.titulo, pendiente: !!h.pendiente, op,
-    momento: ctx.momento, base: ctx.base,
-    periodo: { desde: ctx.desde, hasta: ctx.hasta },
-    familias: ctx.familias, productos: ctx.productos,
-    ...r,
-  };
+  return { ...cabeza, ...r };
 }

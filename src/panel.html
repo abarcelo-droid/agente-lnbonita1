@@ -3402,6 +3402,7 @@ if ('serviceWorker' in navigator) {
       <div class="ph-s">Cuánto nos paga cada cliente por lo mismo: de la familia al producto, a la semana y al día</div></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-self:center">
       <button class="btn bo bs" onclick="sgManualAbrir('precios')">❓ ¿Cómo se usa?</button>
+      <button class="btn bo bs" onclick="cprClAbrir()" title="Armar grupos de clientes con nombre, para compararlos">🧩 Clusters</button>
       <button class="btn bb" id="cpr-subir-btn" style="display:none" onclick="cprCargaAbrir()">📤 Subir informe de ventas</button>
     </div>
   </div>
@@ -3422,8 +3423,8 @@ if ('serviceWorker' in navigator) {
     #sec-sg-precios .cpr-seg button:last-child{border-right:0}
     #sec-sg-precios .cpr-seg button.on{background:#0a2744;color:#fff;font-weight:600}
     #sec-sg-precios .cpr-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:12px}
-    #sec-sg-precios .cpr-kpi{background:var(--pan,#fff);border:1px solid var(--bor);border-radius:12px;padding:10px 14px}
-    #sec-sg-precios .cpr-kpi b{display:block;font-size:20px;font-variant-numeric:tabular-nums;color:#0f172a;margin-top:2px}
+    #sec-sg-precios .cpr-kpi{background:var(--pan,#fff);border:1px solid var(--bor);border-radius:12px;padding:10px 14px;min-width:0}
+    #sec-sg-precios .cpr-kpi b{display:block;font-size:20px;font-variant-numeric:tabular-nums;color:#0f172a;margin-top:2px;overflow-wrap:anywhere}
     #sec-sg-precios .cpr-kpi small{font-size:11px;color:var(--mut)}
     #sec-sg-precios .cpr-ley{display:flex;gap:14px;flex-wrap:wrap;align-items:center;font-size:11.5px;color:var(--mut);margin:0 0 8px}
     #sec-sg-precios .cpr-ley i{display:inline-block;width:26px;height:12px;border-radius:3px;vertical-align:-2px;margin-right:4px}
@@ -3472,6 +3473,15 @@ if ('serviceWorker' in navigator) {
     #sec-sg-precios:not(.cpr-v-an) .cpr-solo-an{display:none !important}
     #sec-sg-precios .cpr-vista{margin:0 0 10px}
     #sec-sg-precios .cpr-vista button{padding:7px 14px;font-size:12.5px}
+    /* V1166: «Comparar: Clientes | Clusters», al lado de la vista: vale para las dos. */
+    #sec-sg-precios .cpr-arriba{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;margin:0 0 10px}
+    #sec-sg-precios .cpr-arriba .cpr-vista{margin:0}
+    #sec-sg-precios .cpr-unidad{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--mut);font-weight:600}
+    #sec-sg-precios .cpr-unidad button{padding:7px 12px;font-size:12.5px}
+    #sec-sg-precios .cpr-an-b.nocl{opacity:.45;border-style:dashed}
+    #sec-sg-precios .cpr-chip-cl small{color:#5b6b85;font-weight:500;font-size:11px}
+    #sec-sg-precios .cpr-cl-vacio{font-size:12.5px;color:var(--mut);line-height:1.5}
+    #sec-sg-precios .cpr-vacio .btn{margin-top:12px}
     #sec-sg-precios .cpr-an-grupo{margin-bottom:10px}
     #sec-sg-precios .cpr-an-grupo:last-child{margin-bottom:0}
     #sec-sg-precios .cpr-an-btns{display:flex;flex-wrap:wrap;gap:6px}
@@ -3533,10 +3543,15 @@ if ('serviceWorker' in navigator) {
   <div id="cpr-aviso" style="font-size:12px;color:var(--mut);margin:6px 0 10px"></div>
   <!-- V1165: dos maneras de mirar lo mismo. El MAPA pone precios uno al lado del otro; el ANÁLISIS
        compara lo mismo contra lo mismo (producto y semana) y ubica a cada cliente. -->
+  <!-- V1166: «Comparar: Clientes | Clusters». Un cluster es un grupo de clientes con nombre (la
+       ventana #cpr-cl-modal los arma). Vale para las dos vistas y se acuerda del último. -->
+  <div class="cpr-arriba">
   <div class="cpr-seg cpr-vista" id="cpr-vista">
     <button data-v="mapa" class="on" onclick="cprVista('mapa')">🗺️ Mapa de precios</button><button data-v="an" onclick="cprVista('an')">📊 Análisis de clientes</button></div>
+  <div class="cpr-unidad"><span>Comparar:</span><div class="cpr-seg" id="cpr-unidad"><button data-u="clientes" class="on" onclick="cprUnidad('clientes')">👤 Clientes</button><button data-u="clusters" onclick="cprUnidad('clusters')">🧩 Clusters</button></div></div>
+  </div>
   <div class="cpr-card">
-    <div class="cpr-lbl"><span class="cpr-solo-mapa">Clientes a comparar</span><span class="cpr-solo-an">Clientes elegidos: en el análisis entran todos, y éstos van con su nombre</span></div>
+    <div class="cpr-lbl" id="cpr-chips-lbl"><span class="cpr-solo-mapa">Clientes a comparar</span><span class="cpr-solo-an">Clientes elegidos: en el análisis entran todos, y éstos van con su nombre</span></div>
     <div class="cpr-chips" id="cpr-chips"></div>
     <div class="cpr-f">
       <div class="cpr-solo-mapa"><label>Familia</label><select id="cpr-familia" onchange="cprPintar()"><option value="">Todas</option></select></div>
@@ -10998,8 +11013,8 @@ if ('serviceWorker' in navigator) {
   <style>
     #cpr-ficha-modal .cpr-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin:0 0 12px}
     #cpr-ficha-modal .cpr-kpis:empty{display:none}
-    #cpr-ficha-modal .cpr-kpi{background:var(--pan,#fff);border:1px solid var(--bor);border-radius:12px;padding:10px 14px}
-    #cpr-ficha-modal .cpr-kpi b{display:block;font-size:19px;font-variant-numeric:tabular-nums;color:#0f172a;margin-top:2px}
+    #cpr-ficha-modal .cpr-kpi{background:var(--pan,#fff);border:1px solid var(--bor);border-radius:12px;padding:10px 14px;min-width:0}
+    #cpr-ficha-modal .cpr-kpi b{display:block;font-size:19px;font-variant-numeric:tabular-nums;color:#0f172a;margin-top:2px;overflow-wrap:anywhere}
     #cpr-ficha-modal .cpr-kpi small{font-size:11px;color:var(--mut)}
     #cpr-ficha-modal .cpr-kpi-mas b{color:#0d9488}
     #cpr-ficha-modal .cpr-kpi-menos b{color:#dc2626}
@@ -11067,6 +11082,76 @@ if ('serviceWorker' in navigator) {
     <div id="cpr-mcba-res"></div>
     <div style="display:flex;justify-content:flex-end;margin-top:14px">
       <button class="btn bo" onclick="closeMB('cpr-mcba-modal')">Cerrar</button>
+    </div>
+  </div>
+</div>
+
+<!-- ══ COMPARADOR · LOS CLUSTERS DE CLIENTES (V1166) ═════════════════════════════════
+     Una ventana porque se arma algo. Un cluster es un grupo de clientes con nombre, guardado para
+     todos; un cliente puede estar en varios. Cada cambio se guarda en el momento (no hay un Guardar
+     que se pueda olvidar), así que no se cierra al clic afuera ni al guardar: se sale con la × o con
+     Cerrar. El que sólo puede ver la mira sin poder cambiar nada. -->
+<div class="ab-modal-overlay" id="cpr-cl-modal">
+  <style>
+    #cpr-cl-modal .cpr-cl-grid{display:grid;grid-template-columns:minmax(0,250px) minmax(0,1fr);gap:16px;align-items:start}
+    #cpr-cl-modal .cpr-cl-lbl{font-size:11px;color:var(--mut);font-weight:600;letter-spacing:.02em;text-transform:uppercase;margin:0 0 6px}
+    #cpr-cl-modal .cpr-cl-it{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;box-sizing:border-box;text-align:left;
+      border:1px solid var(--bor);background:var(--pan,#fff);border-radius:8px;padding:7px 10px;margin:0 0 6px;cursor:pointer;font-size:12.5px;color:#0f172a}
+    #cpr-cl-modal .cpr-cl-it span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;font-weight:600}
+    #cpr-cl-modal .cpr-cl-it small{color:var(--mut);white-space:nowrap;flex:none}
+    #cpr-cl-modal .cpr-cl-it.on{background:#0a2744;border-color:#0a2744;color:#fff}
+    #cpr-cl-modal .cpr-cl-it.on small{color:#cbd5e1}
+    #cpr-cl-modal .cpr-cl-nota{font-size:11.5px;color:var(--mut);padding:4px 2px;line-height:1.45}
+    #cpr-cl-modal .cpr-cl-nuevo{display:flex;gap:6px;margin-top:10px}
+    #cpr-cl-modal input[type=text]{padding:6px 8px;border:1px solid var(--bor);border-radius:6px;background:var(--bg);font-size:12.5px;min-width:0;box-sizing:border-box}
+    #cpr-cl-modal .cpr-cl-cab{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 10px}
+    #cpr-cl-modal .cpr-cl-chips{display:flex;flex-wrap:wrap;gap:5px;max-height:104px;overflow-y:auto;overflow-x:hidden;margin-bottom:4px}
+    #cpr-cl-modal .cpr-cl-chip{display:inline-flex;align-items:center;gap:4px;max-width:100%;padding:3px 4px 3px 9px;border-radius:999px;
+      background:#eef4ff;border:1px solid #c7d7f7;color:#0a2744;font-size:11.5px;font-weight:600}
+    #cpr-cl-modal .cpr-cl-chip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:220px}
+    #cpr-cl-modal .cpr-cl-chip button{border:0;background:transparent;color:#5b6b85;cursor:pointer;font-size:13px;line-height:1;padding:0 3px}
+    #cpr-cl-modal .cpr-cl-chip button:hover{color:var(--err,#dc2626)}
+    #cpr-cl-modal .cpr-cl-lista{border:1px solid var(--bor);border-radius:8px;max-height:min(48vh,440px);overflow-y:auto;overflow-x:hidden}
+    /* El label y el input de todo el panel vienen en mayúsculas y a lo ancho (las reglas sueltas de arriba): acá no. */
+    #cpr-cl-modal .cpr-cl-cli{display:flex;align-items:center;gap:8px;padding:6px 10px;border-bottom:1px solid var(--bor);font-size:12.5px;cursor:pointer;margin:0;
+      text-transform:none;letter-spacing:normal;color:#0f172a}
+    #cpr-cl-modal .cpr-cl-cli:last-child{border-bottom:0}
+    #cpr-cl-modal .cpr-cl-cli.en{background:#f0f7ff}
+    #cpr-cl-modal .cpr-cl-cli input{flex:none;margin:0;width:auto;padding:0}
+    #cpr-cl-modal .cpr-cl-nuevo .btn{white-space:nowrap;flex:none}
+    #cpr-cl-modal .cpr-cl-n{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    #cpr-cl-modal .cpr-cl-b{flex:none;color:var(--mut);font-size:11px;white-space:nowrap}
+    #cpr-cl-modal .cpr-cl-tags{display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end;max-width:42%;min-width:0}
+    #cpr-cl-modal .cpr-cl-tag{font-size:10.5px;background:#eef2f7;color:#334155;border-radius:999px;padding:1px 7px;white-space:nowrap;
+      max-width:130px;overflow:hidden;text-overflow:ellipsis}
+    #cpr-cl-modal .cpr-cl-tag.este{background:#0a2744;color:#fff}
+    #cpr-cl-modal .cpr-an-aviso{background:#fffbeb;border:1px solid #fde68a;color:#92400e;border-radius:10px;padding:8px 12px;font-size:12.5px;margin-bottom:8px}
+    @media(max-width:720px){ #cpr-cl-modal .cpr-cl-grid{grid-template-columns:minmax(0,1fr)} }
+  </style>
+  <div class="ab-modal" style="width:min(980px,98vw);max-width:98vw;max-height:92vh;overflow-y:auto;overflow-x:hidden;box-sizing:border-box">
+    <div class="mhd"><div class="mht">🧩 Clusters de clientes</div>
+      <button class="mcl" onclick="closeMB('cpr-cl-modal')">×</button></div>
+    <div style="font-size:12.5px;color:var(--mut);margin-bottom:10px">Un cluster es un grupo de clientes con nombre, por ejemplo
+      «Supermercados». Quedan guardados para todos los que usan el comparador, y un cliente puede estar en varios.
+      <b>Cada cambio se guarda en el momento.</b></div>
+    <div class="cpr-an-aviso" id="cpr-cl-solo" style="display:none">Podés mirarlos, pero no cambiarlos: armar clusters pide poder operar el comparador.</div>
+    <div class="cpr-cl-grid">
+      <div>
+        <div class="cpr-cl-lbl">Clusters</div>
+        <div id="cpr-cl-lista"></div>
+        <div class="cpr-cl-nuevo" id="cpr-cl-nuevo"><input type="text" id="cpr-cl-nombre" maxlength="40" placeholder="Nombre del cluster nuevo" style="flex:1 1 auto"
+          onkeydown="if(event.key==='Enter')cprClCrear()"><button class="btn bb bs" onclick="cprClCrear()">＋ Crear</button></div>
+      </div>
+      <div id="cpr-cl-der">
+        <div id="cpr-cl-cab"></div>
+        <input type="text" id="cpr-cl-buscar" placeholder="🔎 Buscar cliente: escribí parte del nombre" oninput="cprClClientes()" autocomplete="off"
+          style="width:100%;margin-bottom:8px">
+        <div class="cpr-cl-lista" id="cpr-cl-clis"></div>
+      </div>
+    </div>
+    <div id="cpr-cl-msg" style="font-size:12px;color:var(--mut);margin-top:10px;min-height:16px"></div>
+    <div style="display:flex;justify-content:flex-end;margin-top:10px">
+      <button class="btn bo" onclick="closeMB('cpr-cl-modal')">Cerrar</button>
     </div>
   </div>
 </div>
@@ -28270,7 +28355,41 @@ SG_MANUAL.precios = { titulo: 'Comparador de precios', html:
   + 'ubicar</b>: va a la tabla como «Afuera», con el motivo.</li>'
   + '<li><b>Tendencia</b> dibuja la recta del precio contra el volumen: si baja, a más volumen se cobra menos, y dice cuánto.</li>'
   + '</ul>'
+  // ── LOS CLUSTERS (V1166) ── Cada frase, con su test en test/manual_comparador_clusters.test.mjs.
+  + '<h3>Clusters <span class="ver">V1166</span></h3>'
+  + '<p>Un <b>cluster</b> es un grupo de clientes con nombre, por ejemplo «Supermercados» o «Verdulerías de Mendoza». '
+  + 'Sirve para comparar grupos enteros entre sí, o a los clientes de un grupo entre ellos.</p>'
+  + '<ul>'
+  + '<li>Se arman con <b>🧩 Clusters</b>, arriba a la derecha: se crea uno con su nombre, y se le ponen y se le sacan clientes tildándolos en la lista, que se filtra mientras se escribe. Cada cambio se guarda en el momento: no hay un botón Guardar.</li>'
+  + '<li>Quedan guardados <b>para todos</b>: los arma uno y los ven todos los que usan el comparador. Armarlos pide poder operar el comparador; el que sólo puede mirar los ve, pero no los cambia.</li>'
+  + '<li>Un cliente puede estar en <b>varios clusters</b>. En la ventana, al lado de cada cliente se ve en cuáles está.</li>'
+  + '<li>Un cluster se borra con <b>🗑️ Borrar cluster</b>, y antes pregunta. Los clientes no se tocan: sólo se deshace el grupo.</li>'
+  + '<li>Con <b>Comparar: Clusters</b>, arriba, cada cluster se compara <b>como si fuera un cliente</b>: lo suyo son los remitos de todos sus clientes juntos. Vale para el Mapa de precios y para el Análisis de clientes, y la pantalla se acuerda de lo último que elegiste.</li>'
+  + '<li>Arriba, donde iban los clientes, van los <b>clusters a comparar</b>. De entrada van todos; los que sacás quedan afuera también la próxima vez.</li>'
+  + '<li>Un cluster se compara <b>contra los clientes que no están en él</b>. Si un cliente está en dos clusters, cuenta en lo suyo de los dos; en lo de los demás cuenta una sola vez, y ningún cluster se compara contra sí mismo.</li>'
+  + '<li><b>Sin cluster</b> junta a los clientes que no están en ningún cluster, si hay alguno, y se compara como uno más. Así, «Supermercados contra el resto» sale armando un solo cluster.</li>'
+  + '<li>Con <b>Contra: sólo los clusters elegidos</b>, los demás son sólo los clientes de los clusters elegidos.</li>'
+  + '<li>Para comparar <b>clientes dentro de un cluster</b>: con «Comparar: Clientes», en «Contra» elegí <b>Sólo los del cluster</b> y su nombre. Cada cliente del cluster se compara contra los otros del mismo cluster, y los de afuera no entran en la cuenta.</li>'
+  + '<li>Cuando una herramienta pone dos clusters <b>cara a cara</b>, uno contra el otro, los clientes que están en los dos quedan afuera de las dos puntas, y se dice cuántos son.</li>'
+  + '<li>Un clic en un cluster abre su <b>ficha</b>, como la de un cliente.</li>'
+  + '<li>Las herramientas que todavía comparan de a un cliente quedan <b>en gris</b>; si se abre una, lo dice.</li>'
+  + '<li>Con <b>Comparar: Clusters</b>, el título y la pregunta de cada herramienta, su botón y los nombres de los controles dicen «cluster» donde decían «cliente» («Cara a cara entre clusters»), y «Cómo se lee» empieza aclarando que cada punto, barra o fila es un cluster.</li>'
+  + '<li>Si una herramienta no puede dibujar con lo elegido pero tiene algo para mostrar en la tabla —por ejemplo el Pareto con clusters que se pisan—, la tabla se abre sola.</li>'
+  + '<li>Si mientras mirás «Sólo los del cluster» alguien borra ese cluster, la pantalla lo avisa y pasa a <b>Todos los demás clientes</b>, que es contra lo que se hizo la cuenta.</li>'
+  + '<li>En el <b>Mapa de precios</b>, cada columna es un cluster: cada casillero junta lo de todos sus clientes, pesado por bultos, y un clic muestra los remitos con el nombre de cada cliente. El <b>Promedio</b> cuenta cada remito una sola vez, aunque su cliente esté en dos clusters.</li>'
+  + '</ul>'
+  + '<div class="ojo">Un ejemplo. A paga $ 120 el bulto, B $ 100, C $ 80 y D $ 100, diez bultos cada uno del mismo producto '
+  + 'en la misma semana. «Uno» tiene a A y B; «Dos», a B y C; D no está en ninguno. «Uno» paga $ 110 y se compara contra '
+  + 'C y D, que pagan $ 90: índice 122,2. «Dos» paga $ 90 contra A y D, que pagan $ 110: índice 81,8. «Sin cluster» (D) paga '
+  + '$ 100 contra A, B y C, que pagan $ 100: índice 100,0. B está en los dos, pero en lo de los demás de «Sin cluster» cuenta una sola vez.</div>'
   // ── LAS HERRAMIENTAS, UNA POR UNA (V1165) ──
+  + '<h3>La matriz con clusters <span class="ver">V1166</span></h3>'
+  + '<ul>'
+  + '<li>Con «Comparar: Clusters», cada punto es un cluster: su volumen es el de sus clientes juntos, y su precio se compara contra los clientes que no están en él.</li>'
+  + '<li>Con clusters, la línea del volumen parte a los clusters que se ven en el dibujo. Un cluster que no se puede comparar no la mueve.</li>'
+  + '<li>Si un cliente está en dos clusters, su volumen cuenta en los dos y la pantalla lo avisa. En el precio, ningún cluster se compara contra sí mismo, y el «% del volumen» cuenta a cada cliente una sola vez.</li>'
+  + '<li>Con «Contra: Sólo los del cluster X», cada cliente del cluster se compara con los otros del mismo cluster. Los demás clientes no entran en la cuenta.</li>'
+  + '</ul>'
   + '<h3>Embudo de confianza <span class="ver">V1165</span></h3>'
   + '<p><i>¿Qué diferencias de precio son de verdad y cuáles pueden ser casualidad, según cuánta base hay detrás?</i></p>'
   + '<ul>'
@@ -28287,6 +28406,10 @@ SG_MANUAL.precios = { titulo: 'Comparador de precios', html:
   + '<li>Las fichas de arriba dicen cuántos pagan más y cuántos pagan menos de verdad, la plata que pagaron de menos, cuántos pueden ser casualidad (y cuántos quedaron sin veredicto) y la dispersión típica (±%).</li>'
   + '<li>El que no se puede comparar igual va a la tabla, con su motivo: «todo sin precio todavía» o «nadie más llevó lo mismo en el mismo momento». Contra «sólo los elegidos», el motivo es «ningún otro elegido llevó lo mismo».</li>'
   + '<li>Una nota dice cuántos clientes pueden caer afuera del 95% por pura casualidad (con 40 clientes, unos 2) y cuántos están afuera del 99,8%.</li>'
+  + '<li><span class="ver">V1166</span> Con «Comparar: Clusters», cada punto del embudo es un cluster, contra los clientes de afuera de él.</li>'
+  + '<li><span class="ver">V1166</span> Con clusters, el embudo nunca es más angosto que la casualidad de los clientes: aunque haya pocos clusters, se mide en los clientes si los productos de una misma semana suben y bajan juntos.</li>'
+  + '<li><span class="ver">V1166</span> Con «Contra: Sólo los del cluster X», cada cliente del cluster se mide contra los otros del cluster. Si el cluster tiene un solo cliente con remitos, la pantalla dice que hacen falta al menos dos.</li>'
+  + '<li><span class="ver">V1166</span> Sin ningún cluster armado, la pantalla lo dice. Con un solo cluster que tiene a todos los clientes, avisa que para comparar hacen falta al menos dos clusters.</li>'
   + '</ul>'
   + '<h3>Mapa de calor cliente × producto <span class="ver">V1165</span></h3>'
   + '<p><i>Producto por producto, ¿cuánto paga cada cliente contra los demás? El que paga menos, ¿paga menos en todo o en un producto?</i></p>'
@@ -28304,6 +28427,10 @@ SG_MANUAL.precios = { titulo: 'Comparador de precios', html:
   + '<li>Abajo de cada columna dice cuántos clientes se pudieron medir y va del más bajo al más alto. Cuenta a todos los clientes, también a los que no se ven, y deja afuera a los que van en gris. No va un promedio a propósito: da siempre cerca de 100.</li>'
   + '<li>Arriba se ve cuántos clientes y familias se midieron, la familia donde más distinto pagan los clientes y el cliente más parejo y el más desparejo.</li>'
   + '<li>Las notas nombran las filas todas rojas (ese cliente paga menos en todo: es tema de sus condiciones) y las todas verdes. También nombran las columnas casi todas rojas.</li>'
+  + '<li><span class="ver">V1166</span> Con «Comparar: Clusters», cada fila del mapa de calor es un cluster. Cada casillero es lo que pagaron sus clientes contra lo que pagaron por lo mismo los clientes que no están en él.</li>'
+  + '<li><span class="ver">V1166</span> Un cliente que está en dos clusters cuenta en los dos, pero nunca se compara contra sí mismo, y en lo remitido de cada producto cuenta una sola vez.</li>'
+  + '<li><span class="ver">V1166</span> Con «Contra: sólo los del cluster X» se ven sólo los clientes de ese cluster, cada uno contra los otros del mismo cluster. Los de afuera no entran, y un aviso dice cuántos son.</li>'
+  + '<li><span class="ver">V1166</span> Si todavía no armaste ningún cluster, te lo dice. Si armaste uno solo con todos los clientes, te pide otro, o que dejes algún cliente afuera: ése aparece como «Sin cluster».</li>'
   + '</ul>'
   + '<h3>Ranking de precio comparable <span class="ver">V1165</span></h3>'
   + '<p><i>¿Quién paga más y quién menos por lo mismo, y cuánta plata es eso?</i></p>'
@@ -28321,6 +28448,10 @@ SG_MANUAL.precios = { titulo: 'Comparador de precios', html:
   + '<li>En el gráfico entran 25 (o 50, o todos): los de más plata en juego y los elegidos siempre, estos con el nombre en negrita. Abajo dice «Y N clientes más en la tabla», y la tabla los tiene a todos.</li>'
   + '<li>Lo que está sin precio todavía cuenta en el volumen y nunca en el precio. Un cliente con todo sin precio va a la tabla con «todo sin precio todavía» y sus bultos remitidos. Ordenando por volumen, se avisa lo que no se puede valorizar.</li>'
   + '<li>El que no se puede comparar va a la tabla con su motivo verdadero: «ningún otro elegido llevó lo mismo», «los demás que llevaron lo mismo todavía no tienen precio», «nunca hubo N clientes más con precio» o «nadie más llevó lo mismo».</li>'
+  + '<li><span class="ver">V1166</span> Con «Comparar: Clusters», cada barra es un cluster contra los clientes de afuera de él. «Todos juntos» se arma con los clientes, y el número de cada cluster sale de sus clientes juntos.</li>'
+  + '<li><span class="ver">V1166</span> Si un cliente está en dos clusters, su plata cuenta en los dos: la plata de más y de menos de los clusters no se suma como si fueran clientes distintos, y la pantalla lo avisa.</li>'
+  + '<li><span class="ver">V1166</span> El margen de error de un cluster nunca es más angosto que lo que permite la casualidad de sus clientes: un cluster que paga parejo pero que está armado con clientes que suben y bajan va hueco.</li>'
+  + '<li><span class="ver">V1166</span> Con «Contra: Sólo los del cluster X», los clientes del cluster se ordenan comparándose sólo entre ellos, y la nota dice cuántos quedaron sin medir.</li>'
   + '</ul>'
   + '<h3>Por qué paga distinto: mezcla, momento y precio <span class="ver">V1165</span></h3>'
   + '<p><i>Cuando un cliente «paga más por bulto», ¿es porque lleva otros productos, porque compra en otro momento de la temporada, o porque de verdad paga más?</i></p>'
@@ -28338,6 +28469,9 @@ SG_MANUAL.precios = { titulo: 'Comparador de precios', html:
   + '<li>Una barra de momento hueca quiere decir que más de un 20% de sus bultos no los llevó nadie más en ese momento: ahí el momento y el precio no se pueden separar, y la tabla dice qué % quedó sin comparar.</li>'
   + '<li>El cliente que no se puede explicar (todo sin precio, o nadie más llevó lo mismo en ese momento) no desaparece: va a la tabla con el motivo, y el gráfico dice cuántos son.</li>'
   + '<li>Comparando «todo el período junto» el momento no se puede separar y queda adentro del precio; comparando «el mismo mes», el momento separa sólo un mes de otro. La pantalla lo avisa una sola vez.</li>'
+  + '<li><span class="ver">V1166</span> Con clusters, cada renglón es un cluster: lo que pagaron sus clientes por bulto contra lo que pagaron los clientes de afuera, partido en mezcla, momento y precio, que suman exacto la diferencia.</li>'
+  + '<li><span class="ver">V1166</span> Un cliente que está en dos clusters suma en lo de los dos, pero en «los demás» cuenta una sola vez y nunca contra su propio cluster.</li>'
+  + '<li><span class="ver">V1166</span> «Mezcla, momento y precio» compara siempre contra todos: «Sólo los del cluster X» no le cambia nada.</li>'
   + '</ul>'
   + '<h3>Cara a cara entre clientes <span class="ver">V1165</span></h3>'
   + '<p><i>Elegidos de a dos: cuando los dos llevaron lo mismo en el mismo momento, ¿quién pagó más y por cuánto?</i></p>'
@@ -28354,6 +28488,10 @@ SG_MANUAL.precios = { titulo: 'Comparador de precios', html:
   + '<li>Sin dos clientes elegidos se muestran los 8 de más volumen; con uno elegido, ése y los 7 de más volumen.</li>'
   + '<li>Emparejar por partida sólo compara la misma partida en la misma semana. Lo que no trae número de partida queda afuera, y se avisa cuántos bultos con precio son (sólo de los de la matriz).</li>'
   + '<li>Si las comparaciones dan la vuelta (A más que B, B más que C y C más que A), se avisa que no se encadenan.</li>'
+  + '<li><span class="ver">V1166</span> Con «Comparar: Clusters», cada casillero pone cara a cara a dos clusters: lo de cada uno son los remitos de sus clientes, y «Sin cluster» junta a los que no están en ninguno.</li>'
+  + '<li><span class="ver">V1166</span> Si un cliente está en los dos clusters, queda afuera de las dos puntas: se compara lo que queda de cada uno, y el globito y la tabla dicen cuántos clientes quedaron afuera.</li>'
+  + '<li><span class="ver">V1166</span> Si dos clusters tienen los mismos clientes, no queda nada que comparar: el casillero lleva un «=» y se dice.</li>'
+  + '<li><span class="ver">V1166</span> Con «Contra: sólo los del cluster X», van cara a cara los clientes de ese cluster y nadie de afuera. Si el cluster tiene menos de dos clientes con remitos, se dice.</li>'
   + '</ul>'
   + '<h3>Mismo lote, distinto cliente <span class="ver">V1165</span></h3>'
   + '<p><i>La misma partida, vendida a clientes distintos: ¿cuánto pagó cada uno?</i></p>'
@@ -28371,6 +28509,9 @@ SG_MANUAL.precios = { titulo: 'Comparador de precios', html:
   + '<li>El gráfico muestra hasta 25 lotes: primero los que llevó algún cliente elegido y después los de más bultos. Los demás están en la tabla, y el gráfico dice cuántos son.</li>'
   + '<li>Los clientes que no se pudieron comparar van a la tabla «Sin comparar», con sus bultos y el motivo: todo sin precio todavía, nadie más llevó sus lotes, u otros los llevaron pero no en la misma semana.</li>'
   + '<li>Un renglón sin número de partida no entra en esta herramienta (sí en las demás), y se avisa cuántos bultos son.</li>'
+  + '<li><span class="ver">V1166</span> Con «Comparar: Clusters», cada punto es un cluster, contra lo que pagaron por el mismo lote los clientes que no están en él.</li>'
+  + '<li><span class="ver">V1166</span> Un cliente que está en dos clusters cuenta una sola vez en el lote. Un lote que llevó un solo cliente no se compara, aunque ese cliente esté en dos clusters.</li>'
+  + '<li><span class="ver">V1166</span> Con «Contra: sólo los del cluster X», se comparan los clientes de ese cluster entre ellos. Los demás no entran en la cuenta, y se dice cuántos son.</li>'
   + '</ul>'
   + '<h3>Evolución del precio comparable <span class="ver">V1165</span></h3>'
   + '<p><i>¿El precio comparable de cada cliente mejora o empeora semana a semana? ¿Hay alguien que se viene quedando atrás?</i></p>'
@@ -28387,6 +28528,10 @@ SG_MANUAL.precios = { titulo: 'Comparador de precios', html:
   + '<li>Abajo está la plata de más o de menos acumulada: lo que pagó contra lo que habrían pagado los demás por lo mismo, semana a semana, en pesos de cada semana.</li>'
   + '<li>Los elegidos van en color, con el nombre al final de la línea; los que hay que llamar y no están elegidos, en negro; el resto, en gris. La franja de 97 a 103 es «parecido a los demás».</li>'
   + '<li>Con «Contra: sólo los elegidos», los elegidos se comparan entre ellos y los demás no entran en la cuenta (se avisa cuántos).</li>'
+  + '<li><span class="ver">V1166</span> Con «Comparar: Clusters», cada línea es un cluster: lo que pagaron sus clientes cada semana contra lo que pagaron los clientes de afuera de él por lo mismo. Un cliente que está en dos clusters cuenta en la línea de los dos, pero nunca se compara contra sí mismo.</li>'
+  + '<li><span class="ver">V1166</span> Un cluster junta los remitos y lo sin liquidar de todos sus clientes: dos clientes con el mismo número de remito son dos remitos, y una semana va hueca si al cluster entero le falta liquidar más de la mitad.</li>'
+  + '<li><span class="ver">V1166</span> La línea de un cluster puede verse lisa porque sus clientes se compensan, pero para decir si viene bajando se usa el vaivén de los clientes: así no se llama a un cluster por casualidad.</li>'
+  + '<li><span class="ver">V1166</span> Con «Contra: Sólo los del cluster X», cada cliente del cluster se compara contra los otros del mismo cluster; los de afuera no entran en la cuenta y se dice cuántos son.</li>'
   + '</ul>'
   + '<h3>Corredor de precios: piso, objetivo y techo <span class="ver">V1165</span></h3>'
   + '<p><i>Para cada producto y semana, ¿qué precio es bajo, cuál es el normal y cuál es bueno, según lo que pagaron los demás? ¿A quién se le vendió debajo del piso, y cuánta plata faltó para llegar?</i></p>'
@@ -28404,6 +28549,9 @@ SG_MANUAL.precios = { titulo: 'Comparador de precios', html:
   + '<li>Con «Contra: sólo los elegidos», el corredor se arma solamente entre los elegidos. Para juzgar a uno hacen falta al menos 5; para dibujar la franja de una semana, 4. Los demás clientes no aparecen: se dice cuántos quedaron afuera.</li>'
   + '<li>Las fichas de arriba dicen cuánta plata faltó para el piso, qué parte quedó debajo, a quién le faltó más (sólo entre los que tienen base firme) y cuánto se pudo juzgar.</li>'
   + '<li>Si no hay con qué armar un corredor (un solo cliente, todo sin precio o ninguna semana con otros 4 clientes con precio que sumen 30 bultos), la pantalla lo dice. La tabla muestra igual a cada cliente con su motivo verdadero: si faltaron clientes o si faltaron bultos.</li>'
+  + '<li><span class="ver">V1166</span> Con «Comparar: Clusters», a cada cluster se lo juzga con el corredor de los clientes de afuera de él. Un cliente que está en dos clusters nunca entra en el corredor de un cluster suyo, y en el de los otros cuenta una sola vez.</li>'
+  + '<li><span class="ver">V1166</span> En las fichas de arriba cada bulto cuenta una sola vez: lo de un cliente que está en dos clusters se reparte mitad y mitad. En la barra de cada cluster va entero.</li>'
+  + '<li><span class="ver">V1166</span> Con «Contra: Sólo los del cluster X», el corredor se arma sólo con lo que pagaron los clientes de ese cluster, y hacen falta 5 o más que lleven lo mismo la misma semana.</li>'
   + '</ul>'
   + '<h3>Contra el Mercado Central <span class="ver">V1165</span></h3>'
   + '<p><i>Frente al Mercado Central, ¿cada cliente paga más o menos que el resto de la cartera por la misma fruta? ¿Y a cuánto de la moda del mercado vende la cartera?</i></p>'
@@ -28421,6 +28569,10 @@ SG_MANUAL.precios = { titulo: 'Comparador de precios', html:
   + '<li>El margen de error es del 95%, como en todo el análisis. Un punto hueco es para no decidir todavía.</li>'
   + '<li>Si en el Mercado Central entra una variedad cara, la línea de esa semana se corta: ese salto es del mercado, no de la cartera.</li>'
   + '<li>Si no hay precios del Mercado Central de esas fechas, la pantalla dice qué botón apretar y qué período traer.</li>'
+  + '<li><span class="ver">V1166</span> Con «Comparar: Clusters», cada fila es un cluster: el punto es lo que pagaron sus clientes y la rayita gris es lo que cobraron, por lo mismo, los clientes que no están en ese cluster.</li>'
+  + '<li><span class="ver">V1166</span> Si un cliente está en dos clusters, suma en los dos, pero nunca entra en «el resto» de ninguno de ellos: un cluster nunca se compara contra sí mismo, y en la cartera ese cliente cuenta una sola vez.</li>'
+  + '<li><span class="ver">V1166</span> Los clientes de un cluster no negocian juntos: por eso el margen de error de un cluster nunca es más angosto que el que tendrían sus clientes de a uno.</li>'
+  + '<li><span class="ver">V1166</span> Con «Sólo los del cluster X», la cartera son los clientes de ese cluster: cada uno se compara contra los otros del mismo cluster, y los demás clientes no entran en ninguna cuenta.</li>'
   + '</ul>'
   + '<h3>Los precios del Mercado Central <span class="ver">V1165</span></h3>'
   + '<ul>'
@@ -28453,6 +28605,10 @@ SG_MANUAL.precios = { titulo: 'Comparador de precios', html:
   + '<li>Un cliente puede ser A en una fruta y C en otra: la tabla de letras muestra la clase de cada uno en cada fruta.</li>'
   + '<li>Cambiar «Comparar en» (día, semana, mes) cambia el precio, nunca el tamaño ni las clases.</li>'
   + '<li>Mide tamaño, no ganancia. Un clic en una barra, en un punto o en un nombre abre la ficha del cliente.</li>'
+  + '<li><span class="ver">V1166</span> Con «Comparar: Clusters», cada barra es un cluster con el volumen de todos sus clientes, y «Sin cluster» junta a los que no están en ninguno. Su color es el precio contra los clientes de afuera del cluster.</li>'
+  + '<li><span class="ver">V1166</span> Si los clusters elegidos comparten algún cliente, la escalera pasaría del 100% y no se dibuja: la pantalla te dice qué clusters se pisan y cuántos clientes comparten, y muestra cada cluster por su lado. Para verlo como Pareto, elegí clusters que no compartan clientes.</li>'
+  + '<li><span class="ver">V1166</span> Con «Sólo los del cluster X», la escalera es la de los clientes de ese cluster: el 100% es lo del cluster, y cada uno se compara contra los otros del mismo cluster.</li>'
+  + '<li><span class="ver">V1166</span> Si todavía no armaste ningún cluster, la pantalla te avisa que no hay clusters y que mientras tanto compares por clientes.</li>'
   + '</ul>'
   + '<h3>Ficha del cliente <span class="ver">V1165</span></h3>'
   + '<p><i>¿Cómo paga este cliente, producto por producto, contra los demás?</i></p>'
@@ -28469,6 +28625,10 @@ SG_MANUAL.precios = { titulo: 'Comparador de precios', html:
   + '<li>El mismo producto en otra caja es otra barra. La misma caja escrita distinto («CAJA 5 KG.» y «CAJA CARTON 5KG») se toma como la misma, y se muestra como la escribió más veces.</li>'
   + '<li>En el dibujo entran los 15 productos con más plata en juego, con el que más paga arriba. El resto está en la tabla, y el dibujo dice cuántos quedaron afuera.</li>'
   + '<li>Debajo del dibujo dice en qué productos paga más de más y más de menos, con la plata primero, y contra cuántos clientes se lo comparó (sólo los que tenían precio).</li>'
+  + '<li><span class="ver">V1166</span> Un clic en un cluster abre su ficha: arriba dice cuántos clientes tiene, y va producto por producto contra los clientes de afuera del cluster.</li>'
+  + '<li><span class="ver">V1166</span> En «Sus clientes» ves cuánto pesa cada uno en el volumen del cluster y cuánta plata pone de más o de menos. La de todos suma la del cluster.</li>'
+  + '<li><span class="ver">V1166</span> Que sus clientes se compensen entre ellos no hace más firme a un cluster: su margen de error nunca es más chico que lo que permite el vaivén de cada cliente.</li>'
+  + '<li><span class="ver">V1166</span> Con «Sólo los del cluster X», la ficha de un cliente lo compara con los otros del mismo cluster. Si el cliente no está en ese cluster, dice «No se lo compara».</li>'
   + '</ul>'
 };
 
@@ -84091,7 +84251,8 @@ var CM_MODULOS = [];     // cache de la respuesta del backend
 // UN RENGLÓN EN $0 ES MERCADERÍA TODAVÍA SIN PRECIO (no se liquidó): cuenta como bultos
 // «sin precio» y queda AFUERA del promedio. Con un cero adentro, el cliente que todavía no
 // liquidó parecería el que peor paga.
-var CPR = { info: null, datos: [], seguidos: [], ocultos: {}, porDefecto: false, nivel: 1, abiertos: {}, nodos: [], cols: [], lectura: null, vista: 'mapa' };
+var CPR = { info: null, datos: [], seguidos: [], ocultos: {}, porDefecto: false, nivel: 1, abiertos: {}, nodos: [], cols: [], lectura: null, vista: 'mapa',
+  unidad: 'clientes', clusters: [], clClientes: [], clFuera: [] };
 var CPR_MAX = 12;
 
 function cprPlata(v, dec){
@@ -84208,8 +84369,14 @@ function cprPrecio(c){ return c && c.cantP > 0 ? c.imp / c.cantP : null; }
 // LO ESCONDIDO NO ENTRA AL ÁRBOL (V1161): ni a su renglón, ni al total de la familia, ni a las
 // fichas de arriba, ni al volumen que ordena las columnas. Esconder es «esto no lo miro», y un
 // promedio que lo sigue contando mostraría un número que no se puede abrir para ver de dónde sale.
-function cprArbol(rows, claves, familia, ocultos){
+//
+// CON CLUSTERS (V1166) cada columna es un cluster: `de(claveDelCliente)` dice en qué columnas suma
+// un renglón (cprClColumnas). Un cliente que está en dos clusters suma en los dos casilleros, pero
+// en el total del renglón —el Promedio— cuenta UNA sola vez: si no, el que está en dos pesaría doble.
+// Sin `de`, cada cliente elegido es su columna, como siempre.
+function cprArbol(rows, claves, familia, ocultos, de){
   var esta = {}; (claves || []).forEach(function(k){ esta[k] = 1; });
+  var columnas = de || function(k){ return esta[k] ? [k] : []; };
   ocultos = ocultos || {};
   var raiz = { hijos: [], idx: {} };
   var hijo = function(padre, key, nivel, label, orden){
@@ -84221,7 +84388,8 @@ function cprArbol(rows, claves, familia, ocultos){
     return n;
   };
   (rows || []).forEach(function(r){
-    if (!esta[r.clave]) return;
+    var ks = columnas(r.clave);
+    if (!ks.length) return;
     if (familia && r.familia !== familia) return;
     if (ocultos['f|' + r.familia] || ocultos['f|' + r.familia + '|' + r.producto]) return;
     var lun = cprLunes(r.fecha);
@@ -84230,8 +84398,8 @@ function cprArbol(rows, claves, familia, ocultos){
     var s = hijo(p, p.key + '|' + lun, 2, cprSemanaTxt(lun), lun);
     var d = hijo(s, s.key + '|' + r.fecha, 3, cprDiaTxt(r.fecha), r.fecha);
     [f, p, s, d].forEach(function(n){
-      cprSumar(n.celdas[r.clave] || (n.celdas[r.clave] = cprCelda()), r);
-      cprSumar(n.tot, r);
+      ks.forEach(function(k){ cprSumar(n.celdas[k] || (n.celdas[k] = cprCelda()), r); });
+      cprSumar(n.tot, r);   // el Promedio: cada renglón UNA vez
     });
   });
   var ordenar = function(n){
@@ -84289,7 +84457,14 @@ function cprColor(desvio){
 function cprInit(){
   eid('cpr-subir-btn').style.display = lnbPuedeOperar('sg-precios') ? '' : 'none';
   eid('cpr-mapa').innerHTML = '<div class="cpr-vacio">Cargando…</div>';
-  api('/api/sg/precios').then(function(r){
+  // V1166: lo que se comparó la última vez (clientes o clusters) y los clusters que se sacaron.
+  try {
+    CPR.unidad = localStorage.getItem('cpr_unidad') === 'clusters' ? 'clusters' : 'clientes';
+    CPR.clFuera = JSON.parse(localStorage.getItem('cpr_cl_fuera') || '[]') || [];
+  } catch (e) { CPR.clFuera = []; }
+  cprUnidadBotones();
+  Promise.all([api('/api/sg/precios'), cprClCargar()]).then(function(rs){
+    var r = rs[0];
     if (!r || !r.ok) { eid('cpr-mapa').innerHTML = '<div class="cpr-vacio" style="color:var(--err)">' + escH((r && r.error) || 'No se pudo cargar') + '</div>'; return; }
     CPR.info = r.data;
     var hay = {}; (r.data.clientes || []).forEach(function(c){ hay[c.clave] = 1; });
@@ -84321,11 +84496,17 @@ function cprAviso(){
 }
 
 function cprNombre(clave){
+  if (/^cl:/.test(String(clave))) return cprClNombre(clave);
   var c = ((CPR.info && CPR.info.clientes) || []).filter(function(x){ return x.clave === clave; })[0];
   return c ? c.nombre : clave;
 }
 
 function cprChips(){
+  // Con «Comparar: Clusters», arriba van los clusters elegidos (V1166).
+  var lbl = eid('cpr-chips-lbl');
+  if (lbl && CPR.lblClientes == null) CPR.lblClientes = lbl.innerHTML;
+  if (lbl) lbl.innerHTML = CPR.unidad === 'clusters' ? CPR_LBL_CL : CPR.lblClientes;
+  if (CPR.unidad === 'clusters') { eid('cpr-chips').innerHTML = cprChipsCl(); return; }
   var I = CPR.info || {}, todos = I.clientes || [];
   var html = CPR.seguidos.map(function(k){
     return '<span class="cpr-chip" title="' + escH(cprNombre(k)) + '"><span>' + escH(cprNombre(k)) + '</span>'
@@ -84372,6 +84553,7 @@ function cprElegir(claves){
 }
 
 function cprCargarDatos(){
+  if (CPR.unidad === 'clusters') { cprCargarDatosCl(); return; }
   if (!CPR.seguidos.length) { CPR.datos = []; cprPintar(); return; }
   var q = '?clientes=' + encodeURIComponent(CPR.seguidos.join(','));
   var d = eid('cpr-desde').value, h = eid('cpr-hasta').value;
@@ -84421,14 +84603,22 @@ function cprPintar(){
                                        : 'Pedile a quien lo administra que lo suba.') + '</div>';
     return;
   }
-  if (!CPR.seguidos.length) {
+  // Con clusters (V1166), las columnas son los clusters elegidos.
+  var cl = CPR.unidad === 'clusters';
+  if (cl && !cprClUnidades().length) {
+    eid('cpr-kpis').innerHTML = '';
+    caja.innerHTML = '<div class="cpr-vacio">' + cprClComoArmar() + '</div>';
+    return;
+  }
+  var elegidos = cl ? cprClElegidos() : CPR.seguidos;
+  if (!elegidos.length) {
     eid('cpr-kpis').innerHTML = '';
     caja.innerHTML = '<div class="cpr-vacio"><b>Elegí los clientes a comparar</b>Agregalos arriba, en «Clientes a comparar».</div>';
     return;
   }
   var familia = eid('cpr-familia').value;
-  var arbol = cprArbol(CPR.datos, CPR.seguidos, familia, CPR.ocultos);
-  CPR.cols = cprOrdenCols(arbol, CPR.seguidos);
+  var arbol = cprArbol(CPR.datos, elegidos, familia, CPR.ocultos, cl ? cprClColumnas(elegidos) : null);
+  CPR.cols = cprOrdenCols(arbol, elegidos);
   cprOcultosBarra();
   CPR.nodos = [];
   cprKpis(arbol);
@@ -84441,10 +84631,12 @@ function cprPintar(){
     + CPR.cols.map(function(){ return '<col>'; }).join('') + '<col style="width:118px"></colgroup><thead><tr><th>Producto</th>'
     + CPR.cols.map(function(k){
         var v = cprVolumen(arbol, k);
-        return '<th title="' + escH(cprNombre(k) + ' · ' + cprCant(v) + ' bultos en lo que se está mirando') + '">' + escH(cprNombre(k))
-          + '<div style="font-size:10px;font-weight:500;opacity:.7;margin-top:1px">' + cprCant(v) + ' b.</div></th>';
+        var nCli = cl ? cprClMiembros(k).length : 0;
+        var cli = cl ? nCli + (nCli === 1 ? ' cliente' : ' clientes') : '';
+        return '<th title="' + escH(cprNombre(k) + (cl ? ' · ' + cli : '') + ' · ' + cprCant(v) + ' bultos en lo que se está mirando') + '">' + escH(cprNombre(k))
+          + '<div style="font-size:10px;font-weight:500;opacity:.7;margin-top:1px">' + (cl ? nCli + ' cli. · ' : '') + cprCant(v) + ' b.</div></th>';
       }).join('')
-    + '<th class="cpr-prom" title="Promedio ponderado de los clientes elegidos">Promedio</th></tr></thead><tbody>';
+    + '<th class="cpr-prom" title="' + escH(cprPromTxt()) + '">Promedio</th></tr></thead><tbody>';
   var filas = [];
   var bajar = function(n){
     filas.push(cprFila(n));
@@ -84482,7 +84674,7 @@ function cprFila(n){
       + '<div class="cpr-p">' + cprPlata(p) + '</div><div class="cpr-b">' + linea2 + '</div></td>';
   }).join('');
   var pt = cprPrecio(n.tot);
-  var prom = '<td class="cpr-c cpr-prom" onclick="cprDet(' + i + ',-1)" title="Promedio ponderado de los clientes elegidos">'
+  var prom = '<td class="cpr-c cpr-prom" onclick="cprDet(' + i + ',-1)" title="' + escH(cprPromTxt()) + '">'
     + (pt == null ? '<div class="cpr-sp">sin precio</div>' : '<div class="cpr-p">' + cprPlata(pt) + '</div>')
     + '<div class="cpr-b">' + cprCant(n.tot.cant) + ' b.</div></td>';
   var esc = n.nivel <= 1 ? '<button class="cpr-esc" onclick="event.stopPropagation();cprEsconder(' + i + ')" title="Esconder '
@@ -84537,7 +84729,7 @@ function cprKpis(arbol){
   });
   var k = function(t1, v, s){ return '<div class="cpr-kpi"><small>' + t1 + '</small><b>' + v + '</b><small>' + s + '</small></div>'; };
   eid('cpr-kpis').innerHTML =
-      k('Remitos', cprCant(Object.keys(rem).length), CPR.seguidos.length + ' cliente(s) elegidos')
+      k('Remitos', cprCant(Object.keys(rem).length), CPR.unidad === 'clusters' ? cprClElegidos().length + ' cluster(s) elegidos' : CPR.seguidos.length + ' cliente(s) elegidos')
     + k('Bultos remitidos', cprCant(t.cant), arbol.length + ' familia(s)')
     + k('Cobrado (con precio)', cprPlata(t.imp), cprCant(t.cantP) + ' bultos ya liquidados')
     + k('Todavía sin precio', cprCant(t.sinP) + ' b.', t.cant ? (t.sinP / t.cant * 100).toFixed(0) + '% de lo remitido' : '—');
@@ -84549,6 +84741,8 @@ function cprDet(i, j){
   var clave = j >= 0 ? CPR.cols[j] : null;
   var c = clave ? n.celdas[clave] : n.tot;
   if (!c) return;
+  // La columna «Cliente» va en el Promedio y en un cluster (V1166): ahí hay remitos de varios.
+  var esCl = !!clave && /^cl:/.test(clave), conCli = !clave || esCl;
   var rows = c.rows.slice().sort(function(a, b){
     return String(a.fecha).localeCompare(String(b.fecha)) || String(a.cliente).localeCompare(String(b.cliente)) || String(a.remito).localeCompare(String(b.remito));
   });
@@ -84556,25 +84750,27 @@ function cprDet(i, j){
   for (var k = n.key.split('|').slice(1), x = 0; x < k.length; x++) {
     camino.push(x === 2 ? cprSemanaTxt(k[x]) : x === 3 ? cprDiaTxt(k[x]) : k[x]);
   }
-  eid('cpr-det-tit').textContent = (clave ? cprNombre(clave) : 'Todos los elegidos') + ' · ' + camino.join(' · ');
+  eid('cpr-det-tit').textContent = (clave ? (esCl ? '🧩 ' : '') + cprNombre(clave) : CPR.unidad === 'clusters' ? 'Todos los clusters elegidos' : 'Todos los elegidos') + ' · ' + camino.join(' · ');
   var p = cprPrecio(c);
   var html = '<div style="font-size:12.5px;color:var(--mut);margin-bottom:8px">' + rows.length + ' renglón(es) de remito. '
+    + (esCl ? 'Junta los remitos de los clientes del cluster: la columna Cliente dice de quién es cada uno. '
+      : !clave && CPR.unidad === 'clusters' ? 'Cada remito una sola vez, aunque su cliente esté en dos clusters. ' : '')
     + (p != null ? 'Precio promedio: <b style="color:#0f172a">' + cprPlata(p, 1) + '</b> por bulto, sobre ' + cprCant(c.cantP) + ' bultos con precio. ' : '')
     + (c.sinP ? '<span class="cpr-sp">' + cprCant(c.sinP) + ' bultos todavía sin precio, fuera del promedio.</span>' : '') + '</div>'
-    + '<table class="cpr-dt"><colgroup><col style="width:78px">' + (clave ? '' : '<col style="width:170px">')
+    + '<table class="cpr-dt"><colgroup><col style="width:78px">' + (conCli ? '<col style="width:170px">' : '')
     + '<col style="width:118px"><col style="width:96px"><col><col style="width:64px"><col style="width:100px"><col style="width:118px"></colgroup>'
-    + '<thead><tr><th class="t">Fecha</th>' + (clave ? '' : '<th class="t">Cliente</th>')
+    + '<thead><tr><th class="t">Fecha</th>' + (conCli ? '<th class="t">Cliente</th>' : '')
     + '<th class="t">Remito</th><th class="t">Partida</th><th class="t">Producto · envase</th><th>Bultos</th><th>Precio</th><th>Total</th></tr></thead><tbody>'
     + rows.map(function(r){
       var sp = !(Number(r.precio) > 0);
-      return '<tr><td class="t">' + plaFechaTxt(r.fecha) + '</td>' + (clave ? '' : '<td class="t" title="' + escH(r.cliente) + '">' + escH(r.cliente) + '</td>')
+      return '<tr><td class="t">' + plaFechaTxt(r.fecha) + '</td>' + (conCli ? '<td class="t" title="' + escH(r.cliente) + '">' + escH(r.cliente) + '</td>' : '')
         + '<td class="t">' + escH(r.remito) + '</td><td class="t">' + escH(r.partida || '') + '</td>'
         + '<td class="t w">' + escH(r.familia + ' ' + r.producto) + (r.envase ? ' <span style="color:var(--mut)">· ' + escH(r.envase) + '</span>' : '') + '</td>'
         + '<td>' + cprCant(r.cantidad) + '</td>'
         + (sp ? '<td class="cpr-sp">sin precio</td><td class="cpr-sp">—</td>'
               : '<td>' + cprPlata(r.precio, 1) + '</td><td>' + cprPlata(r.total, 1) + '</td>') + '</tr>';
     }).join('')
-    + '<tr class="tot"><td class="t" colspan="' + (clave ? 4 : 5) + '">Total</td><td>' + cprCant(c.cant) + '</td>'
+    + '<tr class="tot"><td class="t" colspan="' + (conCli ? 5 : 4) + '">Total</td><td>' + cprCant(c.cant) + '</td>'
     + '<td>' + (p != null ? cprPlata(p, 1) : '—') + '</td><td>' + cprPlata(c.imp, 1) + '</td></tr></tbody></table>';
   eid('cpr-det-cuerpo').innerHTML = html;
   eid('cpr-det-modal').classList.add('on');
@@ -84728,10 +84924,8 @@ function cprAnAbrir(){
     CPRA.cat = r.data;
     eid('cpr-an-momento').innerHTML = (r.data.momentos || []).map(function(o){
       return '<option value="' + escH(o.v) + '">' + escH(o.t) + '</option>'; }).join('');
-    eid('cpr-an-base').innerHTML = (r.data.bases || []).map(function(o){
-      return '<option value="' + escH(o.v) + '">' + escH(o.t) + '</option>'; }).join('');
     eid('cpr-an-momento').value = CPRA.momento;
-    eid('cpr-an-base').value = CPRA.base;
+    cprAnBases();
     var h0 = 'matriz';
     try { h0 = localStorage.getItem('cpr_h') || 'matriz'; } catch (e) {}
     var hay = cprAnH(h0);
@@ -84746,14 +84940,18 @@ function cprAnH(id){
 // Los botones, por grupo. La «ficha» no va: se abre con un clic en un cliente.
 function cprAnPicker(){
   var C = CPRA.cat || {};
+  // Con «Comparar: Clusters», la que todavía compara de a un cliente va en gris y lo dice (V1166).
+  var cl = CPR.unidad === 'clusters';
   eid('cpr-an-picker').innerHTML = (C.grupos || []).map(function(g){
     var hs = (C.herramientas || []).filter(function(h){ return h.grupo === g.id; });
     if (!hs.length) return '';
     return '<div class="cpr-an-grupo"><div class="cpr-lbl">' + escH(g.t) + '</div><div class="cpr-an-btns">'
       + hs.map(function(h){
-        return '<button class="cpr-an-b' + (h.id === CPRA.h ? ' on' : '') + (h.pendiente ? ' pend' : '') + '" data-h="' + escH(h.id)
-          + '" onclick="cprAnElegir(this.getAttribute(\'data-h\'))" title="' + escH(h.pregunta + (h.pendiente ? ' (todavía en construcción)' : '')) + '">'
-          + escH(h.corto) + '</button>';
+        var noCl = cl && (h.unidades || ['clientes']).indexOf('clusters') < 0;
+        return '<button class="cpr-an-b' + (h.id === CPRA.h ? ' on' : '') + (h.pendiente ? ' pend' : '') + (noCl ? ' nocl' : '') + '" data-h="' + escH(h.id)
+          + '" onclick="cprAnElegir(this.getAttribute(\'data-h\'))" title="' + escH(cprAnTxtU(h.pregunta, h) + (h.pendiente ? ' (todavía en construcción)' : '')
+          + (noCl ? '\nTodavía compara de a un cliente: para usarla, poné «Comparar: Clientes».' : '')) + '">'
+          + escH(cprAnTxtU(h.corto, h)) + '</button>';
       }).join('') + '</div></div>';
   }).join('');
 }
@@ -84775,24 +84973,25 @@ function cprAnElegir(id){
 // El título, la pregunta que contesta, sus controles y lo que hace falta cargar para usarla.
 function cprAnCabeza(){
   var h = cprAnH(CPRA.h); if (!h) return;
-  eid('cpr-an-tit').innerHTML = '<div class="cpr-an-t">' + escH(h.titulo) + (h.pendiente ? ' <span class="cpr-an-pend">en construcción</span>' : '')
-    + '</div><div class="cpr-an-q">' + escH(h.pregunta) + '</div>';
+  cprAnBases();
+  eid('cpr-an-tit').innerHTML = '<div class="cpr-an-t">' + escH(cprAnTxtU(h.titulo, h)) + (h.pendiente ? ' <span class="cpr-an-pend">en construcción</span>' : '')
+    + '</div><div class="cpr-an-q">' + escH(cprAnTxtU(h.pregunta, h)) + '</div>';
   var usa = h.usa || [];
   eid('cpr-an-f-momento').style.display = usa.indexOf('momento') >= 0 ? '' : 'none';
   eid('cpr-an-f-base').style.display = usa.indexOf('base') >= 0 ? '' : 'none';
   var op = CPRA.ops[h.id] || {};
   eid('cpr-an-ctl').innerHTML = (h.controles || []).filter(function(c){ return c.tipo !== 'texto'; }).map(function(c){
-    var lbl = '<label>' + escH(c.t) + '</label>';
+    var lbl = '<label>' + escH(cprAnTxtU(c.t, h)) + '</label>';
     if (c.tipo === 'seg') {
       return '<div>' + lbl + '<div class="cpr-seg">' + (c.opciones || []).map(function(o){
         return '<button class="' + (String(op[c.id]) === String(o.v) ? 'on' : '') + '" data-c="' + escH(c.id) + '" data-v="' + escH(o.v)
-          + '" onclick="cprAnOp(this.getAttribute(\'data-c\'), this.getAttribute(\'data-v\'))">' + escH(o.t) + '</button>';
+          + '" onclick="cprAnOp(this.getAttribute(\'data-c\'), this.getAttribute(\'data-v\'))">' + escH(cprAnTxtU(o.t, h)) + '</button>';
       }).join('') + '</div></div>';
     }
     if (c.tipo === 'select') {
       return '<div>' + lbl + '<select data-c="' + escH(c.id) + '" onchange="cprAnOp(this.getAttribute(\'data-c\'), this.value)">'
         + (c.opciones || []).map(function(o){
-          return '<option value="' + escH(o.v) + '"' + (String(op[c.id]) === String(o.v) ? ' selected' : '') + '>' + escH(o.t) + '</option>';
+          return '<option value="' + escH(o.v) + '"' + (String(op[c.id]) === String(o.v) ? ' selected' : '') + '>' + escH(cprAnTxtU(o.t, h)) + '</option>';
         }).join('') + '</select></div>';
     }
     if (c.tipo === 'numero') {
@@ -84807,6 +85006,14 @@ function cprAnCabeza(){
   if (nec.indexOf('condiciones') >= 0) acc += '<button class="btn bo bs" onclick="cprCondAbrir()">🧾 Condiciones de cada cliente</button>';
   if (nec.indexOf('mcba') >= 0) acc += '<button class="btn bo bs" onclick="cprMcbaAbrir()">🏛️ Precios del Mercado Central</button>';
   eid('cpr-an-acc').innerHTML = acc;
+}
+
+// Con «Comparar: Clusters» (V1166), lo que el catálogo escribe para clientes se lee para clusters: el
+// control «Clientes en el gráfico» elige clusters, y el título, la pregunta y el botón de la herramienta
+// («Cara a cara entre clusters», «Cluster × producto») también. La que no sabe clusters no se toca.
+function cprAnTxtU(t, h){
+  if (CPR.unidad !== 'clusters' || !h || (h.unidades || []).indexOf('clusters') < 0) return t;
+  return String(t == null ? '' : t).replace(/\b([Cc])liente(s?)\b/g, function(m, c, pl){ return (c === 'C' ? 'Cluster' : 'cluster') + pl; });
 }
 
 function cprAnOp(c, v){
@@ -84831,6 +85038,11 @@ function cprAnQuery(h){
   q += '&familia=' + encodeURIComponent(CPRA.fam) + '&producto=' + encodeURIComponent(CPRA.prod)
     + '&momento=' + encodeURIComponent(CPRA.momento) + '&base=' + encodeURIComponent(CPRA.base)
     + '&clientes=' + encodeURIComponent((CPR.seguidos || []).join(','));
+  // Clientes o clusters (V1166). La ficha va con la unidad de lo que se abrió: un cluster ('cl:3')
+  // pide clusters; un cliente, clientes.
+  var u = h === 'ficha' && CPRA.ficha ? (/^cl:/.test(CPRA.ficha) ? 'clusters' : 'clientes') : CPR.unidad;
+  q += '&unidad=' + u;
+  if (u === 'clusters') q += '&clusters=' + encodeURIComponent(cprClElegidos().map(function(x){ return x.slice(3); }).join(','));
   var oc = Object.keys(CPR.ocultos || {}).join('\n');
   if (oc.length < 6000) q += '&ocultos=' + encodeURIComponent(oc);
   var op = CPRA.ops[h] || {};
@@ -84882,24 +85094,55 @@ function cprLeyHtml(ls){
 }
 
 function cprAnPintar(d){
+  cprAnAlDia(d);
   cprAnSelects(d);
   eid('cpr-an-kpis').innerHTML = cprKpisHtml(d.kpis);
   eid('cpr-an-avisos').innerHTML = (d.avisos || []).map(function(a){ return '<div class="cpr-an-aviso">⚠️ ' + cprRico(a) + '</div>'; }).join('');
   eid('cpr-an-ley').innerHTML = cprLeyHtml(d.leyenda);
+  // Con clusters y sin poder (V1166): el botón que lo resuelve, al lado de lo que dice.
+  var salida = d.sinClusters === 'ninguno' ? '<br><button class="btn bb bs" onclick="cprClAbrir()">🧩 Armar clusters</button>'
+    : d.sinClusters === 'no-sabe' ? '<br><button class="btn bo bs" onclick="cprUnidad(\'clientes\')">👤 Comparar clientes</button>' : '';
   eid('cpr-an-graf').innerHTML = d.vacio
-    ? '<div class="cpr-vacio"><b>' + escH(d.vacio.titulo) + '</b>' + escH(d.vacio.texto) + '</div>'
+    ? '<div class="cpr-vacio"><b>' + escH(d.vacio.titulo) + '</b>' + escH(d.vacio.texto) + salida + '</div>'
     : (d.svg || '');
   var h = cprAnH(d.id) || {};
   var lee = (h.comoSeLee || []).map(function(t){ return '<li>' + cprRico(t) + '</li>'; }).join('');
+  // Comparando clusters (V1166), el «Cómo se lee» de cada herramienta sigue escrito para clientes.
+  if (lee && d.unidad === 'clusters' && !d.sinClusters) lee = '<li>' + cprRico(CPR_LEE_CL) + '</li>' + lee;
   eid('cpr-an-lee').innerHTML = (lee ? '<div class="cpr-lbl">Cómo se lee</div><ul>' + lee + '</ul>' : '')
     + ((d.notas || []).length ? '<div class="cpr-lbl" style="margin-top:8px">Qué dice</div><ul>' + d.notas.map(function(t){ return '<li>' + cprRico(t) + '</li>'; }).join('') + '</ul>' : '')
     + (h.origen ? '<div class="cpr-an-origen"><b>De dónde sale:</b> ' + escH(h.origen) + '</div>' : '');
   eid('cpr-an-tabla').innerHTML = d.tabla || '<div class="cpr-vacio">Sin tabla</div>';
-  eid('cpr-an-tabla').style.display = CPRA.tabla ? '' : 'none';
-  eid('cpr-an-tabla-btn').textContent = CPRA.tabla ? 'Esconder la tabla' : 'Ver la tabla';
+  // Sin dibujo pero con tabla (el Pareto con clusters que se pisan dice «Abajo, cada cluster por su
+  // lado»), la tabla se abre sola: es lo único que hay para leer.
+  var verTabla = CPRA.tabla || !!(d.vacio && d.tabla);
+  eid('cpr-an-tabla').style.display = verTabla ? '' : 'none';
+  eid('cpr-an-tabla-btn').textContent = verTabla ? 'Esconder la tabla' : 'Ver la tabla';
+}
+// Los clusters son de todos: otro usuario puede borrar uno mientras se lo está mirando (V1166). El
+// servidor entonces compara contra todos (base 'todos') o deja ese cluster afuera; la pantalla no
+// puede seguir diciendo «Sólo los del cluster X» ni mostrarlo arriba. Una herramienta sin «Contra»
+// contesta «todos» a propósito: ésa no cuenta.
+function cprAnAlDia(d){
+  var h = cprAnH(d.id) || {}, viejo = false;
+  if (/^c:/.test(CPRA.base) && d.base && d.base !== CPRA.base && (h.usa || []).indexOf('base') >= 0) {
+    CPRA.base = d.base;
+    toast('Ese cluster ya no existe (lo borró otro usuario): se compara contra todos los demás clientes', 'er');
+    viejo = true;
+  }
+  if (d.unidad === 'clusters' && d.unidades) {
+    var hay = {}; d.unidades.forEach(function(u){ hay[u.clave] = 1; });
+    if (cprClElegidos().some(function(u){ return u !== CPR_SIN && !hay[u]; })) viejo = true;
+  }
+  if (!viejo) return;
+  cprClCargar().then(function(){
+    cprChips();
+    cprAnBases();
+    if (CPR.unidad === 'clusters') cprCargarDatos();
+  });
 }
 function cprAnTabla(){
-  CPRA.tabla = !CPRA.tabla;
+  CPRA.tabla = eid('cpr-an-tabla').style.display === 'none';
   eid('cpr-an-tabla').style.display = CPRA.tabla ? '' : 'none';
   eid('cpr-an-tabla-btn').textContent = CPRA.tabla ? 'Esconder la tabla' : 'Ver la tabla';
 }
@@ -84975,7 +85218,8 @@ function cprAnOyentes(){
 function cprFicha(clave){
   if (!clave) return;
   CPRA.ficha = clave;
-  eid('cpr-ficha-tit').textContent = '👤 ' + cprNombre(clave);
+  var esCl = /^cl:/.test(clave), nCli = esCl ? cprClMiembros(clave).length : 0;
+  eid('cpr-ficha-tit').textContent = (esCl ? '🧩 ' : '👤 ') + cprNombre(clave);
   eid('cpr-ficha-sub').textContent = 'Calculando…';
   ['cpr-ficha-kpis', 'cpr-ficha-graf', 'cpr-ficha-notas', 'cpr-ficha-tabla'].forEach(function(id){ eid(id).innerHTML = ''; });
   eid('cpr-ficha-modal').classList.add('on');
@@ -84987,9 +85231,17 @@ function cprFicha(clave){
     if (!r || !r.ok) { eid('cpr-ficha-sub').innerHTML = '<span style="color:var(--err)">' + escH((r && r.error) || 'No se pudo calcular') + '</span>'; return; }
     var d = r.data;
     var per = d.periodo || {};
+    // Cuántos clientes tiene, como lo contó el servidor: «Sin cluster» son los del período sin cluster,
+    // no los del padrón. Y sus demás: los de afuera, los que tienen cluster, o los de los otros elegidos.
+    var uu = (d.unidades || []).filter(function(x){ return x.clave === clave; })[0];
+    if (uu && uu.clientes != null) nCli = uu.clientes;
+    var contra = CPRA.base === 'elegidos' ? 'los clientes de los otros clusters elegidos'
+      : clave === CPR_SIN ? 'los clientes que están en algún cluster' : 'los clientes de afuera del cluster';
     eid('cpr-ficha-sub').innerHTML = (per.desde ? 'Del ' + plaFechaTxt(per.desde) + ' al ' + plaFechaTxt(per.hasta) + '. ' : '')
       + (CPRA.fam ? 'Familia ' + escH(CPRA.fam) + (CPRA.prod ? ' · ' + escH(CPRA.prod) : '') + '. ' : 'Todas las familias. ')
-      + 'Cada producto, contra lo que pagaron los demás por lo mismo en el mismo momento.';
+      + (!esCl ? 'Cada producto, contra lo que pagaron los demás por lo mismo en el mismo momento.'
+        : !nCli ? 'Todavía no tiene clientes: se le ponen en «🧩 Clusters».'
+        : (nCli === 1 ? 'Lo de su único cliente' : 'Lo de sus ' + nCli + ' clientes juntos') + ': cada producto, contra lo que pagaron ' + contra + ' por lo mismo en el mismo momento.');
     eid('cpr-ficha-kpis').innerHTML = cprKpisHtml(d.kpis);
     eid('cpr-ficha-graf').innerHTML = d.vacio ? '<div class="cpr-vacio"><b>' + escH(d.vacio.titulo) + '</b>' + escH(d.vacio.texto) + '</div>' : (d.svg || '');
     eid('cpr-ficha-notas').innerHTML = (d.avisos || []).map(function(a){ return '<div class="cpr-an-aviso">⚠️ ' + cprRico(a) + '</div>'; }).join('')
@@ -85156,6 +85408,367 @@ function cprMcbaAbrirEstado(){
     if (!r || !r.ok) return;
     eid('cpr-mcba-estado').innerHTML = cprMcbaEstadoHtml(r.data || {});
   });
+}
+
+// ══ COMPARADOR · LOS CLUSTERS DE CLIENTES (V1166) ═══════════════════════════════════
+//
+// Pablo, 12/12/2026: «ESTARÍA BUENO PODER AGRUPAR LOS CLIENTES EN DISTINTOS CLUSTERS Y QUE QUEDEN
+// GUARDADOS EN LA CONFIGURACIÓN Y PODER COMPARAR. CADA CLIENTE PUEDE ESTAR EN MÁS DE UN CLUSTER...
+// ASÍ TAMBIÉN PODEMOS COMPARAR CLIENTES DENTRO DE UN CLUSTER O PODEMOS COMPARAR CLUSTERS ENTRE SÍ».
+//
+// Un cluster es un grupo de clientes con nombre, guardado para TODOS (servicios/sg_precios_clusters.js).
+// Las cuentas viven en el servidor (sg_precios_analisis.js); acá:
+//   · «Comparar: Clientes | Clusters» (CPR.unidad), arriba, vale para el mapa y para el análisis, y
+//     se acuerda del último (localStorage), como la vista.
+//   · Con Clusters, los chips de arriba son los clusters ELEGIDOS: de entrada todos, más «Sin
+//     cluster» si hay clientes que no están en ninguno. Se guarda lo que se SACÓ (cpr_cl_fuera): así
+//     un cluster nuevo entra elegido sin tener que ir a buscarlo.
+//   · La ventana «🧩 Clusters» los arma. Cada cambio se guarda en el momento: no hay un Guardar que se
+//     pueda olvidar.
+// Las claves de las unidades son 'cl:<id>' y 'cl:sin', las mismas del servidor. No chocan con la de
+// un cliente, que es todo mayúsculas, números y espacios.
+var CPR_SIN = 'cl:sin';
+var CPR_LEE_CL = '**Comparando clusters:** cada punto, barra o fila es un cluster y no un cliente. Junta los remitos de todos sus clientes y se compara contra clientes que no están en él. Donde abajo dice «cliente», leé «cluster».';
+var CPR_LBL_CL = '<span class="cpr-solo-mapa">Clusters a comparar</span><span class="cpr-solo-an">Clusters elegidos: en el análisis entran todos, y éstos van con su nombre</span>';
+
+function cprClCargar(){
+  return api('/api/sg/precios/analisis/clusters').then(function(r){
+    if (r && r.ok) cprClGuardarLista(r.data || {});
+    return r;
+  });
+}
+function cprClGuardarLista(d){
+  CPR.clusters = d.clusters || [];
+  CPR.clClientes = d.clientes || [];
+}
+function cprClPorClave(u){
+  return (CPR.clusters || []).filter(function(c){ return 'cl:' + c.id === u; })[0] || null;
+}
+// Los clusters en que está un cliente, en su orden.
+function cprClDe(clave){
+  return (CPR.clusters || []).filter(function(c){ return (c.claves || []).indexOf(clave) >= 0; });
+}
+// Los clientes que no están en ningún cluster: son «Sin cluster».
+function cprClSueltos(){
+  var en = {};
+  (CPR.clusters || []).forEach(function(c){ (c.claves || []).forEach(function(k){ en[k] = 1; }); });
+  return ((CPR.info && CPR.info.clientes) || []).filter(function(c){ return !en[c.clave]; }).map(function(c){ return c.clave; });
+}
+// Lo que se puede comparar: cada cluster, y «Sin cluster» si alguien no está en ninguno.
+function cprClUnidades(){
+  var cs = CPR.clusters || [];
+  var us = cs.map(function(c){ return 'cl:' + c.id; });
+  if (cs.length && cprClSueltos().length) us.push(CPR_SIN);
+  return us;
+}
+// Los elegidos: todos menos los que se sacaron. Si se sacaron todos (se borró el último que quedaba,
+// por ejemplo), vuelven todos: una pantalla vacía no enseña nada.
+function cprClElegidos(){
+  var us = cprClUnidades(), fuera = CPR.clFuera || [];
+  var el = us.filter(function(u){ return fuera.indexOf(u) < 0; });
+  return el.length ? el : us;
+}
+function cprClNombre(u){
+  if (u === CPR_SIN) return 'Sin cluster';
+  var c = cprClPorClave(u);
+  return c ? c.nombre : String(u);
+}
+function cprClMiembros(u){
+  if (u === CPR_SIN) return cprClSueltos();
+  var c = cprClPorClave(u);
+  return c ? (c.claves || []).slice() : [];
+}
+// Para el mapa: en qué columnas (sólo las elegidas) suma un renglón de cada cliente. Un cliente de dos
+// clusters suma en los dos; el Promedio lo cuenta una vez (cprArbol).
+function cprClColumnas(elegidos){
+  var de = {};
+  (elegidos || []).forEach(function(u){
+    cprClMiembros(u).forEach(function(k){ (de[k] = de[k] || []).push(u); });
+  });
+  return function(k){ return de[k] || []; };
+}
+function cprPromTxt(){
+  return CPR.unidad === 'clusters'
+    ? 'Promedio ponderado de los clusters elegidos: cada remito cuenta una sola vez, aunque su cliente esté en dos clusters'
+    : 'Promedio ponderado de los clientes elegidos';
+}
+// Lo que dice la pantalla cuando se quiere comparar clusters y todavía no hay ninguno.
+function cprClComoArmar(){
+  return '<b>Todavía no hay clusters</b>Un cluster es un grupo de clientes con nombre, por ejemplo «Supermercados». '
+    + (lnbPuedeOperar('sg-precios')
+      ? 'Apretá «🧩 Clusters», arriba a la derecha: creá uno con su nombre y tildá sus clientes. Un cliente puede estar en varios.'
+        + '<br><button class="btn bb bs" onclick="cprClAbrir()">🧩 Armar clusters</button>'
+      : 'Los arma quien puede operar el comparador, con «🧩 Clusters». Mientras tanto, poné «Comparar: Clientes».');
+}
+
+// ── «COMPARAR: CLIENTES | CLUSTERS» ─────────────────────────────────────────────────
+function cprUnidadBotones(){
+  [].forEach.call(document.querySelectorAll('#cpr-unidad button'), function(b){
+    b.classList.toggle('on', b.getAttribute('data-u') === CPR.unidad);
+  });
+}
+function cprUnidad(u){
+  CPR.unidad = u === 'clusters' ? 'clusters' : 'clientes';
+  try { localStorage.setItem('cpr_unidad', CPR.unidad); } catch (e) {}
+  cprUnidadBotones();
+  cprChips();
+  cprCargarDatos();
+  if (CPR.vista === 'an' && CPRA.cat) { cprAnPicker(); cprAnCabeza(); cprAnPedir(); }
+}
+
+// ── LOS CLUSTERS A COMPARAR (los chips de arriba) ───────────────────────────────────
+function cprChipsCl(){
+  var I = CPR.info || {};
+  if (!(I.clientes || []).length) return '<span style="font-size:12px;color:var(--mut)">Todavía no hay clientes: subí el informe de ventas.</span>';
+  var us = cprClUnidades();
+  if (!us.length) {
+    return '<div class="cpr-cl-vacio">Todavía no hay clusters: '
+      + (lnbPuedeOperar('sg-precios') ? 'armalos con <b>🧩 Clusters</b>, arriba a la derecha.' : 'los arma quien puede operar el comparador.') + '</div>';
+  }
+  var el = cprClElegidos();
+  var html = el.map(function(u){
+    var n = cprClMiembros(u).length, nom = cprClNombre(u);
+    return '<span class="cpr-chip cpr-chip-cl" data-u="' + escH(u) + '" title="' + escH(nom + ' · ' + n + (n === 1 ? ' cliente' : ' clientes')) + '">'
+      + '<span>' + escH(nom) + ' <small>' + n + '</small></span>'
+      + '<button onclick="cprClQuitar(this.parentNode.getAttribute(\'data-u\'))" title="Sacar de la comparación">×</button></span>';
+  }).join('');
+  var libres = us.filter(function(u){ return el.indexOf(u) < 0; });
+  if (libres.length) {
+    html += '<select onchange="cprClAgregar(this.value)" style="padding:5px 8px;border:1px dashed var(--bor);border-radius:999px;background:var(--bg);font-size:12px;max-width:260px">'
+      + '<option value="">＋ Agregar cluster…</option>'
+      + libres.map(function(u){ return '<option value="' + escH(u) + '">' + escH(cprClNombre(u)) + ' — ' + cprClMiembros(u).length + ' clientes</option>'; }).join('')
+      + '</select> <button class="btn bo bs" onclick="cprClTodos()">Todos</button>';
+  }
+  return html;
+}
+function cprClQuitar(u){
+  if (cprClElegidos().length <= 1) { toast('Tiene que quedar al menos un cluster para comparar', 'er'); return; }
+  CPR.clFuera = (CPR.clFuera || []).filter(function(x){ return x !== u; }).concat([u]);
+  cprClSelGuardar();
+}
+function cprClAgregar(u){
+  if (!u) return;
+  CPR.clFuera = (CPR.clFuera || []).filter(function(x){ return x !== u; });
+  cprClSelGuardar();
+}
+function cprClTodos(){ CPR.clFuera = []; cprClSelGuardar(); }
+// Los que se sacaron quedan para la próxima vez (en este navegador), como la vista.
+function cprClSelGuardar(){
+  try { localStorage.setItem('cpr_cl_fuera', JSON.stringify(CPR.clFuera || [])); } catch (e) {}
+  cprChips();
+  cprCargarDatos();
+  if (CPR.vista === 'an') cprAnPedir();
+}
+
+// ── LOS DATOS DEL MAPA POR CLUSTER ──────────────────────────────────────────────────
+// /datos?clusters=3,7 trae los renglones de TODOS los clientes de esos clusters. «Sin cluster» no es
+// un cluster guardado: sus clientes van por nombre, de a 40 (el tope de /datos), y se junta todo sin
+// repetir un renglón (un cliente puede venir por dos lados).
+function cprCargarDatosCl(){
+  var el = cprClElegidos();
+  if (!el.length) { CPR.pedido = null; CPR.datos = []; cprPintar(); return; }
+  var ids = el.filter(function(u){ return u !== CPR_SIN; }).map(function(u){ return u.slice(3); });
+  var sueltos = el.indexOf(CPR_SIN) >= 0 ? cprClSueltos() : [];
+  var fechas = '', d = eid('cpr-desde').value, h = eid('cpr-hasta').value;
+  if (d) fechas += '&desde=' + d;
+  if (h) fechas += '&hasta=' + h;
+  var tandas = [];
+  for (var i = 0; i < sueltos.length; i += 40) tandas.push(sueltos.slice(i, i + 40));
+  if (!tandas.length) tandas.push([]);
+  var qs = tandas.map(function(t, j){
+    return '?clientes=' + encodeURIComponent(t.join(',')) + (j === 0 && ids.length ? '&clusters=' + encodeURIComponent(ids.join(',')) : '') + fechas;
+  });
+  var pedido = CPR.pedido = 'cl' + qs.join('|');
+  Promise.all(qs.map(function(q){ return api('/api/sg/precios/datos' + q); })).then(function(rs){
+    if (CPR.pedido !== pedido) return;   // llegó tarde: ya se pidió otra cosa
+    var malo = rs.filter(function(r){ return !r || !r.ok; })[0];
+    if (rs.length && malo) { eid('cpr-mapa').innerHTML = '<div class="cpr-vacio" style="color:var(--err)">' + escH((malo && malo.error) || 'No se pudo cargar') + '</div>'; return; }
+    var visto = {}, datos = [];
+    rs.forEach(function(r){
+      (r.data || []).forEach(function(x){
+        var k = x.id != null ? 'i' + x.id : [x.clave, x.remito, x.fecha, x.partida, x.producto, x.envase, x.cantidad, x.precio].join('|');
+        if (visto[k]) return;
+        visto[k] = 1; datos.push(x);
+      });
+    });
+    CPR.datos = datos;
+    cprFamilias();
+    cprPintar();
+  });
+}
+
+// ── «CONTRA»: con clientes, una opción más por cluster ──────────────────────────────
+// Con clusters: todos los demás clientes, o sólo los clusters elegidos. Con clientes: los de siempre
+// y «Sólo los del cluster X» (base 'c:<id>'), que compara a los clientes de X entre ellos.
+function cprAnBases(){
+  var C = CPRA.cat || {}, bases = C.bases || [];
+  var todos = (bases.filter(function(o){ return o.v === 'todos'; })[0] || { v: 'todos', t: 'Todos los demás clientes' });
+  var ops = CPR.unidad === 'clusters'
+    ? [todos, { v: 'elegidos', t: 'Sólo los clusters elegidos' }]
+    : bases.concat((CPR.clusters || []).map(function(c){ return { v: 'c:' + c.id, t: 'Sólo los del cluster «' + c.nombre + '»' }; }));
+  if (!ops.some(function(o){ return o.v === CPRA.base; })) CPRA.base = 'todos';
+  var sel = eid('cpr-an-base'); if (!sel) return;
+  sel.innerHTML = ops.map(function(o){ return '<option value="' + escH(o.v) + '">' + escH(o.t) + '</option>'; }).join('');
+  sel.value = CPRA.base;
+}
+
+// ── LA VENTANA «🧩 CLUSTERS» ────────────────────────────────────────────────────────
+// Se abre en blanco —el buscador y el nombre nuevo vacíos— y con lo guardado recién leído: lo pudo
+// cambiar otro usuario. Cada cambio va al servidor en el momento y la ventana se redibuja con lo que
+// quedó guardado (cada respuesta trae la lista entera). El que sólo puede ver la mira sin poder tocar.
+var CPRC = { sel: null, n: 0, luego: null };
+function cprClAbrir(){
+  var puede = lnbPuedeOperar('sg-precios');
+  CPRC.sel = null;
+  eid('cpr-cl-nombre').value = '';
+  eid('cpr-cl-buscar').value = '';
+  eid('cpr-cl-msg').textContent = '';
+  eid('cpr-cl-nuevo').style.display = puede ? '' : 'none';
+  eid('cpr-cl-solo').style.display = puede ? 'none' : '';
+  eid('cpr-cl-lista').innerHTML = '<div class="cpr-cl-nota">Cargando…</div>';
+  eid('cpr-cl-cab').innerHTML = '';
+  eid('cpr-cl-clis').innerHTML = '';
+  eid('cpr-cl-der').style.display = 'none';
+  eid('cpr-cl-modal').classList.add('on');
+  cprClCargar().then(function(r){
+    if (!r || !r.ok) { eid('cpr-cl-lista').innerHTML = '<div class="cpr-cl-nota" style="color:var(--err)">' + escH((r && r.error) || 'No se pudo cargar') + '</div>'; return; }
+    CPRC.sel = CPR.clusters.length ? CPR.clusters[0].id : null;
+    cprClPintar();
+  });
+}
+function cprClActual(){
+  return (CPR.clusters || []).filter(function(c){ return c.id === CPRC.sel; })[0] || null;
+}
+function cprClNombreCli(clave){
+  var k = (CPR.clClientes || []).filter(function(x){ return x.clave === clave; })[0];
+  return k ? k.nombre : clave;
+}
+function cprClVer(id){ CPRC.sel = id; eid('cpr-cl-buscar').value = ''; cprClPintar(); }
+function cprClPintar(){
+  var puede = lnbPuedeOperar('sg-precios'), cs = CPR.clusters || [];
+  if (!cprClActual()) CPRC.sel = cs.length ? cs[0].id : null;
+  var sueltos = (CPR.clClientes || []).filter(function(k){ return !cprClDe(k.clave).length; }).length;
+  eid('cpr-cl-lista').innerHTML = (cs.length ? cs.map(function(c){
+      var n = (c.claves || []).length;
+      return '<button class="cpr-cl-it' + (c.id === CPRC.sel ? ' on' : '') + '" data-id="' + escH(c.id) + '" onclick="cprClVer(Number(this.getAttribute(\'data-id\')))" title="' + escH(c.nombre) + '">'
+        + '<span>' + escH(c.nombre) + '</span><small>' + n + (n === 1 ? ' cliente' : ' clientes') + '</small></button>';
+    }).join('') + '<div class="cpr-cl-nota">Sin cluster: ' + sueltos + (sueltos === 1 ? ' cliente.' : ' clientes.') + ' Al comparar por clusters van juntos, como uno más.</div>'
+    : '<div class="cpr-cl-nota">Todavía no hay ninguno.' + (puede ? ' Escribí un nombre acá abajo y apretá «Crear».' : '') + '</div>');
+  var c = cprClActual();
+  eid('cpr-cl-der').style.display = c ? '' : 'none';
+  if (!c) { eid('cpr-cl-cab').innerHTML = ''; eid('cpr-cl-clis').innerHTML = ''; return; }
+  var n = (c.claves || []).length;
+  eid('cpr-cl-cab').innerHTML = (puede
+      ? '<div class="cpr-cl-cab"><input type="text" id="cpr-cl-renombre" maxlength="40" value="' + escH(c.nombre) + '" style="flex:1 1 180px"'
+        + ' title="El nombre se guarda al salir del casillero" onchange="cprClRenombrar(this.value)" onkeydown="if(event.key===\'Enter\')this.blur()">'
+        + '<button class="btn bo bs" style="color:var(--err,#dc2626)" onclick="cprClBorrar()">🗑️ Borrar cluster</button></div>'
+      : '<div class="cpr-cl-cab"><b style="font-size:15px;color:#0a2744">' + escH(c.nombre) + '</b></div>')
+    + '<div class="cpr-cl-lbl">Sus clientes (' + n + ')</div>'
+    + '<div class="cpr-cl-chips">' + (n ? c.claves.map(function(k){
+        return '<span class="cpr-cl-chip" title="' + escH(cprClNombreCli(k)) + '"><span>' + escH(cprClNombreCli(k)) + '</span>'
+          + (puede ? '<button data-k="' + escH(k) + '" onclick="cprClPoner(this.getAttribute(\'data-k\'), false)" title="Sacarlo del cluster">×</button>' : '') + '</span>';
+      }).join('') : '<span class="cpr-cl-nota">Todavía no tiene clientes' + (puede ? ': buscalos abajo y tildalos.' : '.') + '</span>') + '</div>'
+    + '<div class="cpr-cl-lbl" style="margin-top:10px">' + (puede ? 'Tildá los que van en «' + escH(c.nombre) + '»' : 'Todos los clientes, y en qué clusters está cada uno') + '</div>';
+  cprClClientes();
+}
+// La lista de clientes, filtrada mientras se escribe (por palabras sueltas, sin acentos y con la ñ:
+// sgNorm). Al lado de cada uno, en qué clusters está.
+function cprClClientes(){
+  var c = cprClActual(), caja = eid('cpr-cl-clis');
+  if (!c) { caja.innerHTML = ''; return; }
+  var puede = lnbPuedeOperar('sg-precios'), escrito = eid('cpr-cl-buscar').value || '';
+  var palabras = sgNorm(escrito).split(/\s+/).filter(Boolean);
+  var todos = CPR.clClientes || [];
+  var hay = todos.filter(function(k){
+    var t = sgNorm(k.nombre + ' ' + k.clave);
+    return palabras.every(function(p){ return t.indexOf(p) >= 0; });
+  });
+  var MAX = 150, ver = hay.slice(0, MAX);
+  if (!todos.length) { caja.innerHTML = '<div class="cpr-cl-nota" style="padding:10px">Todavía no hay clientes: subí el informe de ventas.</div>'; return; }
+  if (!hay.length) { caja.innerHTML = '<div class="cpr-cl-nota" style="padding:10px">Ningún cliente tiene «' + escH(escrito) + '» en el nombre.</div>'; return; }
+  caja.innerHTML = ver.map(function(k){
+    var en = (c.claves || []).indexOf(k.clave) >= 0;
+    var tags = cprClDe(k.clave).map(function(x){
+      return '<span class="cpr-cl-tag' + (x.id === c.id ? ' este' : '') + '" title="' + escH(x.nombre) + '">' + escH(x.nombre) + '</span>';
+    }).join('');
+    return '<label class="cpr-cl-cli' + (en ? ' en' : '') + '" title="' + escH(k.nombre) + '">'
+      + '<input type="checkbox" data-k="' + escH(k.clave) + '"' + (en ? ' checked' : '')
+      + (puede ? ' onchange="cprClPoner(this.getAttribute(\'data-k\'), this.checked)"' : ' disabled') + '>'
+      + '<span class="cpr-cl-n">' + escH(k.nombre) + '</span>' + (tags ? '<span class="cpr-cl-tags">' + tags + '</span>' : '')
+      + '<span class="cpr-cl-b">' + cprCant(k.bultos) + ' b.</span></label>';
+  }).join('')
+    + (hay.length > MAX ? '<div class="cpr-cl-nota" style="padding:8px 10px">Hay ' + (hay.length - MAX) + ' más: escribí parte del nombre para encontrarlos.</div>' : '');
+}
+// Cada cambio, al servidor en el momento. La respuesta trae la lista entera: se redibuja con lo que
+// quedó guardado. Si dos cambios se cruzan, manda la respuesta del último; si uno falla, se vuelve
+// a leer todo, para no mostrar un tilde que no entró.
+function cprClMandar(url, method, body, okTxt){
+  var n = ++CPRC.n;
+  eid('cpr-cl-msg').textContent = 'Guardando…';
+  return api(url, method, body).then(function(r){
+    if (!r || !r.ok) {
+      var e = (r && r.error) || 'No se pudo guardar';
+      eid('cpr-cl-msg').innerHTML = '<span style="color:var(--err,#dc2626)">⚠️ ' + escH(e) + '</span>';
+      toast(e, 'er');
+      cprClCargar().then(function(){ cprClPintar(); });
+      return null;
+    }
+    var d = r.data || {};
+    if (n === CPRC.n) {
+      cprClGuardarLista(d);
+      eid('cpr-cl-msg').textContent = '✓ ' + okTxt(d);
+      cprClPintar();
+    }
+    cprClRefrescarLuego();
+    return d;
+  });
+}
+function cprClCrear(){
+  var nombre = (eid('cpr-cl-nombre').value || '').trim();
+  if (!nombre) { eid('cpr-cl-msg').innerHTML = '<span style="color:var(--err,#dc2626)">⚠️ Poné un nombre para el cluster</span>'; eid('cpr-cl-nombre').focus(); return; }
+  cprClMandar('/api/sg/precios/analisis/clusters', 'POST', { nombre: nombre }, function(d){
+    return 'Se creó «' + (d.cluster ? d.cluster.nombre : nombre) + '». Ahora tildá sus clientes.';
+  }).then(function(d){
+    if (!d || !d.cluster) return;
+    eid('cpr-cl-nombre').value = '';
+    CPRC.sel = d.cluster.id;
+    eid('cpr-cl-buscar').value = '';
+    cprClPintar();
+    eid('cpr-cl-buscar').focus();
+  });
+}
+function cprClRenombrar(v){
+  var c = cprClActual(); if (!c) return;
+  var nombre = String(v || '').trim();
+  if (nombre === c.nombre) return;
+  cprClMandar('/api/sg/precios/analisis/clusters/' + c.id, 'PUT', { nombre: nombre }, function(d){
+    return 'Ahora se llama «' + (d.cluster ? d.cluster.nombre : nombre) + '».';
+  });
+}
+function cprClBorrar(){
+  var c = cprClActual(); if (!c) return;
+  if (!confirm('¿Borrar el cluster «' + c.nombre + '»?\nLos clientes no se tocan: sólo se deshace el grupo.')) return;
+  cprClMandar('/api/sg/precios/analisis/clusters/' + c.id + '/descartar', 'POST', null, function(){
+    return 'Se borró «' + c.nombre + '».';
+  });
+}
+function cprClPoner(clave, poner){
+  var c = cprClActual(); if (!c || !clave) return;
+  var quien = cprClNombreCli(clave);
+  cprClMandar('/api/sg/precios/analisis/clusters/' + c.id + (poner ? '/poner' : '/sacar'), 'POST', { clave: clave }, function(d){
+    if (poner) return d.puesto === false ? quien + ' ya estaba en «' + c.nombre + '».' : 'Se puso a ' + quien + ' en «' + c.nombre + '».';
+    return d.sacado === false ? quien + ' ya no estaba en «' + c.nombre + '».' : 'Se sacó a ' + quien + ' de «' + c.nombre + '».';
+  });
+}
+// La pantalla de atrás se pone al día un rato después del último cambio, no a cada tilde.
+function cprClRefrescarLuego(){
+  clearTimeout(CPRC.luego);
+  CPRC.luego = setTimeout(function(){
+    cprChips();
+    if (CPRA.cat) cprAnBases();
+    if (CPR.unidad === 'clusters') cprCargarDatos();
+    if (CPR.vista === 'an') cprAnPedir();
+  }, 500);
 }
 
 function cmAbrirModulo(modulo) {

@@ -153,13 +153,32 @@ function casillero(x, y, semilla, sigma) {
 }
 const conNumero = (cs) => cs.estado === 'medido' || cs.estado === 'poca';
 
-function motivoCliente(c, base) {
+function motivoCliente(c, T) {
   if (!(c.qP > 0)) {
     if (c.qRaro > 0 && c.qSin > 0) return 'sin precio todavía, o con un precio raro que quedó afuera';
     if (c.qRaro > 0) return 'su precio quedó afuera por raro';
     return 'todo sin precio todavía';
   }
-  return base === 'elegidos' ? 'ningún otro elegido llevó lo mismo en el mismo momento' : 'nadie más llevó lo mismo en el mismo momento';
+  return T.ningunOtro + ' llevó lo mismo en el mismo momento';
+}
+
+// ── Clientes o clusters: las palabras ───────────────────────────────────────────────
+// Con «Comparar: Clusters» cada fila es un cluster y se compara contra los clientes de afuera
+// (los de ningún cluster suyo). Las palabras salen del contexto (unidadTxt, baseTxt,
+// ningunOtroTxt): con clientes dicen exactamente lo de siempre.
+const may = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+function textosDe(ctx) {
+  const cl = ctx.unidad === 'clusters';
+  const elegidos = ctx.base === 'elegidos';
+  const uno = ctx.unidadTxt ? ctx.unidadTxt(1) : 'cliente', varios = ctx.unidadTxt ? ctx.unidadTxt(2) : 'clientes';
+  return {
+    cl, uno, varios, Varios: may(varios),
+    baseCluster: ctx.baseCluster ? ctx.baseCluster.nombre : null,
+    baseTxt: ctx.baseTxt || (elegidos ? 'los elegidos' : 'todos los demás'),
+    ningunOtro: ctx.ningunOtroTxt || (elegidos ? 'ningún otro elegido' : 'nadie más'),
+    // En el globito de «·»: con clientes, como siempre; con clusters o adentro de un cluster, LA razón.
+    nadie: cl || ctx.baseCluster ? ctx.ningunOtroTxt : 'nadie más',
+  };
 }
 
 const calor = {
@@ -181,6 +200,8 @@ const calor = {
     'Un clic en un nombre o en un casillero abre la ficha del cliente.',
   ],
   usa: ['momento', 'base'],
+  // Compara clientes o clusters (cada cluster contra los clientes de afuera: AN/specs/CLUSTERS_BASE.md).
+  unidades: ['clientes', 'clusters'],
   controles: [
     { id: 'filas', t: 'Clientes que se ven', tipo: 'seg', def: '15', opciones: [{ v: '15', t: 'Los 15 que más llevan' }, { v: '30', t: 'Los 30' }, { v: 'todos', t: 'Todos' }] },
     { id: 'orden', t: 'Ordenar', tipo: 'seg', def: 'volumen', opciones: [{ v: 'volumen', t: 'Por volumen' }, { v: 'indice', t: 'Por precio' }] },
@@ -192,32 +213,47 @@ const calor = {
     const comp = comparables(ctx);
     const pc = porCliente(ctx);
     const valor = valorDeBulto(ctx);
-    // Con «sólo los elegidos», los demás no se miden: ni filas ni columnas de ellos.
-    const entra = (k) => base !== 'elegidos' || ctx.esSeguido(k);
+    const T = textosDe(ctx);
+    // Con «sólo los elegidos», los demás no se miden: ni filas ni columnas de ellos. La base mira
+    // el CLIENTE de cada renglón (enBase); la fila es la UNIDAD (un cliente o un cluster) y entra si
+    // está elegida (esSeguido). Con clientes, las dos cosas son la misma.
+    const entra = (u) => base !== 'elegidos' || ctx.esSeguido(u);
+    const enBase = ctx.enBase || entra;
+    const unidadesDe = ctx.unidadesDe || ((k) => [k]);
+    // Con clusters, todos elegidos (lo de oficio) no es «elegir»: ninguna fila se marca.
+    const marcado = (u) => ctx.esSeguido(u) && !(T.cl && ctx.seguidos.length >= (ctx.unidades || []).length);
 
     // 1) Lo remitido por cliente y columna, con precio o sin él: para separar «no llevó» de
     //    «sin precio» y de «nadie con quién comparar», y para ordenar las columnas por volumen.
     //    El volumen es VALORIZADO (cada bulto a lo que se pagó por lo mismo esa semana, la base):
     //    un bin de sandía y una caja de damasco no se suman como dos bultos, y la consignación
     //    pesa lo que vale. Los bultos quedan para mostrar, no para ordenar.
+    //    Con clusters, cada renglón va a cada cluster de su cliente (lo suyo de cada uno), pero a
+    //    la columna UNA sola vez: un cliente de dos clusters no duplica lo remitido de un producto.
     const deItem = new Map();
     const colDeFila = modo === 'familias' ? (r) => r.familia : modo === 'productos' ? (r) => r.producto : (r) => ventanaDe(r.fecha, momento);
     const rem = new Map(), cols = new Map();
     for (const r of ctx.filas) {
       if (!deItem.has(r.item)) deItem.set(r.item, { familia: r.familia, producto: r.producto });
-      if (!entra(r.clave)) continue;
+      const enLaBase = enBase(r.clave);
+      const us = unidadesDe(r.clave).filter(entra);
+      if (!enLaBase && !us.length) continue;
       const k = colDeFila(r);
-      let c = cols.get(k);
-      if (!c) { c = { key: k, familia: r.familia, q: 0, qP: 0, qSin: 0, vv: 0 }; cols.set(k, c); }
-      c.q += r.q;
-      c.vv += r.q * (valor(r) || 0);
-      if (r.conPrecio) c.qP += r.q; else if (!r.raro) c.qSin += r.q;
-      let m = rem.get(r.clave);
-      if (!m) { m = new Map(); rem.set(r.clave, m); }
-      let x = m.get(k);
-      if (!x) { x = { q: 0, qP: 0, qSin: 0, qRaro: 0 }; m.set(k, x); }
-      x.q += r.q;
-      if (r.conPrecio) x.qP += r.q; else if (r.raro) x.qRaro += r.q; else x.qSin += r.q;
+      if (enLaBase) {
+        let c = cols.get(k);
+        if (!c) { c = { key: k, familia: r.familia, q: 0, qP: 0, qSin: 0, vv: 0 }; cols.set(k, c); }
+        c.q += r.q;
+        c.vv += r.q * (valor(r) || 0);
+        if (r.conPrecio) c.qP += r.q; else if (!r.raro) c.qSin += r.q;
+      }
+      for (const u of us) {
+        let m = rem.get(u);
+        if (!m) { m = new Map(); rem.set(u, m); }
+        let x = m.get(k);
+        if (!x) { x = { q: 0, qP: 0, qSin: 0, qRaro: 0 }; m.set(k, x); }
+        x.q += r.q;
+        if (r.conPrecio) x.qP += r.q; else if (r.raro) x.qRaro += r.q; else x.qSin += r.q;
+      }
     }
 
     // 2) Lo comparable: las celdas de comparables() (producto × momento, contra los demás sin
@@ -252,13 +288,14 @@ const calor = {
       for (const col of columnas) casilleros.set(col.key, casillero(remC.get(col.key), compC.get(col.key), c.clave + '|' + col.key, comp.dispersion));
       clientes.push({
         clave: c.clave, nombre: c.nombre, q: c.q, qP: c.qP, qSin: c.qSin, qRaro: c.qRaro, vv: c.vv,
-        seguido: ctx.esSeguido(c.clave), medido,
+        nClientes: c.nClientes,
+        seguido: marcado(c.clave), medido,
         indice: medido ? o.indice : null, brecha: medido ? o.brecha : null, ic: medido ? o.ic : null,
         qComp: o ? o.qComp : 0, nCeldas: o ? o.celdas.length : 0, cobertura: o ? o.cobertura : 0,
         cobPrecio: c.cobPrecio, momento,
         pocaBase: medido ? o.pocaBase : true, firme: medido ? o.firme : false,
         provisorio: medido ? o.provisorio : false, solido: medido ? o.solido : false,
-        motivo: medido ? '' : motivoCliente(c, base),
+        motivo: medido ? '' : motivoCliente(c, T),
         casilleros,
       });
     }
@@ -277,7 +314,7 @@ const calor = {
       col.nRojos = firmes.filter((f) => lado(f.indice) < 0).length;
       col.nVerdes = firmes.filter((f) => lado(f.indice) > 0).length;
       col.sinComparar = con.length === 0;
-      col.motivo = !col.sinComparar ? '' : col.qP > 0 ? 'nadie llevó lo mismo en el mismo momento que otro cliente' : 'todo sin precio todavía';
+      col.motivo = !col.sinComparar ? '' : col.qP > 0 ? 'nadie llevó lo mismo en el mismo momento que otro ' + T.uno : 'todo sin precio todavía';
     }
     // La columna «Todo»: lo mismo con el índice general de cada cliente. Lo que va en gris es lo que
     // la matriz dibuja hueco (!solido), y eso no entra en «del más bajo al más alto».
@@ -304,7 +341,7 @@ const calor = {
     const extra = porVol.filter((cl, i) => tope != null && i >= tope && cl.seguido).length;
 
     return {
-      modo, momento, base, nombres: nombresDe(modo, momento), orden: op.orden === 'indice' ? 'indice' : 'volumen',
+      modo, momento, base, txt: T, nombres: nombresDe(modo, momento), orden: op.orden === 'indice' ? 'indice' : 'volumen',
       familia: ctx.opc.familia || '', producto: ctx.opc.producto || '',
       columnas, todo, clientes: enOrden, tope, extraElegidos: extra,
       medidos: conTodo.length,
@@ -313,6 +350,8 @@ const calor = {
       faltan: ctx.seguidos.filter((k) => !pc.has(k)).map((k) => ({ clave: k, nombre: ctx.nombre(k) })),
       // Con «sólo los elegidos», los que no lo son no se comparan ni se muestran: se cuentan.
       noElegidos: base === 'elegidos' ? [...pc.keys()].filter((k) => !ctx.esSeguido(k)).length : 0,
+      // Con clusters: cuántos clientes con remitos están en más de un cluster.
+      compartidos: T.cl ? new Set(ctx.filas.map((r) => r.clave).filter((k) => unidadesDe(k).length > 1)).size : 0,
     };
   },
 
@@ -354,7 +393,8 @@ const calor = {
 
     let s = '';
     // ── La leyenda: la escala de 80 a 120 y las marcas de «no hay número» ──
-    const ley = leyendaSvg(W, filas.some((c) => c.seguido));
+    const T = d.txt;
+    const ley = leyendaSvg(W, filas.some((c) => c.seguido), T);
     s += ley.svg;
     let y = ley.alto + 6;
 
@@ -373,7 +413,7 @@ const calor = {
     const lineas = vis.map((c) => renglones(c.t, colW - 4, tamCab, 3));
     const nLin = Math.max(2, ...lineas.map((l) => l.length));
     const Y0 = y + nLin * 13 + 8;
-    s += tx(9, Y0 - 20, 'Clientes', { tam: 11, color: COLOR.tinta2, ancla: 'start', peso: 600 });
+    s += tx(9, Y0 - 20, T.Varios, { tam: 11, color: COLOR.tinta2, ancla: 'start', peso: 600 });
     s += tx(9, Y0 - 7, cortarTexto(d.orden === 'indice' ? 'por precio' : 'por volumen', nombreW - 12, 10.5), { tam: 10.5, color: COLOR.tinta2, ancla: 'start' });
     vis.forEach((c, i) => {
       const cx = X0 + i * colW + colW / 2;
@@ -382,14 +422,14 @@ const calor = {
       ls.forEach((l, j) => { s += tx(cx, Y0 - 7 - (ls.length - 1 - j) * 13, l, { tam: tamCab, color: COLOR.tinta, peso: 600 }); });
       s += '</g>';
     });
-    s += '<g' + atrTip('Todo junto: el cliente con todos sus ' + N.varios + ' (también ' + N.los + ' que no entran en el gráfico). Es el mismo número que en la matriz.') + '>'
+    s += '<g' + atrTip('Todo junto: el ' + T.uno + ' con todos sus ' + N.varios + ' (también ' + N.los + ' que no entran en el gráfico). Es el mismo número que en la matriz.') + '>'
       + '<rect x="' + r1(XT) + '" y="' + r1(y) + '" width="' + ANCHO_TODO + '" height="' + r1(Y0 - y) + '" fill="transparent"/>'
       + tx(XT + ANCHO_TODO / 2, Y0 - 7, 'Todo', { tam: 11.5, color: COLOR.tinta, peso: 700 }) + '</g>';
 
     // ── Las filas ──
     filas.forEach((cl, i) => {
       const yy = Y0 + i * ALTO_FILA;
-      s += nombreSvg(cl, yy, nombreW);
+      s += nombreSvg(cl, yy, nombreW, T);
       vis.forEach((c, j) => {
         const cs = cl.casilleros.get(c.key);
         s += casilleroSvg(X0 + j * colW + 1, yy + 1, colW - 2, ALTO_FILA - 2, cs, tipCasillero(cl, c, cs, d), cl.clave, false);
@@ -399,7 +439,7 @@ const calor = {
     y = Y0 + filas.length * ALTO_FILA;
     const nFilasOcultas = d.clientes.length - filas.length;
     if (nFilasOcultas) {
-      s += tx(9, y + 15, 'y ' + nFilasOcultas + (nFilasOcultas === 1 ? ' cliente más' : ' clientes más') + ' en la tabla', { tam: 11, color: COLOR.tinta2, ancla: 'start' });
+      s += tx(9, y + 15, 'y ' + nFilasOcultas + ' ' + (nFilasOcultas === 1 ? T.uno : T.varios) + ' más en la tabla', { tam: 11, color: COLOR.tinta2, ancla: 'start' });
       y += 20;
     }
 
@@ -407,19 +447,19 @@ const calor = {
     y += 6;
     s += '<line x1="0" x2="' + r1(XF) + '" y1="' + r1(y) + '" y2="' + r1(y) + '" stroke="' + COLOR.eje + '"/>';
     const etRango = anchoTexto('Del más bajo al más alto', 11) <= nombreW - 6 ? 'Del más bajo al más alto' : 'Mín. – máx.';
-    s += tx(9, y + 15, anchoTexto('Clientes medidos', 11) <= nombreW - 6 ? 'Clientes medidos' : 'Medidos', { tam: 11, color: COLOR.tinta2, ancla: 'start' });
+    s += tx(9, y + 15, anchoTexto(T.Varios + ' medidos', 11) <= nombreW - 6 ? T.Varios + ' medidos' : 'Medidos', { tam: 11, color: COLOR.tinta2, ancla: 'start' });
     s += tx(9, y + ALTO_PIE + 15, etRango, { tam: 11, color: COLOR.tinta2, ancla: 'start' });
     const pie = (x0, w, cuenta, rango, tip1, tip2) => '<g' + atrTip(tip1) + '><rect x="' + r1(x0) + '" y="' + r1(y + 1) + '" width="' + r1(w) + '" height="' + (ALTO_PIE - 2) + '" fill="transparent"/>'
       + tx(x0 + w / 2, y + 15, fmtNum(cuenta), { tam: 11, color: COLOR.tinta }) + '</g>'
       + '<g' + atrTip(tip2) + '><rect x="' + r1(x0) + '" y="' + r1(y + ALTO_PIE + 1) + '" width="' + r1(w) + '" height="' + (ALTO_PIE - 2) + '" fill="transparent"/>'
       + tx(x0 + w / 2, y + ALTO_PIE + 15, rango, { tam: 11, color: COLOR.tinta }) + '</g>';
-    vis.forEach((c, j) => { s += pie(X0 + j * colW, colW, c.nMedidos, rangoTxt(c), tipMedidos(c.largo, c), tipRango(c.largo, c)); });
-    s += pie(XT, ANCHO_TODO, d.todo.nMedidos, rangoTxt(d.todo), tipMedidos('Todo junto', d.todo, true), tipRango('Todo junto', d.todo, true));
+    vis.forEach((c, j) => { s += pie(X0 + j * colW, colW, c.nMedidos, rangoTxt(c), tipMedidos(c.largo, c, T), tipRango(c.largo, c, T)); });
+    s += pie(XT, ANCHO_TODO, d.todo.nMedidos, rangoTxt(d.todo), tipMedidos('Todo junto', d.todo, T, true), tipRango('Todo junto', d.todo, T));
     const H = Math.round(y + 2 * ALTO_PIE + 8);
 
     const svg = svgDoc({ ancho: W, alto: H,
-      titulo: 'Mapa de calor: ' + filas.length + ' clientes × ' + vis.length + ' ' + N.varios,
-      desc: 'Cada casillero es lo que pagó ese cliente por ese ' + N.uno + ' contra lo que pagaron los demás por lo mismo en el mismo momento; 100 = igual.',
+      titulo: 'Mapa de calor: ' + filas.length + ' ' + T.varios + ' × ' + vis.length + ' ' + N.varios,
+      desc: 'Cada casillero es lo que pagó ese ' + T.uno + ' por ese ' + N.uno + ' contra lo que pagaron los demás por lo mismo en el mismo momento; 100 = igual.',
       cuerpo: s });
 
     const kpis = kpisCalor(d, filas, colsMedidas);
@@ -437,7 +477,7 @@ const calor = {
 
 // La escala, dibujada con la MISMA función que pinta los casilleros (colorDesvio), un tramo por
 // punto de 80 a 120. Al lado, lo que quiere decir cada manera de no tener color.
-function leyendaSvg(W, conElegidos) {
+function leyendaSvg(W, conElegidos, T) {
   const barW = Math.min(240, W - 24), x0 = 1, x1 = x0 + barW;
   const xv = (v) => x0 + (v - 79.5) / 41 * barW;
   let s = '<g class="cpr-calor-ley">';
@@ -461,7 +501,7 @@ function leyendaSvg(W, conElegidos) {
     { m: 'sinprecio', t: 'todo sin precio todavía' },
     { m: 'nada', t: 'vacío: no llevó' },
   ];
-  if (conElegidos) items.push({ m: 'elegido', t: 'cliente elegido' });
+  if (conElegidos) items.push({ m: 'elegido', t: T.uno + ' elegido' });
   let x = x1 + 28, yc = 23, alto = 47;
   for (const it of items) {
     const caja = it.m === 'nada' ? 0 : it.m === 'elegido' ? 8 : 30;
@@ -481,9 +521,9 @@ function leyendaSvg(W, conElegidos) {
   return { svg: s + '</g>', alto: Math.max(47, alto) };
 }
 
-function nombreSvg(cl, y, nombreW) {
+function nombreSvg(cl, y, nombreW, T) {
   const neg = cl.seguido;
-  return '<g class="cpr-m"' + atrTip(tipNombre(cl)) + atrClave(cl.clave) + '>'
+  return '<g class="cpr-m"' + atrTip(tipNombre(cl, T)) + atrClave(cl.clave) + '>'
     + '<rect x="0" y="' + r1(y + 1) + '" width="' + r1(nombreW) + '" height="' + (ALTO_FILA - 2) + '" fill="transparent"/>'
     + (neg ? '<rect x="0" y="' + r1(y + 6) + '" width="3" height="' + (ALTO_FILA - 12) + '" rx="1.5" fill="' + COLOR.tinta + '" class="cpr-calor-eleg"/>' : '')
     + texto(9, y + 17, cortarTexto(cl.nombre, nombreW - 14, 11.5), { tam: 11.5, color: cl.medido ? COLOR.tinta : COLOR.tinta2, peso: neg ? 700 : 400 })
@@ -533,7 +573,7 @@ function tipCasillero(cl, col, cs, d) {
     l.push('Llevó ' + fmtNum(cs.q) + ' bultos, ' + (cs.qRaro > 0 && !(cs.qSin > 0) ? 'con un precio raro que quedó afuera' : 'todos sin precio todavía')
       + ': cuentan en el volumen, no en el precio.');
   } else if (cs.estado === 'sinref') {
-    l.push('Llevó ' + fmtNum(cs.qP) + ' bultos con precio, pero nadie más llevó lo mismo ' + MOMENTO_TXT[d.momento] + ': no hay con quién comparar.');
+    l.push('Llevó ' + fmtNum(cs.qP) + ' bultos con precio, pero ' + d.txt.nadie + ' llevó lo mismo ' + MOMENTO_TXT[d.momento] + ': no hay con quién comparar.');
   } else {
     l.push('Precio comparable: ' + fmtIndice(cs.indice) + ' (' + fmtPct(cs.indice - 100, 1, true) + ' contra los demás)');
     if (d.modo !== 'familias') l.push('Pagó ' + fmtPlata(cs.imp / cs.qComp) + ' por bulto; los demás, por lo mismo, ' + fmtPlata(cs.aRef / cs.qComp));
@@ -551,10 +591,10 @@ function tipCasillero(cl, col, cs, d) {
 function objTip(cl) {
   return { nombre: cl.nombre, q: cl.q, qP: cl.qP, indice: cl.indice, ic: cl.ic, brecha: cl.brecha, qComp: cl.qComp,
     nCeldas: cl.nCeldas, momento: cl.momento, cobertura: cl.cobertura, cobPrecio: cl.cobPrecio,
-    pocaBase: cl.pocaBase, provisorio: cl.provisorio, firme: cl.firme };
+    pocaBase: cl.pocaBase, provisorio: cl.provisorio, firme: cl.firme, nClientes: cl.nClientes };
 }
-function tipNombre(cl) {
-  if (cl.medido) return tipCliente(objTip(cl), [cl.seguido ? 'Es uno de los clientes elegidos' : '', 'Clic: abre su ficha'].filter(Boolean));
+function tipNombre(cl, T) {
+  if (cl.medido) return tipCliente(objTip(cl), [cl.seguido ? 'Es uno de los ' + T.varios + ' elegidos' : '', 'Clic: abre su ficha'].filter(Boolean));
   return [cl.nombre, fmtNum(cl.q) + ' bultos remitidos', 'Sin comparación: ' + cl.motivo, 'Clic: abre su ficha'].join('\n');
 }
 function tipTodo(cl) {
@@ -564,18 +604,18 @@ function tipTodo(cl) {
 }
 function tipColumna(c, d) {
   const l = [c.largo, fmtNum(c.q) + ' bultos remitidos' + (c.qSin > 0 ? ' (' + fmtNum(c.qSin) + ' sin precio todavía)' : '')];
-  l.push(c.nMedidos + (c.nMedidos === 1 ? ' cliente medido' : ' clientes medidos') + (c.nMedidos > c.nConBase ? ' (' + (c.nMedidos - c.nConBase) + ' en gris)' : ''));
-  if (d.modo === 'ventanas') l.push('Cada cliente contra lo que pagaron los demás ' + (d.momento === 'semana' ? 'esa semana' : d.momento === 'mes' ? 'ese mes' : 'ese día'));
+  l.push(c.nMedidos + ' ' + (c.nMedidos === 1 ? d.txt.uno + ' medido' : d.txt.varios + ' medidos') + (c.nMedidos > c.nConBase ? ' (' + (c.nMedidos - c.nConBase) + ' en gris)' : ''));
+  if (d.modo === 'ventanas') l.push('Cada ' + d.txt.uno + ' contra lo que pagaron los demás ' + (d.momento === 'semana' ? 'esa semana' : d.momento === 'mes' ? 'ese mes' : 'ese día'));
   return l.join('\n');
 }
-function tipMedidos(nombre, c, todo = false) {
-  return nombre + ': ' + c.nMedidos + (c.nMedidos === 1 ? ' cliente medido' : ' clientes medidos')
+function tipMedidos(nombre, c, T, todo = false) {
+  return nombre + ': ' + c.nMedidos + ' ' + (c.nMedidos === 1 ? T.uno + ' medido' : T.varios + ' medidos')
     + (c.nMedidos > c.nConBase ? ' (' + (c.nMedidos - c.nConBase) + ' en gris, que no cuentan para el más bajo y el más alto)' : '')
     + '.\nCuenta a todos' + (todo ? '' : ' los que llevaron') + ', no sólo a los que se ven.';
 }
-function tipRango(nombre, c) {
-  if (c.rango == null) return nombre + ': hacen falta dos clientes que no vayan en gris para decir del más bajo al más alto.';
-  return nombre + ', entre los ' + c.nConBase + ' clientes que no van en gris:\nEl que menos paga: ' + c.lo.nombre + ' (' + fmtIndice(c.lo.indice) + ')\n'
+function tipRango(nombre, c, T) {
+  if (c.rango == null) return nombre + ': hacen falta dos ' + T.varios + ' que no vayan en gris para decir del más bajo al más alto.';
+  return nombre + ', entre los ' + c.nConBase + ' ' + T.varios + ' que no van en gris:\nEl que menos paga: ' + c.lo.nombre + ' (' + fmtIndice(c.lo.indice) + ')\n'
     + 'El que más: ' + c.hi.nombre + ' (' + fmtIndice(c.hi.indice) + ')\nDiferencia: ' + fmtNum(c.rango, 0) + ' puntos';
 }
 
@@ -590,7 +630,8 @@ function kpisCalor(d, filas, colsMedidas) {
       else if (e === 'poca') { cruces++; pocas++; }
     }
   }
-  const out = [kpi('Clientes × ' + N.varios + ' medidos', fmtNum(d.medidos) + ' × ' + fmtNum(colsMedidas.length),
+  const T = d.txt;
+  const out = [kpi(T.Varios + ' × ' + N.varios + ' medidos', fmtNum(d.medidos) + ' × ' + fmtNum(colsMedidas.length),
     fmtNum(cruces) + ' casilleros con comparación' + (pocas ? ' (' + fmtNum(pocas) + ' en gris)' : ''))];
 
   // El producto donde más distinto pagan los clientes: del más bajo al más alto, con 3 o más con base.
@@ -599,9 +640,9 @@ function kpisCalor(d, filas, colsMedidas) {
   // y no 37 por los decimales que no se ven.
   const ent = (v) => Math.round(v);
   out.push(conRango.length
-    ? kpi('Más diferencia entre clientes', corto(conRango[0].t, 22), 'del ' + fmtNum(ent(conRango[0].lo.indice)) + ' al ' + fmtNum(ent(conRango[0].hi.indice))
+    ? kpi('Más diferencia entre ' + T.varios, corto(conRango[0].t, 22), 'del ' + fmtNum(ent(conRango[0].lo.indice)) + ' al ' + fmtNum(ent(conRango[0].hi.indice))
       + ': ' + fmtNum(ent(conRango[0].hi.indice) - ent(conRango[0].lo.indice)) + ' puntos entre el que menos y el que más paga')
-    : kpi('Más diferencia entre clientes', '—', 'hace falta medir a 3 clientes o más con base en un mismo ' + N.uno));
+    : kpi('Más diferencia entre ' + T.varios, '—', 'hace falta medir a 3 ' + T.varios + ' o más con base en ' + (N.un === 'una' ? 'una misma ' : 'un mismo ') + N.uno));
 
   // El más parejo y el más desparejo, entre los que se ven, con 3 columnas medidas o más.
   const minCols = Math.min(3, colsMedidas.length);
@@ -624,7 +665,7 @@ function kpisCalor(d, filas, colsMedidas) {
       ? kpi('El más desparejo', '—', 'todos los que se ven pagan parejo en sus ' + N.varios)
       : kpi('El más desparejo', corto(q.cl.nombre, 22), fmtNum(lo(q)) + ' en ' + corto(q.lo[0].t, 16) + ', ' + fmtNum(hi(q)) + ' en ' + corto(q.hi[0].t, 16)));
   } else {
-    const falta = minCols >= 2 ? 'hace falta medir a dos clientes en ' + minCols + ' ' + N.varios + ' o más' : 'hace falta más de un ' + N.uno + ' para comparar';
+    const falta = minCols >= 2 ? 'hace falta medir a dos ' + T.varios + ' en ' + minCols + ' ' + N.varios + ' o más' : 'hace falta más de ' + N.un + ' ' + N.uno + ' para comparar';
     out.push(kpi('El más parejo', '—', falta));
     out.push(kpi('El más desparejo', '—', falta));
   }
@@ -632,16 +673,25 @@ function kpisCalor(d, filas, colsMedidas) {
 }
 
 function avisosFaltan(d) {
-  return d.faltan.map((f) => '**' + f.nombre + '** (elegido) no tiene remitos en lo que se está mirando.');
+  const T = d.txt;
+  const que = T.cl ? 'cluster' : T.baseCluster ? 'del cluster «' + T.baseCluster + '»' : 'elegido';
+  return d.faltan.map((f) => '**' + f.nombre + '** (' + que + ') no tiene remitos en lo que se está mirando.');
 }
 function avisosCalor(d, filas, vis) {
   const avisos = [];
   // El aviso de «el mismo mes» / «todo el período» lo pone el catálogo (AVISO_MOMENTO).
-  if (d.noElegidos) avisos.push('Comparando **sólo entre los elegidos**: ' + d.noElegidos + (d.noElegidos === 1 ? ' cliente que no está elegido no se compara' : ' clientes que no están elegidos no se comparan') + ' ni se muestra' + (d.noElegidos === 1 ? '' : 'n') + ' acá.');
+  const T = d.txt;
+  if (d.noElegidos) {
+    const uno = d.noElegidos === 1;
+    avisos.push('Comparando **sólo entre ' + T.baseTxt + '**: ' + d.noElegidos + ' ' + (uno ? T.uno : T.varios)
+      + (T.baseCluster ? (uno ? ' que no está en el cluster no se compara' : ' que no están en el cluster no se comparan')
+        : (uno ? ' que no está elegido no se compara' : ' que no están elegidos no se comparan'))
+      + ' ni se muestra' + (uno ? '' : 'n') + ' acá.');
+  }
   const sinComp = d.columnas.filter((c) => c.sinComparar);
   if (sinComp.length) {
     const N = d.nombres;
-    avisos.push((sinComp.length === 1 ? 'Un ' + N.uno + ' no se pudo comparar en ningún cliente: ' : sinComp.length + ' ' + N.varios + ' no se pudieron comparar en ningún cliente: ')
+    avisos.push((sinComp.length === 1 ? may(N.un) + ' ' + N.uno + ' no se pudo comparar en ningún ' + T.uno + ': ' : sinComp.length + ' ' + N.varios + ' no se pudieron comparar en ningún ' + T.uno + ': ')
       + sinComp.slice(0, 6).map((c) => '**' + c.t + '** (' + c.motivo + ')').join(', ') + (sinComp.length > 6 ? ' y ' + (sinComp.length - 6) + ' más' : '')
       + '. Están en la tabla.');
   }
@@ -665,31 +715,40 @@ function notasCalor(d, filas, colsMedidas, vis, nColOcultas, nFilasOcultas) {
   const rojas = todas(-1), verdes = todas(1);
   // Las columnas casi todas rojas: dos tercios o más de los clientes con base, y al menos 4.
   const colsRojas = colsMedidas.filter((c) => c.nConBase >= 4 && c.nRojos >= c.nConBase * 2 / 3);
+  const T = d.txt;
   const notas = [];
-  notas.push('**Una fila toda roja** es un cliente que paga menos que los demás en todo: es un tema de ese cliente y sus condiciones, no de ' + N.un + ' ' + N.uno + '.'
+  notas.push('**Una fila toda roja** es un ' + T.uno + ' que paga menos que los demás en todo: es un tema de ' + (T.cl ? 'esos clientes' : 'ese cliente') + ' y sus condiciones, no de ' + N.un + ' ' + N.uno + '.'
     + (rojas.length ? ' Entre los que se ven: ' + listaNombres(rojas) + '.' : ' Entre los que se ven no hay ninguna.'));
   if (verdes.length) notas.push('**Una fila toda verde** es al revés: paga más que los demás en todo. Entre los que se ven: ' + listaNombres(verdes) + '. Ver qué valoran (calidad, regularidad, servicio) para llevarlo a otros.');
   notas.push('**Una columna casi toda roja** es ' + queEs + ' donde el precio que pagan unos pocos (casi siempre los grandes) no lo sostiene el resto: revisar el precio de salida o la calidad de esas partidas.'
-    + (colsRojas.length ? ' Acá: ' + colsRojas.slice(0, 5).map((c) => c.t + ' (' + c.nRojos + ' de ' + c.nConBase + ' clientes pagan menos)').join(', ') + '.' : ''));
-  notas.push('**Un casillero rojo suelto** en un cliente que en lo demás paga bien: mirar ' + N.ese + ' ' + N.uno + ' puntual' + (d.modo === 'ventanas' ? ' (qué partida fue, qué calidad).' : ' y negociarlo.'));
+    + (colsRojas.length ? ' Acá: ' + colsRojas.slice(0, 5).map((c) => c.t + ' (' + c.nRojos + ' de ' + c.nConBase + ' ' + T.varios + ' pagan menos)').join(', ') + '.' : ''));
+  notas.push('**Un casillero rojo suelto** en un ' + T.uno + ' que en lo demás paga bien: mirar ' + N.ese + ' ' + N.uno + ' puntual' + (d.modo === 'ventanas' ? ' (qué partida fue, qué calidad).' : ' y negociarlo.'));
   if (nColOcultas) {
     const ocultas = colsMedidas.filter((c) => !vis.includes(c)).map((c) => c.t);
     notas.push('Se ven ' + N.los + ' ' + vis.length + ' ' + N.varios + (d.modo === 'ventanas' ? ' más recientes' : ' de más volumen') + ' que entran en el ancho; '
       + N.los + ' ' + N.otros + ' ' + nColOcultas + ' están en la tabla (' + listaNombres(ocultas, 6) + ').');
   }
   if (nFilasOcultas) {
-    notas.push('Se ven los ' + d.tope + ' clientes que más llevan' + (d.extraElegidos ? ' y ' + d.extraElegidos + (d.extraElegidos === 1 ? ' elegido' : ' elegidos') : '')
+    notas.push('Se ven los ' + d.tope + ' ' + T.varios + ' que más llevan' + (d.extraElegidos ? ' y ' + d.extraElegidos + (d.extraElegidos === 1 ? ' elegido' : ' elegidos') : '')
       + '; los otros ' + nFilasOcultas + ' están en la tabla.');
   }
-  notas.push('Abajo no va un promedio a propósito: cada cliente se mide contra los demás, así que el promedio de una columna da siempre cerca de 100.');
+  notas.push('Abajo no va un promedio a propósito: cada ' + T.uno + ' se mide contra los demás, así que el promedio de una columna da siempre cerca de 100.');
+  // Con clusters, «los demás» de cada uno son los clientes de afuera: dicho una vez, con números.
+  if (T.cl) notas.push('Cada cluster se compara contra **los clientes que no están en él**: un cliente que está en dos clusters cuenta en los dos, pero nunca contra sí mismo.' + (d.compartidos ? ' Acá hay ' + d.compartidos + (d.compartidos === 1 ? ' cliente que está' : ' clientes que están') + ' en más de un cluster.' : ''));
   return notas;
 }
 
 function textoVacio(d) {
-  if (d.base === 'elegidos' && d.clientes.length < 2) return 'Comparando «sólo entre los elegidos» hacen falta al menos dos clientes elegidos con remitos en estas fechas. Elegí más clientes arriba, o compará contra todos.';
+  const T = d.txt;
+  if (d.base === 'elegidos' && d.clientes.length < 2) {
+    if (T.baseCluster) return 'El cluster «' + T.baseCluster + '» necesita al menos dos clientes con remitos en estas fechas para compararlos entre ellos. Elegí otro cluster, o compará contra todos.';
+    if (T.cl) return 'Comparando «sólo entre los clusters elegidos» hacen falta al menos dos clusters elegidos con remitos en estas fechas. Elegí más clusters arriba, o compará contra todos.';
+    return 'Comparando «sólo entre los elegidos» hacen falta al menos dos clientes elegidos con remitos en estas fechas. Elegí más clientes arriba, o compará contra todos.';
+  }
   if (d.todoSinPrecio) return 'Todo lo que hay en lo que se está mirando está sin precio todavía (consignación sin liquidar): cuenta en el volumen, pero no hay precio para comparar.';
+  if (d.clientes.length === 1 && T.cl) return 'Hay un solo cluster con remitos en lo que se está mirando, y nadie afuera de él: hacen falta al menos dos clusters. Armá otro cluster, o dejá algún cliente afuera (va a aparecer «Sin cluster»).';
   if (d.clientes.length === 1) return 'Hay un solo cliente en lo que se está mirando: no hay con quién compararlo. Probá con más fechas o con todas las familias.';
-  return 'Ningún cliente llevó lo mismo en el mismo momento que otro. Probá con «el mismo mes» o con más fechas.';
+  return 'Ningún ' + T.uno + ' llevó lo mismo en el mismo momento que otro. Probá con «el mismo mes» o con más fechas.';
 }
 
 // ══ LA TABLA GEMELA ══════════════════════════════════════════════════════════════════
@@ -736,11 +795,12 @@ function celdaTabla(cs) {
 // Por qué «Todo» va en gris: la misma regla y las mismas palabras que la matriz.
 const dudaTodo = (cl) => (cl.pocaBase ? 'Poca base' : cl.provisorio ? 'Provisorio: falta precio' : 'Puede ser casualidad');
 function tablaParte(d, parte, { conPlata, anchoCol, pct, W }) {
-  const columnas = [{ t: 'Cliente', a: 'l', partir: true }];
+  const T = d.txt;
+  const columnas = [{ t: may(T.uno), a: 'l', partir: true }];
   columnas.push({ t: 'Bultos', a: 'r', w: pct(66), chica: false,
     tip: 'Todo lo remitido, con precio o sin él' + (d.modo === 'familias' ? ' (bultos de familias distintas sumados: sólo de referencia; el orden va por lo que vale lo que llevó)' : '') });
-  for (const c of parte) columnas.push({ t: corto(c.t, 30), a: 'r', w: pct(anchoCol), tip: c.largo + ': lo que pagó cada cliente contra los demás por lo mismo (100 = igual)' });
-  columnas.push({ t: 'Todo', a: 'r', w: pct(58), tip: 'El cliente con todo junto: el mismo número que en la matriz' });
+  for (const c of parte) columnas.push({ t: corto(c.t, 30), a: 'r', w: pct(anchoCol), tip: c.largo + ': lo que pagó cada ' + T.uno + ' contra los demás por lo mismo (100 = igual)' });
+  columnas.push({ t: 'Todo', a: 'r', w: pct(58), tip: 'El ' + T.uno + ' con todo junto: el mismo número que en la matriz' });
   if (conPlata) columnas.push({ t: 'De más / de menos', a: 'r', w: pct(116), tip: 'Lo que pagó contra lo que habrían pagado los demás por lo mismo' });
   const filas = d.clientes.map((cl) => {
     const celdas = [{ h: '<a class="cpr-at-cli" data-clave="' + esc(cl.clave) + '">' + esc(cl.nombre) + '</a>'
@@ -757,11 +817,11 @@ function tablaParte(d, parte, { conPlata, anchoCol, pct, W }) {
     }
     return { clave: cl.clave, clase: !cl.medido ? 'cpr-at-afuera' : !cl.solido ? 'cpr-at-dudoso' : '', celdas };
   });
-  const pie1 = ['Clientes medidos', ''], pie2 = ['Del más bajo al más alto', ''];
+  const pie1 = [T.Varios + ' medidos', ''], pie2 = ['Del más bajo al más alto', ''];
   for (const c of parte) { pie1.push(fmtNum(c.nMedidos)); pie2.push(rangoTxt(c)); }
   pie1.push(fmtNum(d.todo.nMedidos)); pie2.push(rangoTxt(d.todo));
   if (conPlata) { pie1.push(''); pie2.push(''); }
-  return tablaHtml({ columnas, filas, pie: [pie1, pie2], vacio: 'No hay clientes en lo que se está mirando', ancho: W });
+  return tablaHtml({ columnas, filas, pie: [pie1, pie2], vacio: 'No hay ' + T.varios + ' en lo que se está mirando', ancho: W });
 }
 
 export default calor;

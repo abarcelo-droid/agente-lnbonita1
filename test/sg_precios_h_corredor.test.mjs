@@ -838,3 +838,135 @@ test('contra «sólo los elegidos» con 1 y con 3 elegidos: no hay corredor y se
   const sinP = correr(['A', 'B', 'C', 'D', 'E'].map((k) => R({ cliente: k, precio: 0, total: 0 })), {}, { vista: 'productos' }).r;
   assert.match(sinP.vacio.texto, /sin precio todavía/);
 });
+
+// ══ CLUSTERS (V1166) ═════════════════════════════════════════════════════════════
+// Pablo, 12/12/2026: «agrupar los clientes en distintos clusters... comparar clientes dentro de un
+// cluster o comparar clusters entre sí». Con «Comparar: Clusters», a cada cluster se lo juzga con el
+// corredor de los clientes de afuera de él.
+// Siete clientes la misma semana, 10 bultos cada uno: A 90, B 95, C 100, D 105, E 92, F 120, G 130.
+// Uno = {A, B}, Dos = {B, C}, Tres = {D}; E, F y G no están en ninguno («Sin cluster»).
+const P7 = { A: 90, B: 95, C: 100, D: 105, E: 92, F: 120, G: 130 };
+const siete = (fecha = '2026-11-03', precios = P7) => Object.entries(precios).map(([k, p]) => R({ cliente: k, fecha, precio: p, remito: k + fecha }));
+const CL3 = [{ id: 1, nombre: 'Uno', claves: ['A', 'B'] }, { id: 2, nombre: 'Dos', claves: ['B', 'C'] }, { id: 3, nombre: 'Tres', claves: ['D'] }];
+
+test('con clusters, a cada cluster se lo juzga con el corredor de los clientes de afuera de él: un cliente que está en dos nunca entra en el corredor de un cluster suyo, y en el de los otros cuenta una vez', () => {
+  // Uno {A, B}: los de afuera C 100, D 105, E 92, F 120, G 130 (50 bultos) → piso 100 (el 2º),
+  //   objetivo 105 (el 3º), techo 120 (el 4º). A 90 y B 95, rojos: faltó 10 × 10 + 10 × 5 = 150.
+  //   Contra el objetivo: (900 + 950) / (20 × 105) = 88,10.
+  // Dos {B, C}: los de afuera A 90, D 105, E 92, F 120, G 130 → piso 92, objetivo 105, techo 120.
+  //   B 95 y C 100, amarillos. Contra el objetivo: (950 + 1.000) / 2.100 = 92,86.
+  // Tres {D}: los de afuera A, B, C, E, F, G (60 bultos) → piso 92, objetivo 95, techo 120: D 105, verde.
+  // Sin cluster {E, F, G}: los de afuera A 90, B 95, C 100, D 105 (B UNA vez: 40 bultos) → piso 90,
+  //   objetivo 95, techo 100. E 92 amarillo; F y G azules. Si B contara dos veces (por estar en Uno y
+  //   en Dos), el piso sería 95 y E saldría rojo.
+  const { d, r } = correr(siete(), { unidad: 'clusters', clusters: CL3 });
+  assert.equal(d.unidad, 'clusters');
+  const u = (k) => cli(d, k);
+  assert.deepEqual(['cl:1', 'cl:2', 'cl:3', 'cl:sin'].map((k) => tramos(u(k))), ['rojo', 'amarillo', 'verde', 'amarillo,azul']);
+  const cor = (k) => d.productos[0].celdas[0].juzgados.get(k).cor;
+  assert.deepEqual(terna(cor('cl:1')), [100, 105, 120]);
+  assert.deepEqual(terna(cor('cl:2')), [92, 105, 120]);
+  assert.deepEqual(terna(cor('cl:3')), [92, 95, 120]);
+  assert.deepEqual(terna(cor('cl:sin')), [90, 95, 100]);
+  assert.deepEqual([cor('cl:1').n, cor('cl:sin').n, cor('cl:sin').q], [5, 4, 40]);
+  cerca(u('cl:1').plata, 150);
+  cerca(u('cl:1').cumplimiento, 100 * 1850 / 2100);
+  cerca(u('cl:2').cumplimiento, 100 * 1950 / 2100);
+  assert.deepEqual([u('cl:1').nClientes, u('cl:sin').nClientes, u('cl:sin').nombre], [2, 3, 'Sin cluster']);
+  // El globito y la tabla hablan del cluster; el clic abre su ficha.
+  assert.match(r.svg, /data-clave="cl:1"/);
+  assert.match(r.svg, /Cluster de 2 clientes con remitos, juzgado con el corredor de los clientes de afuera de él/);
+  assert.match(r.tabla, />Cluster</);
+  assert.equal(r.kpis[0].s, 'en 1 cluster: lo que habrían pagado esos bultos al precio del piso, menos lo que pagaron');
+});
+
+test('con clusters, en las fichas de arriba cada renglón cuenta una sola vez: lo de un cliente de dos clusters se reparte entre los dos', () => {
+  // Los mismos siete. B está en Uno (rojo, faltaron 50) y en Dos (amarillo): en los totales, mitad y mitad.
+  //   Juzgados: 70 bultos (los 7 renglones, una vez cada uno; sumando por cluster serían 80).
+  //   Rojo: A 10 + B 5 = 15 · amarillo: B 5 + C 10 + E 10 = 25 · verde: D 10 · azul: F y G, 20.
+  //   Faltó para el piso: A 100 + la mitad de los 50 de B = 125 (sumando por cluster, 150).
+  //   Lo remitido: 70 bultos, todos con precio.
+  const { d, r } = correr(siete(), { unidad: 'clusters', clusters: CL3 });
+  cerca(d.tot.qJ, 70);
+  assert.deepEqual(Object.values(d.tot.por).map((v) => Math.round(v * 1e9) / 1e9), [15, 25, 10, 20]);
+  cerca(d.tot.plata, 125);
+  assert.deepEqual([d.tot.qTot, d.tot.qP, d.tot.qSin], [70, 70, 0]);
+  assert.equal(r.kpis[0].v, '$ 125');
+  assert.equal(r.kpis[3].v, '100%');
+  assert.equal(d.compartidos, 1);
+  assert.ok(r.notas.some((n) => n.startsWith('**1 cliente está en más de un cluster:**')));
+  // Lo de cada cluster, entero: B suma en los dos.
+  assert.deepEqual([cli(d, 'cl:1').qJ, cli(d, 'cl:2').qJ], [20, 20]);
+});
+
+test('con clusters, la casualidad del margen tiene de piso la de los clientes', () => {
+  // Seis semanas de los siete, cada precio movido −5%, 0 o +5% según la semana y el cliente.
+  const f = [];
+  for (let i = 0; i < 6; i++) {
+    const pr = {};
+    Object.entries(P7).forEach(([k, p], j) => { pr[k] = p * (1 + 0.05 * (((i * 2 + j) % 3) - 1)); });
+    f.push(...siete(semana(i), pr));
+  }
+  const ctx = A.armarContexto(f, { unidad: 'clusters', clusters: CL3 });
+  const d = COR.analizar(ctx, {});
+  const deCli = COR.analizar(ctx.comoClientes(), {}).casualidad;
+  assert.deepEqual(d.casualidad.deClientes, deCli);
+  for (const m of ['celdas', 'ventanas']) assert.equal(d.casualidad[m], Math.max(d.casualidad.deUnidades[m], deCli[m]));
+  assert.ok(deCli.ventanas > d.casualidad.deUnidades.ventanas, JSON.stringify(d.casualidad));
+});
+
+test('«Sólo los del cluster X»: cada cliente del cluster con el corredor de los otros del mismo cluster, y los de afuera no entran', () => {
+  // Súper = los seis de siempre (A 90 … F 120); G y H, de afuera, pagan 200. Con «Sólo los del
+  // cluster», G y H no entran: los colores son los de los seis solos (ver arriba): A y B rojos, C
+  // amarillo, D verde, E y F azules. Contra todos, F (120) tendría de techo 200 y saldría verde.
+  const SUPER = [{ id: 9, nombre: 'Súper', claves: ['A', 'B', 'C', 'D', 'E', 'F'] }];
+  const f = seis().concat([R({ cliente: 'G', precio: 200, remito: 'G1' }), R({ cliente: 'H', precio: 200, remito: 'H1' })]);
+  const { d, r } = correr(f, { base: 'c:9', clusters: SUPER });
+  assert.deepEqual(Object.keys(P6).map((k) => tramos(cli(d, k))), ['rojo', 'rojo', 'amarillo', 'verde', 'azul', 'azul']);
+  assert.equal(tramos(cli(correr(f, { clusters: SUPER }).d, 'F')), 'verde');
+  assert.deepEqual([d.basePedida, d.noElegidos, d.clientes.length + d.afuera.length], ['c:9', 2, 6]);
+  assert.ok(r.avisos.includes('Se compara **sólo entre los del cluster «Súper»**: el corredor se arma con lo que pagaron ellos y cada uno se juzga contra los otros del mismo cluster. Los otros 2 clientes no entran. Hacen falta 5 clientes del cluster o más que lleven lo mismo la misma semana.'));
+  // Un cluster de tres: a ninguno le quedan otros 4. Uno de uno: no hay con quién.
+  const chico = correr(f, { base: 'c:10', clusters: [{ id: 10, nombre: 'Chico', claves: ['A', 'B', 'C'] }] });
+  assert.equal(chico.r.vacio.texto, 'Comparando sólo los del cluster «Chico», hacen falta al menos 5 clientes del cluster que lleven lo mismo la misma semana (el cliente y otros 4). Sumale clientes al cluster, o compará contra todos.');
+  assert.equal(fuera(chico.d, 'A').motivo, 'nunca hubo otros 4 clientes del cluster «Chico» con precio en lo mismo la misma semana, y sumando la anterior tampoco alcanzó');
+  const solo = correr(f, { base: 'c:11', clusters: [{ id: 11, nombre: 'Solo', claves: ['A'] }] }).r;
+  assert.match(solo.vacio.texto, /^El cluster «Solo» necesita al menos dos clientes con remitos/);
+});
+
+test('sin clusters armados se dice; con un solo cluster que junta a todos, hacen falta al menos dos', async () => {
+  const CAT = await imp('src/servicios/sg_precios_herramientas.js');
+  const sin = CAT.correrHerramienta('corredor', siete(), { unidad: 'clusters' }, { clusters: [] });
+  assert.equal(sin.sinClusters, 'ninguno');
+  assert.equal(sin.vacio.titulo, 'Todavía no hay clusters');
+  const todos = CAT.correrHerramienta('corredor', siete(), { unidad: 'clusters' }, { clusters: [{ id: 1, nombre: 'Todos', claves: Object.keys(P7) }] });
+  assert.equal(todos.sinClusters, undefined);
+  assert.match(todos.vacio.texto, /^Para comparar clusters hacen falta al menos dos clusters con remitos/);
+  const tres = CAT.correrHerramienta('corredor', siete(), { unidad: 'clusters' }, { clusters: CL3 });
+  assert.equal(tres.sinClusters, undefined);
+  assert.equal(tres.unidad, 'clusters');
+  assert.deepEqual(CAT.catalogo().herramientas.find((h) => h.id === 'corredor').unidades, ['clientes', 'clusters']);
+});
+
+test('con «Comparar: Clientes», tener clusters armados no cambia nada', () => {
+  const f = seisSemanas().concat(siete(semana(2)).map((r) => ({ ...r, cliente: r.cliente + '2', clave: r.clave + '2' })));
+  for (const opc of [{}, { base: 'elegidos', seguidos: ['A', 'B', 'C', 'D', 'E', 'F'] }, { seguidos: ['A'] }]) {
+    for (const op of [{}, { vista: 'productos' }]) {
+      assert.deepEqual(COR.analizar(A.armarContexto(f, { ...opc, clusters: CL3 }), op), COR.analizar(A.armarContexto(f, opc), op));
+    }
+  }
+});
+
+// ── REVISIÓN ADVERSARIA DE CLUSTERS (V1166) ─────────────────────────────────────────
+// CL3 (Uno = {A, B}, Dos = {B, C}, Tres = {D}) contra «sólo los elegidos» con Uno y «Sin cluster»
+// (E, F, G): B está en Uno y en Dos, pero Dos no se juzga. Entre los que se juzgan nadie está en dos
+// y la nota de los compartidos («a cada cluster suyo lo juzga con su corredor... repartido entre sus
+// clusters») sería falsa: lo de B va entero a Uno.
+test('con clusters y «sólo los elegidos», los compartidos son los de los clusters que se juzgan', () => {
+  const { d, r } = correr(siete(), { unidad: 'clusters', clusters: CL3, base: 'elegidos', clustersSel: ['1', 'sin'] });
+  assert.equal(d.compartidos, 0);
+  assert.ok(!r.notas.some((n) => /en más de un cluster/.test(n)), r.notas.join(' | '));
+  const todos = correr(siete(), { unidad: 'clusters', clusters: CL3 });
+  assert.equal(todos.d.compartidos, 1);
+  assert.ok(todos.r.notas.some((n) => n.startsWith('**1 cliente está en más de un cluster:**')));
+});

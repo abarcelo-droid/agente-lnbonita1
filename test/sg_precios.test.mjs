@@ -44,7 +44,7 @@ function handler(firma) {
 const FRONT = new Function([
   'function plaFecha(v){', 'function plaNumero(v){', 'function cprPlata(v, dec){', 'function cprCant(v){',
   'function cprDiaTxt(f){', 'function cprLunes(fecha){', 'function cprSemanaTxt(lunes){', 'function cprLeerExcel(hojas){',
-  'function cprCelda(){', 'function cprSumar(c, r){', 'function cprPrecio(c){', 'function cprArbol(rows, claves, familia, ocultos){',
+  'function cprCelda(){', 'function cprSumar(c, r){', 'function cprPrecio(c){', 'function cprArbol(rows, claves, familia, ocultos, de){',
   'function cprDesvio(c, nodo){', 'function cprColor(desvio){', 'function cprOrdenCols(arbol, claves){',
   'function cprVolumen(arbol, clave){', 'function cprOcultoTxt(k){',
 ].map((f) => fuente(PANEL, f)).join('\n')
@@ -248,6 +248,37 @@ test('lo escondido no entra: ni su renglón, ni el total de la familia, ni el vo
   assert.equal(FRONT.cprVolumen(A, 'ROMERO'), 0);
   assert.equal(FRONT.cprOcultoTxt('f|DAMASCO|10 KG CAJA'), 'DAMASCO · 10 KG CAJA');
   assert.equal(FRONT.cprOcultoTxt('f|UVA'), 'UVA (toda la familia)');
+});
+
+// ── V1166: el mapa por cluster ─────────────────────────────────────────────────
+// Con «Comparar: Clusters» cada columna es un cluster: cprArbol recibe en qué columnas suma cada
+// cliente (cprClColumnas lo arma con los clusters guardados; ver test/manual_comparador_clusters).
+test('por cluster: cada casillero junta a sus clientes, y el Promedio cuenta cada renglón UNA vez', () => {
+  // A: 10 bultos a $ 120. B: 30 a $ 130. C: 10 a $ 80. «Uno» = {A, B} y «Dos» = {B, C}: B está en los dos.
+  const filas = [
+    R({ clave: 'A', cliente: 'A', fecha: '2026-11-04', cantidad: 10, precio: 120, total: 1200 }),
+    R({ clave: 'B', cliente: 'B', fecha: '2026-11-04', cantidad: 30, precio: 130, total: 3900 }),
+    R({ clave: 'C', cliente: 'C', fecha: '2026-11-04', cantidad: 10, precio: 80, total: 800 }),
+    R({ clave: 'D', cliente: 'D', fecha: '2026-11-04', cantidad: 50, precio: 10, total: 500 }),   // en ningún cluster elegido
+  ];
+  const de = (k) => ({ A: ['cl:1'], B: ['cl:1', 'cl:2'], C: ['cl:2'] })[k] || [];
+  const f = FRONT.cprArbol(filas, ['cl:1', 'cl:2'], '', {}, de)[0];
+  // Cada casillero, pesado por bultos: «Uno» (1.200 + 3.900) / 40; «Dos» (3.900 + 800) / 40.
+  assert.equal(FRONT.cprPrecio(f.celdas['cl:1']), 5100 / 40);
+  assert.equal(FRONT.cprPrecio(f.celdas['cl:2']), 4700 / 40);
+  assert.equal(f.celdas['cl:1'].rows.length, 2, 'el casillero guarda los remitos de sus clientes');
+  // El Promedio: B una sola vez → (1.200 + 3.900 + 800) / 50 = 118. Con B dos veces daría 122,5.
+  assert.equal(f.tot.cant, 50);
+  assert.equal(FRONT.cprPrecio(f.tot), 118);
+  // D no está en ninguna columna: no entra ni al casillero ni al Promedio.
+  assert.ok(!f.tot.rows.some((r) => r.clave === 'D'));
+  // El color se mide contra ese Promedio.
+  assert.ok(Math.abs(FRONT.cprDesvio(f.celdas['cl:1'], f) - (5100 / 40 / 118 - 1)) < 1e-12);
+  // Las columnas, del de más volumen al de menos (los dos llevan 40: queda el orden elegido).
+  assert.deepEqual(FRONT.cprOrdenCols([f], ['cl:2', 'cl:1']), ['cl:2', 'cl:1']);
+  assert.equal(FRONT.cprVolumen([f], 'cl:1'), 40);
+  // Sin «de», todo sigue como antes: cada cliente elegido es su columna.
+  assert.deepEqual(Object.keys(FRONT.cprArbol(filas, ['A', 'B'], '')[0].celdas).sort(), ['A', 'B']);
 });
 
 test('el encabezado del mapa queda fijo: la tabla scrollea adentro de su caja', () => {

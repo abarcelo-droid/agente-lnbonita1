@@ -842,3 +842,129 @@ test('el catálogo la tiene lista: sin «pendiente», en «precio», con sus con
   assert.ok(r.svg.startsWith('<svg'));
   assert.equal(r.op.filas, '30');
 });
+
+// ══ CLUSTERS (V1166) ═══════════════════════════════════════════════════════════════
+// Pablo, 12/12/2026: «agrupar los clientes en distintos clusters... comparar clientes dentro de
+// un cluster o comparar clusters entre sí». El contrato: AN/specs/CLUSTERS_BASE.md.
+// Los datos del contrato, hechos a mano: una semana, DAMASCO, 10 bultos cada uno.
+//   A paga 120, B 100, C 80, D 100. Cluster 1 «Uno» = {A, B}; cluster 2 «Dos» = {B, C}; D en ninguno.
+//   Uno: lo suyo, A + B = 2.200 en 20 bultos; los demás son C y D (sin B): 1.800 / 20 = 90 el bulto
+//        → 2.200 / (90 × 20) = 122,2, y pagó 400 de más.
+//   Dos: lo suyo, B + C = 1.800; los demás son A y D: 2.200 / 20 = 110 → 1.800 / 2.200 = 81,8.
+//   Sin cluster: D = 1.000; los demás, A, B y C: 3.000 / 30 = 100 → 100.
+//   La columna DAMASCO lleva 40 bultos: B está en dos clusters y cuenta UNA sola vez.
+const CL = [{ id: 1, nombre: 'Uno', claves: ['A', 'B'] }, { id: 2, nombre: 'Dos', claves: ['B', 'C'] }];
+const FC = [R({ cliente: 'A', precio: 120 }), R({ cliente: 'B', precio: 100 }), R({ cliente: 'C', precio: 80 }), R({ cliente: 'D', precio: 100 })];
+const conClusters = (opc = {}) => ({ unidad: 'clusters', clusters: CL, ...opc });
+
+test('clusters: cada fila es un cluster, comparado contra los clientes que no están en él', () => {
+  const { d, r } = correr(FC, conClusters());
+  // El orden es el volumen valorizado (Uno y Dos, 2.000 cada uno; empatan y va el nombre).
+  assert.deepEqual(d.clientes.map((c) => [c.clave, c.nombre]), [['cl:2', 'Dos'], ['cl:1', 'Uno'], ['cl:sin', 'Sin cluster']]);
+  cerca(cas(d, 'cl:1', 'DAMASCO').indice, 2200 / 1800 * 100);
+  cerca(cas(d, 'cl:2', 'DAMASCO').indice, 1800 / 2200 * 100);
+  cerca(cas(d, 'cl:sin', 'DAMASCO').indice, 100);
+  cerca(cli(d, 'cl:1').brecha, 400);
+  // «Todo» es el número de la base por cluster (el mismo que la matriz con clusters).
+  const comp = A.comparables(A.armarContexto(FC, conClusters()));
+  cerca(cli(d, 'cl:1').indice, comp.get('cl:1').indice);
+  // Lo dibujado: el número adentro, el clic con la clave del cluster, y las palabras.
+  assert.equal(numero(celdaSvg(r.svg, 'Uno', 'DAMASCO')), '122');
+  assert.equal(numero(celdaSvg(r.svg, 'Dos', 'DAMASCO')), '82');
+  assert.match(r.svg, /data-clave="cl:1"/);
+  assert.match(r.svg, />Clusters<\/text>/);
+  assert.equal(r.kpis[0].t, 'Clusters × familias medidos');
+  assert.equal(r.kpis[1].t, 'Más diferencia entre clusters');
+  assert.match(r.svg, /Cluster de 2 clientes con remitos/);
+  assert.ok(!/>Clientes</.test(r.svg) && !/clientes medidos/i.test(r.svg), 'con clusters no dice «clientes» donde son clusters');
+  // De oficio están todos elegidos: eso no es elegir, y ninguna fila va marcada.
+  assert.ok(!/cpr-calor-eleg/.test(r.svg));
+  const uno = correr(FC, conClusters({ clustersSel: ['1'] }));
+  assert.deepEqual(uno.d.clientes.filter((c) => c.seguido).map((c) => c.clave), ['cl:1']);
+  assert.match(uno.r.svg, />cluster elegido</);
+});
+
+test('clusters: dos clusters que comparten un cliente, ninguno se compara contra sí mismo y cada renglón cuenta una vez', () => {
+  const { d, r } = correr(FC, conClusters());
+  // Lo suyo: B suma en los dos (20 bultos cada uno).
+  assert.equal(cli(d, 'cl:1').q, 20);
+  assert.equal(cli(d, 'cl:2').q, 20);
+  // Lo remitido de la columna: 40, no 50 (B dos veces) ni 60 (Sin cluster aparte).
+  assert.equal(d.columnas[0].q, 40);
+  // Los demás de Uno son C y D a 90 (sin B, que es suyo); los de Dos, A y D a 110.
+  cerca(cas(d, 'cl:1', 'DAMASCO').aRef, 90 * 20);
+  cerca(cas(d, 'cl:2', 'DAMASCO').aRef, 110 * 20);
+  assert.equal(d.compartidos, 1);
+  assert.ok(r.notas.includes('Cada cluster se compara contra **los clientes que no están en él**: un cliente que está en dos clusters cuenta en los dos, pero nunca contra sí mismo. Acá hay 1 cliente que está en más de un cluster.'));
+  // «Sólo los clusters elegidos» (Uno y Dos): D queda afuera de la base y de la columna.
+  //   Uno contra C (80): 2.200 / 1.600 = 137,5. Dos contra A (120): 1.800 / 2.400 = 75.
+  const e = correr(FC, conClusters({ base: 'elegidos', clustersSel: ['1', '2'] }));
+  assert.equal(e.d.columnas[0].q, 30);
+  cerca(cas(e.d, 'cl:1', 'DAMASCO').indice, 137.5);
+  cerca(cas(e.d, 'cl:2', 'DAMASCO').indice, 75);
+  assert.ok(!cli(e.d, 'cl:sin'));
+  assert.ok(e.r.avisos.includes('Comparando **sólo entre los clusters elegidos**: 1 cluster que no está elegido no se compara ni se muestra acá.'));
+});
+
+test('adentro de un cluster («Sólo los del cluster X»): cada cliente contra los otros del mismo cluster, y los de afuera no entran', () => {
+  // Cluster Dos = {B, C}: B (100) contra C (80) → 125; C contra B → 80. A y D no entran.
+  const { d, r } = correr(FC, { clusters: CL, base: 'c:2' });
+  assert.deepEqual(d.clientes.map((c) => c.clave).sort(), ['B', 'C']);
+  cerca(cas(d, 'B', 'DAMASCO').indice, 125);
+  cerca(cas(d, 'C', 'DAMASCO').indice, 80);
+  assert.ok(r.avisos.includes('Comparando **sólo entre los del cluster «Dos»**: 2 clientes que no están en el cluster no se comparan ni se muestran acá.'));
+  // Un cluster con un solo cliente con remitos no tiene adentro con quién comparar: se dice así.
+  const solo = correr(FC, { clusters: [{ id: 3, nombre: 'Solo', claves: ['A', 'ZZ'] }], base: 'c:3' });
+  assert.equal(solo.r.vacio.texto, 'El cluster «Solo» necesita al menos dos clientes con remitos en estas fechas para compararlos entre ellos. Elegí otro cluster, o compará contra todos.');
+  // Y el que no tiene con quién compararse adentro dice LA razón, no «nadie más»: en «Cuatro» =
+  // {B, E}, E sólo llevó MELON y B sólo DAMASCO (A, C y D llevaron DAMASCO, pero son de afuera).
+  const f2 = FC.concat(R({ cliente: 'E', familia: 'MELON', producto: 'JAULA', precio: 90 }));
+  const x = correr(f2, { clusters: CL.concat({ id: 4, nombre: 'Cuatro', claves: ['B', 'E'] }), base: 'c:4' });
+  assert.equal(cli(x.d, 'E').motivo, 'ningún otro del cluster «Cuatro» llevó lo mismo en el mismo momento');
+  assert.equal(cli(x.d, 'B').motivo, 'ningún otro del cluster «Cuatro» llevó lo mismo en el mismo momento');
+  assert.match(x.r.tabla, /ningún otro del cluster «Cuatro» llevó lo mismo/);
+});
+
+test('clusters: sin clusters armados lo dice, y con un solo cluster que junta a todos pide otro', async () => {
+  const CAT = await imp('src/servicios/sg_precios_herramientas.js');
+  const r0 = CAT.correrHerramienta('calor', FC, { unidad: 'clusters' }, { clusters: [] });
+  assert.equal(r0.sinClusters, 'ninguno');
+  assert.equal(r0.vacio.titulo, 'Todavía no hay clusters');
+  // Con clusters armados, la herramienta corre (declara que sabe compararlos).
+  const r1 = CAT.correrHerramienta('calor', FC, { unidad: 'clusters' }, { clusters: CL });
+  assert.equal(r1.sinClusters, undefined);
+  assert.deepEqual(CAT.unidadesDe(CALOR), ['clientes', 'clusters']);
+  assert.match(r1.svg, /data-clave="cl:sin"/);
+  // Todos en un mismo cluster: no hay «Sin cluster» ni nadie afuera.
+  const { r } = correr(FC, { unidad: 'clusters', clusters: [{ id: 1, nombre: 'Todos', claves: ['A', 'B', 'C', 'D'] }] });
+  assert.equal(r.vacio.texto, 'Hay un solo cluster con remitos en lo que se está mirando, y nadie afuera de él: hacen falta al menos dos clusters. Armá otro cluster, o dejá algún cliente afuera (va a aparecer «Sin cluster»).');
+});
+
+test('clusters: de 320 a 1.800 px nada se sale, con nombres largos y raros', () => {
+  const malo = '<img src=x onerror=alert(1)> "&\'';
+  const cls = [{ id: 1, nombre: 'SUPERMERCADOS DEL GRAN BUENOS AIRES Y ALREDEDORES ' + malo, claves: ['A', 'B'] }, { id: 2, nombre: malo, claves: ['B', 'C'] }];
+  for (const W of [320, 360, 720, 1400, 1800]) {
+    const { r } = correr(FC, { unidad: 'clusters', clusters: cls }, {}, W);
+    assert.ok(dentro(r, W) > 10);
+    assert.ok(!r.svg.includes('<img') && !r.tabla.includes('<img'));
+  }
+});
+
+test('los avisos concuerdan con la columna: «una familia», «un producto»', () => {
+  // DAMASCO lo llevan A y B con precio (10 bultos cada uno: poca base, ningún casillero firme);
+  // SANDIA, sólo A y sin precio: esa familia no se puede comparar.
+  const filas = [R({ cliente: 'A', precio: 120 }), R({ cliente: 'B', precio: 100 }),
+    R({ cliente: 'A', remito: 'R2', familia: 'SANDIA', producto: 'JAULA', envase: 'JAULA', cantidad: 7, precio: 0 })];
+  const r = CALOR.dibujar(CALOR.analizar(A.armarContexto(filas), {}), { ancho: 900 });
+  assert.match(r.avisos.join('\n'), /^Una familia no se pudo comparar en ningún cliente: \*\*SANDIA\*\* \(todo sin precio todavía\)/m);
+  assert.ok(r.kpis.some((k) => /con base en una misma familia$/.test(k.s)), JSON.stringify(r.kpis));
+  // Por producto (una familia elegida): «un producto», «un mismo producto».
+  const p = [R({ cliente: 'A', precio: 120 }), R({ cliente: 'B', precio: 100 }),
+    R({ cliente: 'A', remito: 'R2', producto: 'CAJA 10', envase: 'CAJA 10 KG', precio: 200 })];
+  const rp = CALOR.dibujar(CALOR.analizar(A.armarContexto(p, { familia: 'DAMASCO' }), {}), { ancho: 900 });
+  assert.match(rp.avisos.join('\n'), /^Un producto no se pudo comparar en ningún cliente: \*\*CAJA 10\*\*/m);
+  assert.ok(rp.kpis.some((k) => /con base en un mismo producto$/.test(k.s)), JSON.stringify(rp.kpis));
+  // Y con clusters, «en ningún cluster».
+  const rc = CALOR.dibujar(CALOR.analizar(A.armarContexto(filas, { unidad: 'clusters', clusters: [{ id: 1, nombre: 'Uno', claves: ['A'] }] }), {}), { ancho: 900 });
+  assert.match(rc.avisos.join('\n'), /^Una familia no se pudo comparar en ningún cluster: \*\*SANDIA\*\*/m);
+});

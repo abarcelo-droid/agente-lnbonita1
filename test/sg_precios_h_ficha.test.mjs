@@ -1457,3 +1457,160 @@ test('analizar es pura y repetible, sin reloj ni azar, y una temporada grande (1
   assert.ok(r.svg.length > 0);
   assert.ok(ms < 1000, 'tardó ' + Math.round(ms) + ' ms');
 });
+
+// ══ LA FICHA DE UN CLUSTER (V1166) ═════════════════════════════════════════════════
+// Pablo, 12/12/2026: «agrupar los clientes en distintos clusters... comparar clientes dentro de
+// un cluster o comparar clusters entre sí». El contrato: AN/specs/CLUSTERS_BASE.md (punto 9).
+// Hecho a mano. Una semana, dos productos, 10 bultos por renglón:
+//   A: DAMASCO a 120.   B: DAMASCO a 100 y MELON a 200.   C: MELON a 180.   D: DAMASCO a 100 y MELON a 200.
+//   Cluster 1 «Uno» = {A, B}; cluster 2 «Dos» = {B, C}; D en ninguno.
+//   Ficha de Uno, contra los de afuera (C y D; B es suyo):
+//     DAMASCO: A + B = 2.200 en 20 bultos (110); los demás, sólo D (C no llevó): 100 → 110,0, +$ 200.
+//     MELON:   B = 2.000 en 10 (200); los demás, C y D: 3.800 / 20 = 190 → 105,3, +$ 100.
+//     Todos sus productos: 4.200 / 3.900 → 107,7, +$ 300, contra 2 clientes (C y D).
+//     Sus clientes, contra esos mismos precios: A 1.200 contra 1.000 → +$ 200; B 3.000 contra
+//     2.900 → +$ 100. Suman los 300 del cluster. El volumen valorizado (cada bulto a lo que valió
+//     esa semana entre todos: DAMASCO 3.200 / 30, MELON 5.800 / 30): A 1.066,7 y B 3.000 → B pesa
+//     el 74% y A el 26%.
+//   Ficha de Dos, contra A y D: DAMASCO B 1.000 contra 110 × 10 = 1.100 → −$ 100; MELON B + C =
+//     3.800 contra 200 × 20 = 4.000 → −$ 200. Sus clientes: B −$ 100 (1.000 + 2.000 contra
+//     1.100 + 2.000), C −$ 200 (1.800 contra 2.000). B pone +$ 100 en Uno y −$ 100 en Dos: en cada
+//     uno se lo compara contra los de afuera de ESE cluster.
+const CLF = [{ id: 1, nombre: 'Uno', claves: ['A', 'B'] }, { id: 2, nombre: 'Dos', claves: ['B', 'C'] }];
+const MELF = { familia: 'MELON', producto: 'JAULA', envase: 'JAULA' };
+const FCF = [
+  R({ cliente: 'A', precio: 120 }),
+  R({ cliente: 'B', precio: 100 }), R({ cliente: 'B', ...MELF, precio: 200 }),
+  R({ cliente: 'C', ...MELF, precio: 180 }),
+  R({ cliente: 'D', precio: 100 }), R({ cliente: 'D', ...MELF, precio: 200 }),
+];
+const fichaCl = (cliente, opc = {}) => {
+  const ctx = A.armarContexto(FCF, { unidad: 'clusters', clusters: CLF, ...opc });
+  const d = FICHA.analizar(ctx, { cliente });
+  return { ctx, d, r: FICHA.dibujar(d, { ancho: 1000 }) };
+};
+const prodF = (d, familia) => d.productos.find((p) => p.familia === familia);
+
+test('ficha de un cluster: dice que es un cluster y cuántos clientes tiene, y va producto por producto contra los de afuera', () => {
+  const { d, r } = fichaCl('cl:1');
+  assert.equal(d.estado, 'ok');
+  assert.equal(d.nombre, 'Uno');
+  // El encabezado: la ficha de arriba y el título del dibujo.
+  assert.equal(r.kpis[2].t, 'Cluster de 2 clientes');
+  assert.match(r.kpis[2].s, /^volumen valorizado: 30 bultos de 2 familias, cada uno a lo que valía esa semana: el 45% de lo de todos los clientes$/);
+  assert.match(r.svg, /<title>Ficha del cluster Uno \(2 clientes\): producto por producto, contra los demás<\/title>/);
+  // Producto por producto, contra los clientes que no están en el cluster.
+  const dam = prodF(d, 'DAMASCO'), mel = prodF(d, 'MELON');
+  cerca(dam.indice, 110); cerca(dam.brecha, 200); cerca(dam.suPrecio, 110); cerca(dam.demas, 100);
+  cerca(mel.indice, 2000 / 1900 * 100); cerca(mel.brecha, 100); cerca(mel.demas, 190);
+  cerca(d.general.indice, 4200 / 3900 * 100);
+  cerca(d.general.brecha, 300);
+  assert.equal(d.general.otros, 2);
+  assert.ok(r.notas.some((n) => n.startsWith('**Base:** se compararon 30 de sus 30 bultos con precio (100%), en 2 productos-semana, contra 2 clientes.')));
+});
+
+test('ficha de un cluster: dice qué clientes del cluster pesan más, y su plata suma la del cluster', () => {
+  const { d, r } = fichaCl('cl:1');
+  const cl = d.cluster;
+  assert.equal(cl.n, 2);
+  assert.deepEqual(cl.clientes.map((y) => y.clave), ['B', 'A']);
+  cerca(cl.clientes[0].parte, 3000 / (3000 + 3200 / 3));
+  cerca(cl.clientes[0].brecha, 100);
+  cerca(cl.clientes[1].brecha, 200);
+  cerca(cl.clientes[1].indice, 120);
+  cerca(sumar(cl.clientes, (y) => y.brecha), d.general.brecha);
+  assert.ok(r.notas.includes('**Los que más pesan en el cluster:** B (74% del volumen; +$' + NB + '100), A (26% del volumen; +$' + NB + '200). La plata de cada uno es contra los mismos clientes de afuera, y entre todos suman la del cluster. Uno de sus clientes está también en otro cluster: cuenta en los dos, pero nunca contra sí mismo.'));
+  // Y en la tabla, «Sus clientes», sin data-clave (adentro de una ficha no se abre otra).
+  const t = r.tabla.slice(r.tabla.indexOf('>Sus clientes<'));
+  assert.match(t, /<td[^>]*>B<\/td><td[^>]*>20<\/td><td[^>]*>74%<\/td><td[^>]*>103,4<\/td>/);
+  assert.match(t, /también en otro cluster/);
+  assert.ok(!/data-clave/.test(r.tabla));
+});
+
+test('ficha de un cluster: con dos clusters que comparten un cliente, ninguno se compara contra sí mismo y cada renglón cuenta una vez', () => {
+  const uno = fichaCl('cl:1').d, dos = fichaCl('cl:2').d;
+  // B es de los dos: está en lo suyo de los dos (20 bultos en Uno con A; 20 en Dos con C)...
+  assert.equal(uno.cli.q, 30);
+  assert.equal(dos.cli.q, 30);
+  // ...y nunca en «los demás» de un cluster suyo: el DAMASCO de Uno se compara sólo contra D.
+  assert.equal(prodF(uno, 'DAMASCO').otros, 1);
+  assert.equal(prodF(uno, 'MELON').otros, 2);
+  cerca(prodF(dos, 'DAMASCO').demas, 110);
+  cerca(prodF(dos, 'MELON').demas, 200);
+  cerca(dos.general.brecha, -300);
+  // B pone +$ 100 en Uno y −$ 100 en Dos: en cada uno, contra los de afuera de ese cluster.
+  cerca(uno.cluster.clientes.find((y) => y.clave === 'B').brecha, 100);
+  cerca(dos.cluster.clientes.find((y) => y.clave === 'B').brecha, -100);
+  // La parte del volumen de todos se cuenta con cada cliente UNA vez: Uno, 4.066,7 de 9.000.
+  cerca(uno.cli.parte, (3000 + 3200 / 3) / 9000);
+  assert.equal(uno.cli.nClientes, 4);
+  // «Sin cluster» es D solo, contra A, B y C.
+  const sin = fichaCl('cl:sin');
+  assert.equal(sin.r.kpis[2].t, 'Sin cluster: 1 cliente');
+  assert.equal(sin.d.general.otros, 3);
+  assert.match(sin.r.notas.join(' '), /\*\*Los que más pesan entre los clientes sin cluster:\*\* D \(100% del volumen/);
+});
+
+test('ficha de un cluster: no queda más firme que lo que permite el vaivén de sus clientes', () => {
+  // Cuatro semanas de DAMASCO. A paga 120, 80, 120, 80 y B al revés: el cluster Uno = {A, B} paga
+  // 100 parejo, pero sus clientes saltan un 20%. C (cluster Dos) y D (sin cluster) pagan 100.
+  const f = [];
+  for (let w = 0; w < 4; w++) {
+    f.push(R({ cliente: 'A', fecha: sem(w), remito: 'a' + w, precio: w % 2 ? 80 : 120 }), R({ cliente: 'B', fecha: sem(w), remito: 'b' + w, precio: w % 2 ? 120 : 80 }),
+      R({ cliente: 'C', fecha: sem(w), remito: 'c' + w, precio: 100 }), R({ cliente: 'D', fecha: sem(w), remito: 'd' + w, precio: 100 }));
+  }
+  const ctx = A.armarContexto(f, { unidad: 'clusters', clusters: [{ id: 1, nombre: 'Uno', claves: ['A', 'B'] }, { id: 2, nombre: 'Dos', claves: ['C'] }] });
+  const p = FICHA.analizar(ctx, { cliente: 'cl:1' }).productos[0];
+  const comp = A.comparables(ctx), compK = A.comparables(ctx.comoClientes());
+  const dU = A.dispersion([...comp.values()].map((o) => o.celdas));
+  const dK = A.dispersion([...compK.values()].map((o) => o.celdas));
+  assert.ok(dK.celdas > 0.1 && !(dU.celdas > 0.01), 'los clientes saltan y los clusters no');
+  const cs = comp.get('cl:1').celdas, semilla = A.hashTexto('cl:1|' + p.key);
+  const conPiso = A.margenIndice(cs, { semilla, sigma: A.pisoDeClientes(dU, dK) });
+  const sinPiso = A.margenIndice(cs, { semilla, sigma: dU });
+  assert.deepEqual(p.ic, conPiso);
+  assert.ok(conPiso.hi - conPiso.lo > 2 * (sinPiso.hi - sinPiso.lo));
+  assert.equal(p.firme, false);
+});
+
+test('ficha adentro de un cluster («Sólo los del cluster X»): cada cliente contra los otros del mismo cluster', () => {
+  // Dos = {B, C}. B contra C: DAMASCO, C no llevó → sin comparar, con LA razón; MELON 200 contra
+  // 180 → 111,1. A no es del cluster: no se lo compara.
+  const ctx = A.armarContexto(FCF, { clusters: CLF, base: 'c:2' });
+  const b = FICHA.analizar(ctx, { cliente: 'B' });
+  const rb = FICHA.dibujar(b, { ancho: 1000 });
+  cerca(prodF(b, 'MELON').indice, 200 / 180 * 100);
+  assert.equal(prodF(b, 'DAMASCO').motivo, 'ningún otro cliente del cluster «Dos» llevó lo mismo la misma semana');
+  assert.ok(rb.notas.includes('**Adentro del cluster «Dos»:** se lo compara con el otro cliente del cluster; los de afuera no cuentan.'));
+  const ra = FICHA.dibujar(FICHA.analizar(ctx, { cliente: 'A' }), { ancho: 1000 });
+  assert.equal(ra.vacio.titulo, 'No se lo compara');
+  assert.equal(ra.vacio.texto, 'Se está comparando sólo adentro del cluster «Dos», y este cliente no está en él. Para verlo contra los demás, elegí «Contra: todos los demás clientes».');
+  assert.match(ra.tabla, /no se compara: no está en el cluster «Dos»/);
+});
+
+test('ficha de un cluster: sin clusters armados lo dice, y un cluster sin remitos también', async () => {
+  const CAT = await catalogo();
+  const r0 = CAT.correrHerramienta('ficha', FCF, { unidad: 'clusters', cliente: 'cl:1' }, { clusters: [] });
+  assert.equal(r0.sinClusters, 'ninguno');
+  assert.equal(r0.vacio.titulo, 'Todavía no hay clusters');
+  const r1 = CAT.correrHerramienta('ficha', FCF, { unidad: 'clusters', cliente: 'cl:1' }, { clusters: CLF });
+  assert.equal(r1.sinClusters, undefined);
+  assert.deepEqual(CAT.unidadesDe(FICHA), ['clientes', 'clusters']);
+  assert.equal(r1.kpis[2].t, 'Cluster de 2 clientes');
+  // Uno = {A, B} mirando sólo MELON: A no llevó, B sí. Tres = {A}: nada.
+  const { r } = fichaCl('cl:3', { familia: 'MELON', clusters: CLF.concat({ id: 3, nombre: 'Tres', claves: ['A'] }) });
+  assert.equal(r.vacio.titulo, 'Sin remitos de este cluster');
+});
+
+test('ficha de un cluster: de 320 a 1.120 px nada se sale', () => {
+  const d = fichaCl('cl:1').d;
+  for (const W of [320, 360, 559, 720, 899, 1120]) {
+    const r = FICHA.dibujar(d, { ancho: W });
+    assert.match(r.svg, new RegExp('^<svg [^>]*width="' + W + '"'));
+    for (const m of r.svg.matchAll(/<text x="(-?[\d.]+)" y="[-\d.]+" font-size="([\d.]+)" fill="[^"]*"(?: text-anchor="(\w+)")?([^>]*)>([^<]*)<\/text>/g)) {
+      const x = Number(m[1]), w = A.anchoTexto(m[5], Number(m[2])) * (/font-weight="700"/.test(m[4]) ? 1.1 : 1);
+      const x0 = m[3] === 'middle' ? x - w / 2 : m[3] === 'end' ? x - w : x;
+      assert.ok(x0 >= -1 && x0 + w <= W + 1, W + ' px: se sale «' + m[5] + '»');
+    }
+  }
+});
