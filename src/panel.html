@@ -3466,26 +3466,93 @@ if ('serviceWorker' in navigator) {
     #sec-sg-precios .cpr-sp{color:#b45309;font-style:italic;font-weight:600;font-size:11px}
     #sec-sg-precios .cpr-vacio{padding:34px 18px;text-align:center;color:var(--mut);font-size:13px}
     #sec-sg-precios .cpr-vacio b{display:block;font-size:15px;color:#0f172a;margin-bottom:6px}
+    /* ANÁLISIS DE CLIENTES (V1165): la misma pantalla, otra vista. Lo de cada vista se esconde
+       con una clase en la sección, no con display a mano en cada elemento. */
+    #sec-sg-precios.cpr-v-an .cpr-solo-mapa{display:none !important}
+    #sec-sg-precios:not(.cpr-v-an) .cpr-solo-an{display:none !important}
+    #sec-sg-precios .cpr-vista{margin:0 0 10px}
+    #sec-sg-precios .cpr-vista button{padding:7px 14px;font-size:12.5px}
+    #sec-sg-precios .cpr-an-grupo{margin-bottom:10px}
+    #sec-sg-precios .cpr-an-grupo:last-child{margin-bottom:0}
+    #sec-sg-precios .cpr-an-btns{display:flex;flex-wrap:wrap;gap:6px}
+    #sec-sg-precios .cpr-an-b{border:1px solid var(--bor);background:var(--pan,#fff);border-radius:999px;padding:5px 12px;
+      font-size:12px;cursor:pointer;color:#0a2744;font-family:inherit}
+    #sec-sg-precios .cpr-an-b:hover{border-color:#0a2744}
+    #sec-sg-precios .cpr-an-b.on{background:#0a2744;color:#fff;border-color:#0a2744;font-weight:600}
+    #sec-sg-precios .cpr-an-b.pend{opacity:.5}
+    #sec-sg-precios .cpr-an-t{font-size:15px;font-weight:700;color:#0a2744}
+    #sec-sg-precios .cpr-an-q{font-size:12.5px;color:var(--mut);margin-top:3px}
+    #sec-sg-precios .cpr-an-pend{font-size:10.5px;font-weight:600;color:#b45309;background:#fffbeb;border:1px solid #fde68a;
+      border-radius:999px;padding:1px 8px;vertical-align:2px}
+    #sec-sg-precios .cpr-an-ctl{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;margin-top:10px}
+    #sec-sg-precios .cpr-an-ctl:empty{display:none}
+    #sec-sg-precios .cpr-an-ctl label{font-size:11px;color:var(--mut);display:block;margin-bottom:3px}
+    #sec-sg-precios .cpr-an-ctl select,#sec-sg-precios .cpr-an-ctl input{padding:6px 8px;border:1px solid var(--bor);border-radius:6px;background:var(--bg);font-size:12.5px}
+    #sec-sg-precios #cpr-an-kpis{grid-template-columns:repeat(auto-fit,minmax(190px,1fr))}
+    #sec-sg-precios #cpr-an-kpis:empty{display:none}
+    #sec-sg-precios .cpr-kpi-mas b{color:#0d9488}
+    #sec-sg-precios .cpr-kpi-menos b{color:#dc2626}
+    #sec-sg-precios .cpr-an-graf{overflow:hidden}
+    #sec-sg-precios .cpr-an-graf .cpr-ley:empty{display:none}
+    #sec-sg-precios .cpr-an-lee{font-size:12.5px;color:#334155;line-height:1.5}
+    #sec-sg-precios .cpr-an-lee:empty{display:none}
+    #sec-sg-precios .cpr-an-lee ul{margin:2px 0 6px 18px;padding:0}
+    .cpr-an-aviso{background:#fffbeb;border:1px solid #fde68a;color:#92400e;border-radius:10px;padding:8px 12px;font-size:12.5px;margin-bottom:8px}
+    .cpr-an-origen{font-size:11.5px;color:var(--mut);border-top:1px dashed var(--bor);margin-top:8px;padding-top:6px}
+    .cpr-an-ul{margin:6px 0 8px 18px;padding:0;font-size:12.5px;color:#334155;line-height:1.5}
+    .cpr-svg .cpr-m{cursor:pointer}
+    #cpr-ficha-graf .cpr-m{cursor:default}
+    .cpr-svg .cpr-m:hover{filter:drop-shadow(0 0 2px rgba(0,0,0,.45))}
+    .cpr-tip{position:fixed;z-index:2147483000;display:none;background:#0f172a;color:#fff;font-size:12px;line-height:1.45;
+      padding:8px 10px;border-radius:8px;max-width:360px;white-space:pre-line;pointer-events:none;box-shadow:0 6px 20px rgba(0,0,0,.25)}
+    /* La tabla de cada gráfico (y de la ficha y de las ventanas de carga): sin barra lateral, columnas fijas,
+       el nombre se corta con «…» y se lee entero al pasar el mouse. */
+    .cpr-at{width:100%;table-layout:fixed;border-collapse:collapse;font-size:12px}
+    .cpr-at th{font-size:10.5px;color:var(--mut);font-weight:600;padding:6px;border-bottom:1px solid var(--bor2,#cbd5e1);
+      position:sticky;top:0;background:var(--pan,#fff);z-index:1}
+    .cpr-at td{padding:5px 6px;border-bottom:1px solid var(--bor);font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .cpr-at tfoot td{font-weight:700;border-top:2px solid var(--bor2,#cbd5e1);background:var(--bg)}
+    .cpr-at tr.cpr-at-dudoso td{color:#64748b}
+    .cpr-at tr.cpr-at-afuera td{color:#94a3b8;font-style:italic}
+    .cpr-at .cpr-at-cli{color:#0a2744;cursor:pointer;text-decoration:none;font-weight:600}
+    .cpr-at .cpr-at-cli:hover{text-decoration:underline}
+    .cpr-at .cpr-at-vacio{text-align:center;color:var(--mut);padding:16px}
+    .cpr-at input[type=number],.cpr-at input[type=text]{padding:4px 6px;border:1px solid var(--bor);border-radius:6px;font-size:12px;background:var(--bg)}
+    .cpr-at .cpr-sp{color:#b45309;font-style:italic;font-weight:600}
     @media(max-width:900px){
       #sec-sg-precios .cpr-wrap{overflow-x:auto !important}
       #sec-sg-precios .cpr-tbl{min-width:760px}
-      #sec-sg-precios .cpr-kpis{grid-template-columns:repeat(2,minmax(0,1fr))} }
+      #sec-sg-precios .cpr-kpis,#sec-sg-precios #cpr-an-kpis,#cpr-ficha-modal #cpr-ficha-kpis{grid-template-columns:repeat(2,minmax(0,1fr))} }
+    /* En un teléfono, las tablas del análisis y de la ficha no entran: con seis columnas en 300 px las
+       palabras se partían letra por letra. Como la tabla del mapa, se desliza de costado ADENTRO de su
+       recuadro (la regla del repo lo permite debajo de 900 px); la pantalla no se mueve. */
+    @media(max-width:600px){
+      #cpr-an-tabla,#cpr-ficha-tabla{overflow-x:auto !important}
+      #cpr-an-tabla .cpr-at,#cpr-ficha-tabla .cpr-at{min-width:540px} }
   </style>
   <div id="cpr-aviso" style="font-size:12px;color:var(--mut);margin:6px 0 10px"></div>
+  <!-- V1165: dos maneras de mirar lo mismo. El MAPA pone precios uno al lado del otro; el ANÁLISIS
+       compara lo mismo contra lo mismo (producto y semana) y ubica a cada cliente. -->
+  <div class="cpr-seg cpr-vista" id="cpr-vista">
+    <button data-v="mapa" class="on" onclick="cprVista('mapa')">🗺️ Mapa de precios</button><button data-v="an" onclick="cprVista('an')">📊 Análisis de clientes</button></div>
   <div class="cpr-card">
-    <div class="cpr-lbl">Clientes a comparar</div>
+    <div class="cpr-lbl"><span class="cpr-solo-mapa">Clientes a comparar</span><span class="cpr-solo-an">Clientes elegidos: en el análisis entran todos, y éstos van con su nombre</span></div>
     <div class="cpr-chips" id="cpr-chips"></div>
     <div class="cpr-f">
-      <div><label>Familia</label><select id="cpr-familia" onchange="cprPintar()"><option value="">Todas</option></select></div>
-      <div><label>Desde</label><input type="date" id="cpr-desde" onchange="cprCargarDatos()"></div>
-      <div><label>Hasta</label><input type="date" id="cpr-hasta" onchange="cprCargarDatos()"></div>
-      <div><label>Abrir hasta</label><div class="cpr-seg" id="cpr-nivel">
+      <div class="cpr-solo-mapa"><label>Familia</label><select id="cpr-familia" onchange="cprPintar()"><option value="">Todas</option></select></div>
+      <div class="cpr-solo-an"><label>Familia</label><select id="cpr-an-fam" onchange="cprAnFam(this.value)"><option value="">Todas</option></select></div>
+      <div class="cpr-solo-an" style="max-width:300px"><label>Producto</label><select id="cpr-an-prod" style="max-width:300px" onchange="cprAnProd(this.value)" disabled><option value="">Elegí una familia</option></select></div>
+      <div><label>Desde</label><input type="date" id="cpr-desde" onchange="cprFechas()"></div>
+      <div><label>Hasta</label><input type="date" id="cpr-hasta" onchange="cprFechas()"></div>
+      <div class="cpr-solo-an" id="cpr-an-f-momento"><label title="Para comparar precios, cada bulto se pone al lado de los del mismo producto en este mismo momento">Comparar en</label><select id="cpr-an-momento" onchange="cprAnMomento(this.value)"></select></div>
+      <div class="cpr-solo-an" id="cpr-an-f-base"><label title="Contra quién se compara a cada cliente (nunca contra él mismo)">Contra</label><select id="cpr-an-base" onchange="cprAnBase(this.value)"></select></div>
+      <div class="cpr-solo-mapa"><label>Abrir hasta</label><div class="cpr-seg" id="cpr-nivel">
         <button data-n="0" onclick="cprNivel(0)">Familia</button><button data-n="1" onclick="cprNivel(1)">Producto</button><button data-n="2" onclick="cprNivel(2)">Semana</button><button data-n="3" onclick="cprNivel(3)">Día</button></div></div>
     </div>
     <div id="cpr-ocultos" style="display:none"></div>
   </div>
-  <div class="cpr-kpis" id="cpr-kpis"></div>
-  <div class="cpr-ley" id="cpr-ley">
+  <div class="cpr-kpis cpr-solo-mapa" id="cpr-kpis"></div>
+  <div class="cpr-ley cpr-solo-mapa" id="cpr-ley">
     <span><i style="background:rgba(22,163,74,.38)"></i>paga más que el promedio</span>
     <span><i style="background:rgba(220,38,38,.34)"></i>paga menos</span>
     <span>★ el que mejor paga en ese renglón</span>
@@ -3493,7 +3560,32 @@ if ('serviceWorker' in navigator) {
     <span>🙈 esconde una familia o un producto</span>
     <span>Columnas: de más a menos volumen</span>
   </div>
-  <div class="cpr-wrap" id="cpr-mapa"><div class="cpr-vacio">Cargando…</div></div>
+  <div class="cpr-wrap cpr-solo-mapa" id="cpr-mapa"><div class="cpr-vacio">Cargando…</div></div>
+  <!-- ══ EL ANÁLISIS DE CLIENTES (V1165) ══ Los botones, los controles y el gráfico los arma el
+       panel con lo que manda el servidor (sg_precios_herramientas.js): acá no hay nada de cada herramienta. -->
+  <div class="cpr-solo-an" id="cpr-an">
+    <div class="cpr-card" id="cpr-an-picker"><div class="cpr-vacio">Cargando…</div></div>
+    <div class="cpr-card">
+      <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start">
+        <div id="cpr-an-tit" style="flex:1 1 380px;min-width:0"></div>
+        <div id="cpr-an-acc" style="display:flex;gap:8px;flex-wrap:wrap"></div>
+      </div>
+      <div class="cpr-an-ctl" id="cpr-an-ctl"></div>
+    </div>
+    <div id="cpr-an-avisos"></div>
+    <div class="cpr-kpis" id="cpr-an-kpis"></div>
+    <div class="cpr-card cpr-an-graf">
+      <div class="cpr-ley" id="cpr-an-ley"></div>
+      <div id="cpr-an-graf"></div>
+    </div>
+    <div class="cpr-card cpr-an-lee" id="cpr-an-lee"></div>
+    <div class="cpr-card">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+        <div class="cpr-lbl" style="margin:0">Los números del gráfico, en una tabla</div>
+        <button class="btn bo bs" id="cpr-an-tabla-btn" onclick="cprAnTabla()">Ver la tabla</button></div>
+      <div id="cpr-an-tabla" style="display:none;margin-top:8px;max-height:70vh;overflow-y:auto;overflow-x:hidden"></div>
+    </div>
+  </div>
 </div>
 
 <!-- ══ San Gerónimo · COMPROBANTES EMITIDOS ══
@@ -10896,6 +10988,86 @@ if ('serviceWorker' in navigator) {
     <div class="mhd"><div class="mht" id="cpr-det-tit">Remitos</div>
       <button class="mcl" onclick="closeMB('cpr-det-modal')">×</button></div>
     <div id="cpr-det-cuerpo"></div>
+  </div>
+</div>
+
+<!-- ══ COMPARADOR · LA FICHA DE UN CLIENTE (V1165) ═══════════════════════════════════
+     Visor de sólo lectura: el cliente producto por producto, contra lo que pagaron los demás por
+     lo mismo en el mismo momento. Se abre con un clic en un punto, una barra o un nombre. -->
+<div class="ab-modal-overlay" id="cpr-ficha-modal">
+  <style>
+    #cpr-ficha-modal .cpr-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin:0 0 12px}
+    #cpr-ficha-modal .cpr-kpis:empty{display:none}
+    #cpr-ficha-modal .cpr-kpi{background:var(--pan,#fff);border:1px solid var(--bor);border-radius:12px;padding:10px 14px}
+    #cpr-ficha-modal .cpr-kpi b{display:block;font-size:19px;font-variant-numeric:tabular-nums;color:#0f172a;margin-top:2px}
+    #cpr-ficha-modal .cpr-kpi small{font-size:11px;color:var(--mut)}
+    #cpr-ficha-modal .cpr-kpi-mas b{color:#0d9488}
+    #cpr-ficha-modal .cpr-kpi-menos b{color:#dc2626}
+    #cpr-ficha-modal .cpr-vacio{padding:28px 16px;text-align:center;color:var(--mut);font-size:13px}
+    #cpr-ficha-modal .cpr-vacio b{display:block;font-size:15px;color:#0f172a;margin-bottom:6px}
+  </style>
+  <div class="ab-modal" style="width:min(1180px,98vw);max-width:98vw;max-height:92vh;overflow-y:auto;overflow-x:hidden">
+    <div class="mhd"><div class="mht" id="cpr-ficha-tit">Ficha del cliente</div>
+      <button class="mcl" onclick="closeMB('cpr-ficha-modal')">×</button></div>
+    <div id="cpr-ficha-sub" style="font-size:12.5px;color:var(--mut);margin-bottom:10px"></div>
+    <div class="cpr-kpis" id="cpr-ficha-kpis"></div>
+    <div id="cpr-ficha-graf"></div>
+    <div id="cpr-ficha-notas" style="margin-top:8px"></div>
+    <div id="cpr-ficha-tabla" style="margin-top:8px"></div>
+  </div>
+</div>
+
+<!-- ══ COMPARADOR · LOS KILOS DE CADA BULTO (V1165) ═══════════════════════════════════
+     Una ventana porque se carga algo. El Mercado Central publica por kilo y nosotros vendemos por
+     bulto: se proponen los kilos que dice la descripción y se corrige lo que falte. Guardar NO la
+     cierra: queda a la vista lo cargado. -->
+<div class="ab-modal-overlay" id="cpr-kg-modal">
+  <div class="ab-modal" style="width:min(980px,98vw);max-width:98vw;max-height:92vh;overflow-y:auto;overflow-x:hidden">
+    <div class="mhd"><div class="mht">⚖️ Kilos por bulto de cada producto</div>
+      <button class="mcl" onclick="closeMB('cpr-kg-modal')">×</button></div>
+    <div id="cpr-kg-cuerpo"></div>
+    <div style="display:flex;justify-content:flex-end;align-items:center;gap:8px;margin-top:14px">
+      <span id="cpr-kg-msg" style="font-size:12px;color:var(--mut)"></span>
+      <button class="btn bo" onclick="closeMB('cpr-kg-modal')">Cerrar</button>
+      <button class="btn bb" id="cpr-kg-guardar" style="display:none" onclick="cprKgGuardar()">Guardar</button>
+    </div>
+  </div>
+</div>
+
+<!-- ══ COMPARADOR · LAS CONDICIONES DE CADA CLIENTE (V1165) ═══════════════════════════
+     Lo que el precio del informe no dice: comisión, flete, días de cobro, bonificaciones y mermas.
+     Con eso se arma el precio de bolsillo. Guardar NO la cierra. -->
+<div class="ab-modal-overlay" id="cpr-cond-modal">
+  <div class="ab-modal" style="width:min(1180px,98vw);max-width:98vw;max-height:92vh;overflow-y:auto;overflow-x:hidden">
+    <div class="mhd"><div class="mht">🧾 Condiciones de cada cliente</div>
+      <button class="mcl" onclick="closeMB('cpr-cond-modal')">×</button></div>
+    <div id="cpr-cond-cuerpo"></div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px">
+      <button class="btn bo" onclick="closeMB('cpr-cond-modal')">Cerrar</button>
+      <button class="btn bb" id="cpr-cond-guardar" style="display:none" onclick="cprCondGuardar()">Guardar</button>
+    </div>
+  </div>
+</div>
+
+<!-- ══ COMPARADOR · LOS PRECIOS DEL MERCADO CENTRAL (V1165) ══════════════════════════
+     Se traen de la página del Mercado Central de Buenos Aires y quedan guardados. Traer NO cierra
+     la ventana: adentro queda lo que se trajo y lo que faltó. -->
+<div class="ab-modal-overlay" id="cpr-mcba-modal">
+  <div class="ab-modal" style="width:min(640px,98vw);max-width:98vw;max-height:92vh;overflow-y:auto;overflow-x:hidden">
+    <div class="mhd"><div class="mht">🏛️ Precios del Mercado Central</div>
+      <button class="mcl" onclick="closeMB('cpr-mcba-modal')">×</button></div>
+    <div style="font-size:12.5px;color:var(--mut);margin-bottom:10px">Los precios mayoristas que publica el Mercado Central de
+      Buenos Aires, día por día y por kilo. Se traen de su página y quedan guardados acá.</div>
+    <div id="cpr-mcba-estado" style="font-size:12.5px;margin-bottom:12px"></div>
+    <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end">
+      <div><label style="font-size:11px;color:var(--mut);display:block;margin-bottom:3px">Desde</label><input type="date" id="cpr-mcba-desde"></div>
+      <div><label style="font-size:11px;color:var(--mut);display:block;margin-bottom:3px">Hasta</label><input type="date" id="cpr-mcba-hasta"></div>
+      <button class="btn bb" id="cpr-mcba-traer" onclick="cprMcbaTraer()">⬇️ Traer precios</button>
+    </div>
+    <div id="cpr-mcba-res"></div>
+    <div style="display:flex;justify-content:flex-end;margin-top:14px">
+      <button class="btn bo" onclick="closeMB('cpr-mcba-modal')">Cerrar</button>
+    </div>
   </div>
 </div>
 
@@ -28008,6 +28180,296 @@ SG_MANUAL.precios = { titulo: 'Comparador de precios', html:
   + 'promedio</b>. Si entrara, el cliente que todavía no liquidó parecería el que peor paga.</div>'
   + '<div class="ojo">En el renglón de la <b>familia</b> se mezclan todos sus productos y envases: una caja de '
   + '10 kg y una de 5 kg pesan igual en el promedio. Para comparar fino, abrí el <b>producto</b>.</div>'
+  + '<h3>Mapa de precios o Análisis de clientes <span class="ver">V1165</span></h3>'
+  + '<p>Arriba hay dos botones. <b>🗺️ Mapa de precios</b> es lo de siempre: los precios uno al lado del otro. '
+  + '<b>📊 Análisis de clientes</b> pone a cada cliente contra los demás <b>con reglas parejas</b> y lo ubica: si paga '
+  + 'más o menos que el resto por lo mismo, cuánta plata es y qué lugar ocupa en la cartera. La pantalla se acuerda '
+  + 'de cuál se usó la última vez.</p>'
+  + '<p>Los dos miran las mismas fechas y respetan lo escondido con 🙈. En el análisis <b>entran todos los clientes</b>: '
+  + 'los elegidos arriba son los que aparecen con su nombre. Ahí también se puede acotar a una <b>familia</b> y, '
+  + 'dentro de ella, a un <b>producto</b>.</p>'
+
+  + '<h3>Cómo compara: lo mismo contra lo mismo <span class="ver">V1165</span></h3>'
+  + '<ul>'
+  + '<li>Cada bulto se pone al lado de los <b>del mismo producto</b> (familia y producto), <b>en el mismo envase</b> '
+  + '(la caja de 5 kg con la de 5 kg, aunque una diga «CAJA 5 KG.» y otra «CAJA CARTON 5KG») y <b>en el mismo '
+  + 'momento</b>. En <b>Comparar en</b> se elige el momento: el mismo día, <b>la misma semana</b> (de lunes a domingo; '
+  + 'es la que viene puesta), el mismo mes o todo el período junto. Con el mes o el período se juntan semanas de '
+  + 'precios distintos, y cada herramienta lo avisa arriba: para decidir, mejor la semana.</li>'
+  + '<li>Y siempre <b>contra los demás, nunca contra él mismo</b>: el que se llevó media semana de damasco no puede '
+  + 'tirar con su propio precio el promedio con el que se lo compara. En <b>Contra</b> se elige si los demás son '
+  + 'todos los clientes o sólo los elegidos.</li>'
+  + '<li>El resultado es un <b>índice</b>: <b>100 = paga lo mismo que los demás</b>; 108 es 8% más y 95 es 5% menos. '
+  + 'Y la <b>plata</b>: cuánto más o cuánto menos pagó que si hubiera pagado lo que pagaron los demás por lo mismo, '
+  + 'en el mismo momento.</li>'
+  + '<li>Lo que en ese momento <b>no llevó nadie más</b> no entra en el precio: no hay con qué compararlo. Sí cuenta '
+  + 'en el volumen.</li>'
+  + '</ul>'
+  + '<div class="ojo"><b>Por qué no alcanza con el precio promedio por bulto.</b> El que lleva la caja grande parece '
+  + 'que paga más que el que lleva la chica, y el que compra en julio, cuando todo vale más, parece mejor cliente que '
+  + 'el de diciembre. Ninguno paga mejor: compraron otra cosa en otro momento. Comparando producto por producto y '
+  + 'semana por semana eso desaparece, y lo que queda es <b>el precio de verdad</b>. Por la misma razón la inflación '
+  + 'y la estación no tocan estas comparaciones.</div>'
+
+  + '<h3>Lo que no entra en el precio <span class="ver">V1165</span></h3>'
+  + '<ul>'
+  + '<li><b>Lo sin precio</b> cuenta en el volumen de cada cliente y <b>nunca en su precio</b>, igual que en el mapa.</li>'
+  + '<li>Un <b>precio raro</b> —más del triple o menos de un tercio de lo que se pagó por el mismo producto, en el '
+  + 'mismo envase, esa semana (lo del medio de todos esos renglones; hacen falta al menos tres)— casi seguro es un '
+  + 'error de carga: queda <b>afuera del precio</b>, sigue contando en el volumen y cada herramienta lo avisa arriba, '
+  + 'con cuántos renglones y bultos son. En el mapa se siguen viendo.</li>'
+  + '<li>Lo escondido con 🙈 no cuenta en nada.</li>'
+  + '</ul>'
+
+  + '<h3>Cuándo creerle a un número <span class="ver">V1165</span></h3>'
+  + '<ul>'
+  + '<li>Un cliente con <b>menos de 20 bultos para comparar</b>, o con menos de 3 productos-semana, tiene <b>poca '
+  + 'base</b>: aparece <b>hueco</b> o con esa marca. Está para no esconderlo, no para decidir con él.</li>'
+  + '<li>Un cliente con <b>más de la mitad de sus bultos todavía sin precio</b> (consignación sin liquidar) <b>o con '
+  + 'un precio raro</b> tiene un índice <b>provisorio</b>: se apoya en una parte chica de lo que se llevó, y lo que '
+  + 'se liquida primero no tiene por qué parecerse a lo que falta. También va <b>hueco</b>, y el globito dice '
+  + 'cuánto le falta y si parte es un precio raro.</li>'
+  + '<li>El <b>margen de error</b> dice entre qué valores estaría el índice <b>19 de cada 20 veces</b> si esas mismas '
+  + 'semanas se hubieran vendido de nuevo. Se mide sorteando <b>semanas enteras</b>, porque los productos de una misma '
+  + 'semana suben y bajan juntos. Con <b>pocas semanas</b>, lo que se mueve su precio se completa con lo que se mueve '
+  + 'en toda la cartera: tres semanas que por casualidad dieron igual no alcanzan para estar seguro. '
+  + 'Si el margen pasa por el 100, <b>no se puede decir</b> que ese cliente pague '
+  + 'distinto. Un cliente con base suficiente, la mayor parte con precio y el margen entero de un lado del 100 es un '
+  + 'caso <b>firme</b>, y va con el punto lleno.</li>'
+  + '</ul>'
+
+  + '<h3>Las herramientas <span class="ver">V1165</span></h3>'
+  + '<p>Son las que usan las consultoras de administración de ventas para comparar clientes entre sí y contra el '
+  + 'mercado. Están todas para probarlas, en <b>cuatro grupos</b>: <b>Precio: ¿paga bien por lo mismo?</b>, '
+  + '<b>Corredor: ¿cuánta plata queda en la mesa?</b>, <b>Contra el mercado</b> y <b>Cartera: ¿qué clientes '
+  + 'convienen?</b>. Cada una dice arriba <b>qué pregunta contesta</b>, '
+  + '<b>cómo se lee</b> y <b>de dónde sale</b>. Pasando el mouse por un punto, una barra o un casillero aparece el '
+  + 'detalle; un clic en un cliente abre su <b>ficha</b>; <b>Ver la tabla</b> muestra los mismos números escritos, '
+  + 'incluidos los que no entraron en el gráfico.</p>'
+  + '<h3>La matriz volumen × precio <span class="ver">V1165</span></h3>'
+  + '<p>Es la que viene abierta. Cada punto es un cliente: <b>hacia la derecha, más volumen</b> (todos los bultos '
+  + 'remitidos, con precio o sin él); <b>hacia arriba, paga más</b> que los demás por lo mismo.</p>'
+  + '<ul>'
+  + '<li><b>Volumen en</b>: <b>Valorizado</b> es el que viene puesto: cada bulto vale lo que se pagó por lo mismo '
+  + 'esa semana entre todos los clientes. Así se pueden sumar familias distintas (un bin de sandía y una caja de '
+  + 'damasco) y la consignación sin precio pesa lo que vale. <b>No es la plata cobrada</b>: con lo cobrado, el que '
+  + 'paga más parecería más grande. Para mirar una sola familia sirven también los <b>Kilos</b> (los de «⚖️ Kilos '
+  + 'por bulto», o los que dice el envase) y los <b>Bultos</b>; si se suman familias distintas, se avisa.</li>'
+  + '<li>La línea horizontal es el <b>100</b>. La vertical parte a los clientes por volumen: la <b>mediana</b> (mitad '
+  + 'y mitad), o el <b>80% del volumen</b> si se elige en «Línea del volumen»: a la derecha quedan los más grandes, '
+  + 'que juntos llevan el 80%. Se calcula con <b>todos</b> los clientes de lo que se está mirando, también cuando se '
+  + 'muestran sólo los elegidos: así el cuadrante de un cliente no cambia por eso.</li>'
+  + '<li>Con <b>Contra: sólo los elegidos</b>, en la matriz están <b>ellos solos</b>, cada uno contra los otros '
+  + 'elegidos: a los demás no se los compara, y no aparecen ni como punto ni en la tabla.</li>'
+  + '<li><b>Cuidar</b>: llevan mucho y pagan más que los demás. Son los que hay que atender primero.</li>'
+  + '<li><b>Negociar</b>: llevan mucho pero pagan menos. Si no es un descuento que se justifique por el volumen, es '
+  + 'plata que se va: es donde más plata hay en juego.</li>'
+  + '<li><b>Hacer crecer</b>: pagan más pero llevan poco. Ofrecerles más volumen y otros productos.</li>'
+  + '<li><b>Revisar</b>: llevan poco y pagan menos. Ver si conviene seguir con las mismas condiciones.</li>'
+  + '<li>El que tiene todo sin precio, o compró sólo lo que nadie más llevó en el mismo momento, <b>no se puede '
+  + 'ubicar</b>: va a la tabla como «Afuera», con el motivo.</li>'
+  + '<li><b>Tendencia</b> dibuja la recta del precio contra el volumen: si baja, a más volumen se cobra menos, y dice cuánto.</li>'
+  + '</ul>'
+  // ── LAS HERRAMIENTAS, UNA POR UNA (V1165) ──
+  + '<h3>Embudo de confianza <span class="ver">V1165</span></h3>'
+  + '<p><i>¿Qué diferencias de precio son de verdad y cuáles pueden ser casualidad, según cuánta base hay detrás?</i></p>'
+  + '<ul>'
+  + '<li>Cada punto es un cliente. Cuanto más arriba, más paga que los demás por el mismo producto en el mismo momento (100 = lo que pagan los demás). Cuanto más a la derecha, más base comparable tiene. Un clic en el punto, o en el nombre en la tabla, abre su ficha.</li>'
+  + '<li>La base cuenta productos-semana pesados como en el índice, no bultos sueltos. Seis semanas del mismo producto valen 6, sean 10 bultos o 100. Diez productos-semana donde casi todo está en uno solo valen poco más de 1.</li>'
+  + '<li>El embudo se angosta con la base: con cuatro veces más base, mide la mitad de ancho. La curva de adentro es el 95%, el mismo nivel del margen de error de la matriz.</li>'
+  + '<li>Un chico en 117 con 3 productos-semana cae adentro («Puede ser casualidad»). Un grande en 92,4 con 80 cae afuera («Paga menos, de verdad»), aunque el chico se aparte más del doble. La nota lo explica con esos dos clientes.</li>'
+  + '<li>La curva cortada es el 95% y la punteada el 99,8%, las dos en gris y con su nombre. La zona sombreada es lo que queda adentro del 95%, y la línea 100 dice «Los demás = 100».</li>'
+  + '<li>Punto lleno: cae afuera del embudo y la diferencia es de verdad (verde azulado paga más, rojo paga menos). Punto hueco gris: cae adentro del embudo, tiene poca base o es provisorio.</li>'
+  + '<li>Con poca base (menos de 3 productos-semana o de 20 bultos comparables) el punto va hueco y sin veredicto, aunque caiga afuera del embudo.</li>'
+  + '<li>Si a un cliente le falta precio en más de la mitad de lo que llevó, es provisorio. Va hueco y sin veredicto aunque caiga afuera, no cuenta entre los que pagan más o menos de verdad, y el globito dice qué parte le falta liquidar.</li>'
+  + '<li>Con «Ajustado» (lo normal), el embudo se abre si los productos de una misma semana de un cliente suben y bajan juntos, y no se abre si se compensan. «Sin ajustar» no lo abre nunca. La nota dice cuánto se abrió.</li>'
+  + '<li>Con «Contra lo común», el embudo se abre hasta lo normal entre clientes. Lo de adentro dice «Dentro de lo común» y no «casualidad», porque adentro no quiere decir que pague igual.</li>'
+  + '<li>Las fichas de arriba dicen cuántos pagan más y cuántos pagan menos de verdad, la plata que pagaron de menos, cuántos pueden ser casualidad (y cuántos quedaron sin veredicto) y la dispersión típica (±%).</li>'
+  + '<li>El que no se puede comparar igual va a la tabla, con su motivo: «todo sin precio todavía» o «nadie más llevó lo mismo en el mismo momento». Contra «sólo los elegidos», el motivo es «ningún otro elegido llevó lo mismo».</li>'
+  + '<li>Una nota dice cuántos clientes pueden caer afuera del 95% por pura casualidad (con 40 clientes, unos 2) y cuántos están afuera del 99,8%.</li>'
+  + '</ul>'
+  + '<h3>Mapa de calor cliente × producto <span class="ver">V1165</span></h3>'
+  + '<p><i>Producto por producto, ¿cuánto paga cada cliente contra los demás? El que paga menos, ¿paga menos en todo o en un producto?</i></p>'
+  + '<ul>'
+  + '<li>Cada fila es un cliente y cada columna una familia. Si elegís una familia, las columnas son sus productos; si además elegís un producto, son sus semanas (o sus días o meses, según «Comparar en»).</li>'
+  + '<li>El número de cada casillero es lo que pagó ese cliente contra lo que pagaron los demás, sin él, por el mismo producto en la misma semana: 100 es igual, 116 es 16% más, 80 es 20% menos.</li>'
+  + '<li>Se compara caja con caja: «CAJA 10 KG» y «CAJA CARTON 10KG» son la misma caja, y la de 5 kg va aparte.</li>'
+  + '<li>Comprar caro en julio no hace «pagar más» que otro que compró barato en diciembre: cada semana se compara con la misma semana.</li>'
+  + '<li>Verde azulado es que paga más que los demás; rojo, que paga menos; casi blanco, que paga igual. De 80 para abajo y de 120 para arriba el color ya no se pone más fuerte.</li>'
+  + '<li>Un número gris en cursiva y sin color no es para decidir: en un casillero, menos de 10 bultos para comparar, o más de la mitad de lo que llevó todavía sin precio. Con 10 bultos con precio ya va con color.</li>'
+  + '<li>«s/p» quiere decir que lo que llevó está todo sin precio todavía; «·», que nadie más llevó lo mismo en el mismo momento; vacío, que no llevó. Lo sin precio cuenta en los bultos y nunca en el precio.</li>'
+  + '<li>La columna «Todo» es el cliente con todos sus productos juntos, también los que no entran en el ancho. Da el mismo número que la Matriz 4 cuadrantes y no es el promedio de la fila.</li>'
+  + '<li>El globito de cada casillero trae el margen de error del 95% («19 de cada 20 veces»): si no toca el 100, la diferencia es firme; si lo cruza, puede ser casualidad.</li>'
+  + '<li>Se ven los 15 clientes que más llevan (o los 30, o todos), medido en lo que vale lo que llevó a precio de esa semana: un bin de sandía y una caja de damasco no se suman como dos bultos. Los elegidos entran siempre, con una raya a la izquierda y el nombre en negrita.</li>'
+  + '<li>Abajo de cada columna dice cuántos clientes se pudieron medir y va del más bajo al más alto. Cuenta a todos los clientes, también a los que no se ven, y deja afuera a los que van en gris. No va un promedio a propósito: da siempre cerca de 100.</li>'
+  + '<li>Arriba se ve cuántos clientes y familias se midieron, la familia donde más distinto pagan los clientes y el cliente más parejo y el más desparejo.</li>'
+  + '<li>Las notas nombran las filas todas rojas (ese cliente paga menos en todo: es tema de sus condiciones) y las todas verdes. También nombran las columnas casi todas rojas.</li>'
+  + '</ul>'
+  + '<h3>Ranking de precio comparable <span class="ver">V1165</span></h3>'
+  + '<p><i>¿Quién paga más y quién menos por lo mismo, y cuánta plata es eso?</i></p>'
+  + '<ul>'
+  + '<li>Cada barra es un cliente y sale de 100, que es lo que pagaron los demás por el mismo producto, en el mismo envase y en el mismo momento, sin contarlo a él. Hacia la derecha (verde azulado) paga más; hacia la izquierda (rojo), paga menos.</li>'
+  + '<li>El mismo producto en otra caja no se compara, tampoco con «Todos juntos». La misma caja escrita distinto («CAJA 5 KG.» y «CAJA CARTON 5KG») sí se compara.</li>'
+  + '<li>Cada cliente se compara contra los demás sin él: un cliente grande no se esconde en su propio promedio.</li>'
+  + '<li>Al costado de cada barra están el índice y la plata de más o de menos. Con «Lo que compró él» es exactamente lo que pagó contra lo que habrían pagado los demás: el que pagó $ 11.600 por lo que a los demás les costó $ 10.000 aparece con $ 1.600 de más.</li>'
+  + '<li>Con «Lo que compró él» el globito dice «Pagó de más: $ 1.600». Con las otras fórmulas la plata es una estimación y la pantalla lo dice: «De más (estimado)» en el globito y «estimada con «…»» en las fichas de arriba y en la nota de la fuga.</li>'
+  + '<li>La rayita fina con topes es el margen de error del 95% (acierta 19 de cada 20 veces); con «Lo que compró él» es el mismo margen de la matriz. Si el margen cruza el 100, la barra va hueca. Con «Margen de error: No» la rayita se esconde.</li>'
+  + '<li>Una barra hueca es para no decidir todavía. Va hueca si hay poca base (y lleva el color en el borde) o si más de la mitad de sus bultos todavía no tiene precio. En ese segundo caso el globito dice «⚠ Provisorio», la tabla dice «Provisorio: falta precio» y una nota cuenta cuántos hay.</li>'
+  + '<li>La fórmula elige qué canasta se valúa con los dos precios: «Lo que compró él», «Lo que compraron los demás» (en esos mismos productos y momentos) o el «Punto medio de las dos». «Todos juntos» pone a todos en una misma escala. En el ejemplo de la prueba dan 116, 84, 98,7 y 98,0.</li>'
+  + '<li>Si «lo suyo» y «lo de otros» se separan 5 puntos o más, la pantalla dice «depende de qué compra» en la nota, en la tabla y en el globito. Si no, dice que dan parecido.</li>'
+  + '<li>La dispersión compara al que paga caro con el que paga barato por lo mismo, sin el 10% de cada punta: 1,17 veces se muestra como 17%. Cuenta sólo a los clientes con base, no a los provisorios. Con menos de 5 clientes muestra «—».</li>'
+  + '<li>En el gráfico entran 25 (o 50, o todos): los de más plata en juego y los elegidos siempre, estos con el nombre en negrita. Abajo dice «Y N clientes más en la tabla», y la tabla los tiene a todos.</li>'
+  + '<li>Lo que está sin precio todavía cuenta en el volumen y nunca en el precio. Un cliente con todo sin precio va a la tabla con «todo sin precio todavía» y sus bultos remitidos. Ordenando por volumen, se avisa lo que no se puede valorizar.</li>'
+  + '<li>El que no se puede comparar va a la tabla con su motivo verdadero: «ningún otro elegido llevó lo mismo», «los demás que llevaron lo mismo todavía no tienen precio», «nunca hubo N clientes más con precio» o «nadie más llevó lo mismo».</li>'
+  + '</ul>'
+  + '<h3>Por qué paga distinto: mezcla, momento y precio <span class="ver">V1165</span></h3>'
+  + '<p><i>Cuando un cliente «paga más por bulto», ¿es porque lleva otros productos, porque compra en otro momento de la temporada, o porque de verdad paga más?</i></p>'
+  + '<ul>'
+  + '<li>Cada renglón es un cliente y cada columna es un pedazo de su diferencia, en $ por bulto. Las cuatro columnas tienen la misma escala: una barra el doble de larga es el doble de plata.</li>'
+  + '<li>La diferencia por bulto es lo que pagó por bulto menos lo que pagaron por bulto los demás clientes, sin él: el cliente grande no se esconde en el promedio.</li>'
+  + '<li>Llevar la caja cara no es pagar más: el que lleva la caja de 10 kg y paga lo mismo que los demás por cada caja tiene toda su diferencia en «Por la mezcla» y nada en «Por el precio».</li>'
+  + '<li>Lo mismo es el producto en su envase: el mismo producto en caja de 10 kg y en caja de 5 kg son dos cosas distintas, y llevar una u otra es mezcla.</li>'
+  + '<li>El que compra en julio, cuando todo vale más, «paga más por bulto», pero es todo «Por el momento» y nada de precio. El globito dice en qué mes pesa más, y una semana cuenta en el mes de su jueves.</li>'
+  + '<li>«Por el precio» es lo que paga distinto que los demás por el mismo producto en el mismo momento. Por todos sus bultos da la misma plata de más o de menos que la matriz.</li>'
+  + '<li>Mezcla + momento + precio suman exacto la diferencia por bulto.</li>'
+  + '<li>El promedio por bulto puede engañar: un cliente puede pagar más por bulto y menos por lo mismo. La ficha «Parece que paga más, y no» lo muestra cuando las dos diferencias pasan el 1%.</li>'
+  + '<li>Mezcla y momento van en azul tanto si suben como si bajan: explican la diferencia, no son ni buenos ni malos. El precio va verde azulado si paga más y rojo si paga menos.</li>'
+  + '<li>Una barra de precio hueca tiene poca base, más de la mitad de sus bultos sin precio todavía (provisorio) o una diferencia que puede ser casualidad; si está llena, es firme. La tabla dice «Poca base», «Provisorio», «Puede ser casualidad» o «Firme».</li>'
+  + '<li>Una barra de momento hueca quiere decir que más de un 20% de sus bultos no los llevó nadie más en ese momento: ahí el momento y el precio no se pueden separar, y la tabla dice qué % quedó sin comparar.</li>'
+  + '<li>El cliente que no se puede explicar (todo sin precio, o nadie más llevó lo mismo en ese momento) no desaparece: va a la tabla con el motivo, y el gráfico dice cuántos son.</li>'
+  + '<li>Comparando «todo el período junto» el momento no se puede separar y queda adentro del precio; comparando «el mismo mes», el momento separa sólo un mes de otro. La pantalla lo avisa una sola vez.</li>'
+  + '</ul>'
+  + '<h3>Cara a cara entre clientes <span class="ver">V1165</span></h3>'
+  + '<p><i>Elegidos de a dos: cuando los dos llevaron lo mismo en el mismo momento, ¿quién pagó más y por cuánto?</i></p>'
+  + '<ul>'
+  + '<li>Cada casillero pone cara a cara al de la fila con el de la columna sólo en lo que llevaron los dos, y en cada producto y momento se cuentan los bultos del que llevó menos: ninguno pesa más que el otro.</li>'
+  + '<li>«Lo mismo» es el mismo producto EN EL MISMO ENVASE: una caja de 10 kg no se compara con una de 5, tampoco emparejando por partida.</li>'
+  + '<li>El casillero de enfrente dice lo mismo al revés: si A pagó 8% más que B, B pagó 7,4% menos que A.</li>'
+  + '<li>+8% es que el de la fila pagó 8% más que el de la columna por lo mismo, y −7% que pagó 7% menos. El globito dice en cuántos productos-semana y con cuántos bultos de cada lado; si pagaron igual, dice «pagó lo mismo».</li>'
+  + '<li>Verde, pagó más; rojo, pagó menos. Cuanto más fuerte, más diferencia, y los dos casilleros de un par tienen el mismo tono.</li>'
+  + '<li>Casillero hueco: no decidir todavía, la diferencia puede ser casualidad. Gris con el número en cursiva: poca base. Un punto solo: no llevaron nada en común. En la tabla, la confianza va en palabras (Firme, Puede ser casualidad, Poca base) con su margen al lado.</li>'
+  + '<li>Si a uno de los dos le falta precio en más de la mitad de lo que se llevó, el casillero va hueco (provisorio) aunque la diferencia sea firme: lo que falta liquidar puede cambiarlo. El aviso, la tabla y el globito dicen cuánto le falta, y la nota de «más que todos» aclara de quién depende.</li>'
+  + '<li>Poca base es menos de 3 productos-semana en común o menos de 20 bultos de cada lado.</li>'
+  + '<li>La última columna dice a cuántos les pagó más, sólo entre los que tiene base suficiente. Arriba quedan los que más pagan.</li>'
+  + '<li>Sin dos clientes elegidos se muestran los 8 de más volumen; con uno elegido, ése y los 7 de más volumen.</li>'
+  + '<li>Emparejar por partida sólo compara la misma partida en la misma semana. Lo que no trae número de partida queda afuera, y se avisa cuántos bultos con precio son (sólo de los de la matriz).</li>'
+  + '<li>Si las comparaciones dan la vuelta (A más que B, B más que C y C más que A), se avisa que no se encadenan.</li>'
+  + '</ul>'
+  + '<h3>Mismo lote, distinto cliente <span class="ver">V1165</span></h3>'
+  + '<p><i>La misma partida, vendida a clientes distintos: ¿cuánto pagó cada uno?</i></p>'
+  + '<ul>'
+  + '<li>Cada renglón es un lote: la misma partida del mismo producto en el mismo envase, que se les vendió a dos clientes o más. Cada punto es lo que pagó uno de ellos. La misma partida en otra caja es otro lote («CAJA 5 KG.» y «CAJA CARTON 5KG» son la misma caja), y otra partida del mismo producto no se compara.</li>'
+  + '<li>El punto va a la derecha si pagó más que el promedio del lote y a la izquierda si pagó menos. La línea gris va del que menos pagó al que más.</li>'
+  + '<li>Con «Todo el lote», si las ventas con precio de un lote ocupan más de 7 días, se compara semana por semana; si no, ganaría el que compró cuando el mercado estaba más alto.</li>'
+  + '<li>Un lote vendido en pocos días se compara entero aunque cruce un lunes; «Misma semana» y «Mismo día» lo parten siempre.</li>'
+  + '<li>En Clientes, cada barra compara lo que pagó cada uno con lo que pagaron los demás por los mismos lotes, sin contarlo a él: 100 = lo mismo; 105 = 5% más.</li>'
+  + '<li>El que se llevó casi todo el lote no se esconde en el promedio: su número va contra lo que pagaron los demás.</li>'
+  + '<li>Lo sin precio todavía cuenta en los bultos del lote y nunca en su precio.</li>'
+  + '<li>Una barra hueca no es para decidir: tiene poca base (menos de 3 lotes o de 20 bultos comparados), o una diferencia que puede ser casualidad.</li>'
+  + '<li>También va hueca, y dice «Provisorio», si al cliente le falta liquidar más de la mitad de lo que se llevó.</li>'
+  + '<li>La diferencia dentro de un lote es (máximo − mínimo) / promedio del lote, y la ficha de arriba muestra la típica (la mediana).</li>'
+  + '<li>El gráfico muestra hasta 25 lotes: primero los que llevó algún cliente elegido y después los de más bultos. Los demás están en la tabla, y el gráfico dice cuántos son.</li>'
+  + '<li>Los clientes que no se pudieron comparar van a la tabla «Sin comparar», con sus bultos y el motivo: todo sin precio todavía, nadie más llevó sus lotes, u otros los llevaron pero no en la misma semana.</li>'
+  + '<li>Un renglón sin número de partida no entra en esta herramienta (sí en las demás), y se avisa cuántos bultos son.</li>'
+  + '</ul>'
+  + '<h3>Evolución del precio comparable <span class="ver">V1165</span></h3>'
+  + '<p><i>¿El precio comparable de cada cliente mejora o empeora semana a semana? ¿Hay alguien que se viene quedando atrás?</i></p>'
+  + '<ul>'
+  + '<li>Cada línea es un cliente: lo que pagó cada semana contra lo que pagaron los demás por el mismo producto, en el mismo envase y la misma semana, sin contarlo a él. 100 es pagar como los demás.</li>'
+  + '<li>Si la fruta baja de precio para todos, la línea no se mueve: una línea que baja es un cliente que se queda atrás de los demás.</li>'
+  + '<li>Con «Junta 4 semanas», cada punto suma esa semana y las 3 anteriores: todo lo que pagó contra todo lo que habrían pagado los demás, no un promedio.</li>'
+  + '<li>Acá siempre se compara la misma semana: por eso esta herramienta no muestra «Comparar en».</li>'
+  + '<li>Un punto hueco, con su tramo punteado, es una semana para no decidir: menos de 20 bultos comparados, un solo remito, o más de la mitad todavía sin liquidar.</li>'
+  + '<li>Las semanas en que no llevó nada comparable quedan vacías: la línea se corta, no se inventa un punto.</li>'
+  + '<li>La tendencia dice cuánto sube o baja cada 4 semanas, y hacen falta 6 semanas con dato. Es firme si su margen de error (95%) no cruza el cero.</li>'
+  + '<li>«Viene subiendo» pide base: si el cliente tiene poco comparado en todo el período, dice «Poca base» aunque suba firme.</li>'
+  + '<li>Para llamar: el que viene bajando firme, el que en las últimas 4 semanas cayó más de 5 puntos contra lo suyo de antes, o el que pagó menos de 97 tres semanas seguidas.</li>'
+  + '<li>Abajo está la plata de más o de menos acumulada: lo que pagó contra lo que habrían pagado los demás por lo mismo, semana a semana, en pesos de cada semana.</li>'
+  + '<li>Los elegidos van en color, con el nombre al final de la línea; los que hay que llamar y no están elegidos, en negro; el resto, en gris. La franja de 97 a 103 es «parecido a los demás».</li>'
+  + '<li>Con «Contra: sólo los elegidos», los elegidos se comparan entre ellos y los demás no entran en la cuenta (se avisa cuántos).</li>'
+  + '</ul>'
+  + '<h3>Corredor de precios: piso, objetivo y techo <span class="ver">V1165</span></h3>'
+  + '<p><i>Para cada producto y semana, ¿qué precio es bajo, cuál es el normal y cuál es bueno, según lo que pagaron los demás? ¿A quién se le vendió debajo del piso, y cuánta plata faltó para llegar?</i></p>'
+  + '<ul>'
+  + '<li>El corredor de un producto, en su envase y en una semana, sale de lo que pagaron los clientes. El piso deja abajo a la cuarta parte de los bultos, el objetivo es lo del medio y el techo deja arriba a la cuarta parte. Cuentan los bultos, no los remitos.</li>'
+  + '<li>A cada cliente se lo juzga con el corredor de los demás, sin él: el más grande no se esconde en lo que pagó él mismo.</li>'
+  + '<li>Para juzgar a un cliente hace falta que esa semana otros 4 clientes hayan llevado lo mismo con precio, y que entre ellos sumen 30 bultos.</li>'
+  + '<li>Si no alcanza, se suma la semana anterior, poniendo cada precio contra lo del medio de su semana. Eso es aproximado: la franja va punteada, abajo se dice qué parte se juzgó así, y la plata que faltó contra ese piso se dice «estimada».</li>'
+  + '<li>Cada renglón cae en un color: rojo, debajo del piso; amarillo, entre el piso y el objetivo; verde, entre el objetivo y el techo; azul, arriba del techo.</li>'
+  + '<li>En «Clientes», cada barra es todo lo que se le juzgó a un cliente, partido por color. Arriba van a los que más se les vendió debajo del piso, y la raya marca 1 de cada 4.</li>'
+  + '<li>A un cliente que paga como los demás le toca más o menos 1 de cada 4 bultos en rojo; al que paga menos, bastante más.</li>'
+  + '<li>«Faltó para el piso» es lo que habrían pagado esos bultos al precio del piso, menos lo que pagaron. «Contra el objetivo» está en el globito de cada barra y en la tabla: 100 quiere decir que pagó lo del medio de los demás, y 96 que pagó un 4% menos.</li>'
+  + '<li>Una barra hueca es para no decidir todavía: tiene poca base, más de la mitad de lo suyo está sin precio, o la diferencia puede ser casualidad.</li>'
+  + '<li>En «Productos», cada semana tiene su franja del piso al techo, con una raya en el objetivo. Arriba dice lo que pagaron los clientes la última semana con datos: es una referencia, no una predicción. Los puntos son de los primeros 3 clientes elegidos.</li>'
+  + '<li>Con «Contra: sólo los elegidos», el corredor se arma solamente entre los elegidos. Para juzgar a uno hacen falta al menos 5; para dibujar la franja de una semana, 4. Los demás clientes no aparecen: se dice cuántos quedaron afuera.</li>'
+  + '<li>Las fichas de arriba dicen cuánta plata faltó para el piso, qué parte quedó debajo, a quién le faltó más (sólo entre los que tienen base firme) y cuánto se pudo juzgar.</li>'
+  + '<li>Si no hay con qué armar un corredor (un solo cliente, todo sin precio o ninguna semana con otros 4 clientes con precio que sumen 30 bultos), la pantalla lo dice. La tabla muestra igual a cada cliente con su motivo verdadero: si faltaron clientes o si faltaron bultos.</li>'
+  + '</ul>'
+  + '<h3>Contra el Mercado Central <span class="ver">V1165</span></h3>'
+  + '<p><i>Frente al Mercado Central, ¿cada cliente paga más o menos que el resto de la cartera por la misma fruta? ¿Y a cuánto de la moda del mercado vende la cartera?</i></p>'
+  + '<ul>'
+  + '<li>El punto es lo que pagó el cliente por kilo, como porcentaje de la moda del Mercado Central de esa fruta esa semana. La línea cortada del 100 es la moda.</li>'
+  + '<li>La rayita gris es lo que cobró el resto de la cartera por lo mismo. Si el punto queda a la derecha, ese cliente paga más que el resto (verde azulado); si queda a la izquierda, paga menos (rojo).</li>'
+  + '<li>El color dice si paga más o menos que el resto, no si está arriba o abajo de la moda: el que vende al 95% de la moda donde el resto vende al 85% va en verde azulado.</li>'
+  + '<li>El número de la derecha compara contra el resto: 100 es pagar como los demás, 108 es un 8% más.</li>'
+  + '<li>Comparando por mes o por todo el período, el que compró en la semana cara no aparece pagando de más, porque cada venta va al lado del mercado de su semana. Ahí la plata se dice estimada.</li>'
+  + '<li>Se compara el mismo producto en el mismo envase: el que lleva la caja de cubetas no aparece pagando más por eso.</li>'
+  + '<li>La moda de la semana es lo del medio de todas las filas de esa fruta en el Mercado Central, sin el «Prom.Esp.».</li>'
+  + '<li>Lo que está en $0 (consignación sin liquidar) no entra en ningún precio. Si a un cliente le falta liquidar más de la mitad, su punto va hueco; con la mitad justa, no.</li>'
+  + '<li>Lo que no tiene cargados los kilos por bulto no se puede comparar con el Mercado Central. La pantalla dice cuántos bultos son y que se cargan en «Kilos por bulto».</li>'
+  + '<li>«Debajo de lo más barato» son los kilos que se vendieron por debajo del precio más bajo que tuvo esa fruta en el Mercado Central esa semana.</li>'
+  + '<li>El margen de error es del 95%, como en todo el análisis. Un punto hueco es para no decidir todavía.</li>'
+  + '<li>Si en el Mercado Central entra una variedad cara, la línea de esa semana se corta: ese salto es del mercado, no de la cartera.</li>'
+  + '<li>Si no hay precios del Mercado Central de esas fechas, la pantalla dice qué botón apretar y qué período traer.</li>'
+  + '</ul>'
+  + '<h3>Los precios del Mercado Central <span class="ver">V1165</span></h3>'
+  + '<ul>'
+  + '<li>Los precios se traen de la página del Mercado Central, que publica un ZIP de frutas por mes con una planilla por día. Se piden sólo los meses del período que elegís, y las hortalizas no se traen.</li>'
+  + '<li>Si el período cruza de un mes a otro, se traen los dos.</li>'
+  + '<li>Si la página no tiene el ZIP de algún mes del período, te dice cuál falta (o qué tramo de meses). Los meses que todavía no empezaron no se piden ni se avisan.</li>'
+  + '<li>Sólo se guardan los días del período que elegís: si un ZIP trae planillas de antes o de después, quedan afuera, y lo que ya tenías guardado de esos días no se toca.</li>'
+  + '<li>Traer dos veces el mismo período no duplica nada: cada día se borra y se escribe entero de nuevo. Si el Mercado corrigió una planilla, queda la corregida.</li>'
+  + '<li>Se guarda cada renglón que tenga especie y algún precio. La fila «Prom.Esp.» (el promedio que calcula el Mercado) se guarda marcada, y la comparación no la usa. Un precio en 0 cuenta como «sin dato»: el granel, por ejemplo, no tiene precio por bulto.</li>'
+  + '<li>Si falta la planilla de algún día hábil hasta ayer (un feriado o un día que el Mercado no publicó), te dice qué días son. Los sábados, los domingos y el día de hoy (en Buenos Aires) no cuentan.</li>'
+  + '<li>Si la página del Mercado no contesta, se prueba su otra dirección. Si tampoco contesta, sale el error y no se toca nada de lo guardado.</li>'
+  + '<li>Si un ZIP no baja (se cayó la red, el servidor da error o pasan 30 segundos sin respuesta), te avisa y ese mes queda como estaba. Los otros meses se traen igual. Si la página tenía otro ZIP del mismo mes y ése sí bajó, el mes se trae de ahí y el aviso lo dice.</li>'
+  + '<li>Si un ZIP o una planilla vienen rotos, o una planilla llega sin precios, te dice cuál es y esos días quedan como estaban.</li>'
+  + '<li>Si alguien ya está trayendo precios, el segundo recibe un aviso para que espere a que termine.</li>'
+  + '<li>El estado dice cuántos días hay guardados, desde y hasta qué fecha y cuántas especies. También guarda la historia de las últimas 10 traídas, con el error si alguna falló.</li>'
+  + '</ul>'
+  + '<h3>Pareto y clasificación ABC <span class="ver">V1165</span></h3>'
+  + '<p><i>¿Cuántos clientes hacen el 80% del volumen, cuánto depende el negocio de pocos, y los grandes pagan mejor o peor que los demás por lo mismo?</i></p>'
+  + '<ul>'
+  + '<li>Cada barra es un cliente, del que más lleva al que menos. El largo es lo que lleva él del total, y cada barra arranca donde terminó la anterior, así que se va sumando hasta llegar al 100%.</li>'
+  + '<li>Los A son los que juntos llevan el 80% del volumen, contando al que cruza la línea. Los B son los que siguen hasta el 95%, y los C el resto. Si dos llevan lo mismo justo en el corte, quedan los dos en la clase de arriba.</li>'
+  + '<li>Los A son los mismos que la Matriz llama «grandes» cuando la línea está en «80% del volumen».</li>'
+  + '<li>El volumen valorizado pone cada bulto a lo que se pagó por ese mismo producto esa semana. La consignación sin liquidar cuenta igual, y pagar más caro no te hace más grande.</li>'
+  + '<li>Si mirás en kilos o en bultos y sumás frutas distintas, la pantalla te avisa. Para mezclar frutas usá «Valorizado».</li>'
+  + '<li>El color es cuánto paga contra los demás por lo mismo: rojo si paga menos, verde azulado si paga más, y más fuerte cuanto más se aleja. Si la barra está hueca, no decidas con ella todavía. Si es gris, no hay precio para comparar.</li>'
+  + '<li>En el cruce, cada cliente cae en «paga menos» (menos de 97), «parecido» (de 97 a 103) o «paga más» (más de 103), según el número que se ve con un decimal.</li>'
+  + '<li>En cada fila del cruce está la clase entera contra las otras dos: lo que pagaron los A contra lo que habrían pagado al precio de los B y los C, por lo mismo. Lo que todavía no tiene precio no entra en esa cuenta.</li>'
+  + '<li>Las notas nombran a los A que pagan menos (revisar descuentos), a los C que pagan menos (alinear el precio o dejarlos) y a los C que pagan más (hacerlos crecer). Sólo nombran a los que tienen base para decirlo.</li>'
+  + '<li>«Es como depender de N clientes» quiere decir que tu cartera depende de pocos tanto como una de N clientes del mismo tamaño. Cuanto más chico el número, más dependés de pocos.</li>'
+  + '<li>Un cliente puede ser A en una fruta y C en otra: la tabla de letras muestra la clase de cada uno en cada fruta.</li>'
+  + '<li>Cambiar «Comparar en» (día, semana, mes) cambia el precio, nunca el tamaño ni las clases.</li>'
+  + '<li>Mide tamaño, no ganancia. Un clic en una barra, en un punto o en un nombre abre la ficha del cliente.</li>'
+  + '</ul>'
+  + '<h3>Ficha del cliente <span class="ver">V1165</span></h3>'
+  + '<p><i>¿Cómo paga este cliente, producto por producto, contra los demás?</i></p>'
+  + '<ul>'
+  + '<li>Cada barra es un producto y sale de 100, que es lo que pagaron los demás clientes por lo mismo en el mismo momento, sin contarlo a él. Si la barra va a la derecha (verde azulado), paga más que los demás; si va a la izquierda (roja), paga menos.</li>'
+  + '<li>En la tabla, «Su precio» es lo que pagó él por bulto en lo que se pudo comparar, y «Los demás» lo que pagaron los otros por el mismo bulto, pesado con los bultos que llevó él cada semana. Uno dividido el otro da el índice. En la fila «Todos sus productos» esos dos precios van con «—», porque no se promedia el precio por bulto de productos distintos.</li>'
+  + '<li>La plata de más o de menos de cada producto es lo que pagó contra lo que habría pagado a precio de los demás. Sumada da la del cliente, y el índice de «Todos sus productos» es el mismo número que muestra la matriz.</li>'
+  + '<li>Una barra hueca quiere decir «todavía no decidir con esto». Puede ser poca base (menos de 20 bultos o de 3 semanas comparadas), más de la mitad sin precio todavía, o una diferencia que cabe en el margen de error del 95%.</li>'
+  + '<li>Abajo, «Semana por semana» junta todos sus productos contra los demás, semana por semana. Un punto hueco es una semana con menos de 20 bultos comparados o con más de la mitad sin precio todavía (en la tabla dice «poca base» o «provisorio»), y en la semana en que no hubo con qué comparar la línea se corta.</li>'
+  + '<li>Lo que todavía está sin precio (consignación sin liquidar) cuenta en el volumen pero nunca en el precio.</li>'
+  + '<li>Si el cliente tiene precios raros (más del triple o menos de un tercio de lo que se pagó por lo mismo esa semana), la ficha avisa cuántos bultos SUYOS quedaron afuera del precio. Los raros de otros clientes no se avisan en su ficha.</li>'
+  + '<li>Lo que no se pudo comparar está en la tabla con su motivo. Si se compara «Contra: sólo los clientes elegidos» y el cliente no está elegido, la ficha dice «No se lo compara».</li>'
+  + '<li>La ficha mira lo mismo que la pantalla: las fechas, la familia y el producto elegidos, si se compara el mismo día, la misma semana o el mismo mes, y contra quién.</li>'
+  + '<li>El mismo producto en otra caja es otra barra. La misma caja escrita distinto («CAJA 5 KG.» y «CAJA CARTON 5KG») se toma como la misma, y se muestra como la escribió más veces.</li>'
+  + '<li>En el dibujo entran los 15 productos con más plata en juego, con el que más paga arriba. El resto está en la tabla, y el dibujo dice cuántos quedaron afuera.</li>'
+  + '<li>Debajo del dibujo dice en qué productos paga más de más y más de menos, con la plata primero, y contra cuántos clientes se lo comparó (sólo los que tenían precio).</li>'
+  + '</ul>'
 };
 
 SG_MANUAL.ccclientes = { titulo: 'Cuenta corriente de clientes', html:
@@ -83629,7 +84091,7 @@ var CM_MODULOS = [];     // cache de la respuesta del backend
 // UN RENGLÓN EN $0 ES MERCADERÍA TODAVÍA SIN PRECIO (no se liquidó): cuenta como bultos
 // «sin precio» y queda AFUERA del promedio. Con un cero adentro, el cliente que todavía no
 // liquidó parecería el que peor paga.
-var CPR = { info: null, datos: [], seguidos: [], ocultos: {}, porDefecto: false, nivel: 1, abiertos: {}, nodos: [], cols: [], lectura: null };
+var CPR = { info: null, datos: [], seguidos: [], ocultos: {}, porDefecto: false, nivel: 1, abiertos: {}, nodos: [], cols: [], lectura: null, vista: 'mapa' };
 var CPR_MAX = 12;
 
 function cprPlata(v, dec){
@@ -83844,6 +84306,7 @@ function cprInit(){
     cprAviso();
     cprChips();
     cprCargarDatos();
+    cprVistaInicial();
   });
 }
 
@@ -83902,6 +84365,7 @@ function cprElegir(claves){
   CPR.porDefecto = false;
   cprChips();
   cprCargarDatos();
+  if (CPR.vista === 'an') cprAnPedir();
   api('/api/sg/precios/seguidos', 'PUT', { claves: CPR.seguidos }).then(function(r){
     if (!r || !r.ok) toast('La lista se usa ahora pero no quedó guardada: ' + ((r && r.error) || 'sin respuesta'), 'er');
   });
@@ -84040,6 +84504,7 @@ function cprMostrar(k){ delete CPR.ocultos[k]; cprOcultosGuardar(); }
 function cprMostrarTodo(){ CPR.ocultos = {}; cprOcultosGuardar(); }
 function cprOcultosGuardar(){
   cprPintar();
+  if (CPR.vista === 'an') cprAnPedir();
   api('/api/sg/precios/ocultos', 'PUT', { claves: Object.keys(CPR.ocultos) }).then(function(r){
     if (!r || !r.ok) toast('Se aplica ahora pero no quedó guardado: ' + ((r && r.error) || 'sin respuesta'), 'er');
   });
@@ -84207,6 +84672,489 @@ function cprCargaGuardar(){
       + (d.sin_precio ? '<br><span style="color:#b45309">' + d.sin_precio + ' renglones todavía sin precio: se completan cuando subas un informe con esos remitos ya liquidados.</span>' : ''));
     toast('Informe de ventas cargado', 'ok');
     cprInit();
+  });
+}
+// ══ COMPARADOR · ANÁLISIS DE CLIENTES (V1165) ═════════════════════════════════════
+//
+// Pablo, 12/12/2026: «Necesito que me des opciones para comparar de manera valedera
+// clientes con otros... producto por producto. Evaluá herramientas que usen empresas que
+// hacen consultoría en administración de la venta... y subilas todas, las quiero usar y
+// después voy a decirte con cuál me quedo. A mí me sirve en principio una matriz con 4
+// cuadrantes, los ejes son Volumen y precio».
+//
+// LA PANTALLA NO SABE NADA DE CADA HERRAMIENTA. Pide el catálogo al servidor, arma los
+// botones y los controles con lo que declara cada una, y pega lo que vuelve: el gráfico ya
+// viene DIBUJADO (SVG) del servidor, con los números de la tabla. Así una herramienta nueva
+// —o una que se saca cuando Pablo elija— es un archivo del servidor y nada acá.
+//
+// Las cuentas (servicios/sg_precios_analisis.js) comparan LO MISMO CONTRA LO MISMO: el
+// mismo producto, en la misma semana, contra los DEMÁS clientes sin él. Por eso los
+// números de acá no coinciden con el promedio por bulto del mapa, y está bien.
+var CPRA = { cat: null, h: 'matriz', ops: {}, fam: '', prod: '', momento: 'semana', base: 'todos',
+  pedido: null, ultimo: null, ancho: 0, tabla: false, ficha: null, oyentes: false };
+
+function cprRico(s){ return escH(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>'); }
+
+// ── LA VISTA: el mapa de siempre, o el análisis ─────────────────────────────────────
+function cprVista(v){
+  CPR.vista = v === 'an' ? 'an' : 'mapa';
+  eid('sec-sg-precios').classList.toggle('cpr-v-an', CPR.vista === 'an');
+  [].forEach.call(document.querySelectorAll('#cpr-vista button'), function(b){
+    b.classList.toggle('on', b.getAttribute('data-v') === CPR.vista);
+  });
+  try { localStorage.setItem('cpr_vista', CPR.vista); } catch (e) {}
+  if (CPR.vista === 'an') cprAnAbrir(); else cprPintar();
+}
+// Al entrar, la pantalla vuelve a donde estaba la última vez.
+function cprVistaInicial(){
+  var v = 'mapa';
+  try { v = localStorage.getItem('cpr_vista') || 'mapa'; } catch (e) {}
+  if (v === 'an') cprVista('an');
+}
+function cprFechas(){
+  cprCargarDatos();
+  if (CPR.vista === 'an') cprAnPedir();
+}
+
+function cprAnAbrir(){
+  cprAnOyentes();
+  if (CPRA.cat) { cprAnPicker(); cprAnCabeza(); cprAnPedir(); return; }
+  eid('cpr-an-graf').innerHTML = '<div class="cpr-vacio">Cargando…</div>';
+  api('/api/sg/precios/analisis/herramientas').then(function(r){
+    if (!r || !r.ok) {
+      eid('cpr-an-graf').innerHTML = '<div class="cpr-vacio" style="color:var(--err)">' + escH((r && r.error) || 'No se pudo cargar') + '</div>';
+      return;
+    }
+    CPRA.cat = r.data;
+    eid('cpr-an-momento').innerHTML = (r.data.momentos || []).map(function(o){
+      return '<option value="' + escH(o.v) + '">' + escH(o.t) + '</option>'; }).join('');
+    eid('cpr-an-base').innerHTML = (r.data.bases || []).map(function(o){
+      return '<option value="' + escH(o.v) + '">' + escH(o.t) + '</option>'; }).join('');
+    eid('cpr-an-momento').value = CPRA.momento;
+    eid('cpr-an-base').value = CPRA.base;
+    var h0 = 'matriz';
+    try { h0 = localStorage.getItem('cpr_h') || 'matriz'; } catch (e) {}
+    var hay = cprAnH(h0);
+    cprAnElegir(hay && hay.grupo !== 'oculta' ? h0 : 'matriz');
+  });
+}
+
+function cprAnH(id){
+  return ((CPRA.cat && CPRA.cat.herramientas) || []).filter(function(h){ return h.id === id; })[0] || null;
+}
+
+// Los botones, por grupo. La «ficha» no va: se abre con un clic en un cliente.
+function cprAnPicker(){
+  var C = CPRA.cat || {};
+  eid('cpr-an-picker').innerHTML = (C.grupos || []).map(function(g){
+    var hs = (C.herramientas || []).filter(function(h){ return h.grupo === g.id; });
+    if (!hs.length) return '';
+    return '<div class="cpr-an-grupo"><div class="cpr-lbl">' + escH(g.t) + '</div><div class="cpr-an-btns">'
+      + hs.map(function(h){
+        return '<button class="cpr-an-b' + (h.id === CPRA.h ? ' on' : '') + (h.pendiente ? ' pend' : '') + '" data-h="' + escH(h.id)
+          + '" onclick="cprAnElegir(this.getAttribute(\'data-h\'))" title="' + escH(h.pregunta + (h.pendiente ? ' (todavía en construcción)' : '')) + '">'
+          + escH(h.corto) + '</button>';
+      }).join('') + '</div></div>';
+  }).join('');
+}
+
+function cprAnElegir(id){
+  var h = cprAnH(id); if (!h) return;
+  CPRA.h = id;
+  if (!CPRA.ops[id]) {
+    var o = {};
+    (h.controles || []).forEach(function(c){ if (c.def != null) o[c.id] = c.def; });
+    CPRA.ops[id] = o;
+  }
+  try { localStorage.setItem('cpr_h', id); } catch (e) {}
+  cprAnPicker();
+  cprAnCabeza();
+  cprAnPedir();
+}
+
+// El título, la pregunta que contesta, sus controles y lo que hace falta cargar para usarla.
+function cprAnCabeza(){
+  var h = cprAnH(CPRA.h); if (!h) return;
+  eid('cpr-an-tit').innerHTML = '<div class="cpr-an-t">' + escH(h.titulo) + (h.pendiente ? ' <span class="cpr-an-pend">en construcción</span>' : '')
+    + '</div><div class="cpr-an-q">' + escH(h.pregunta) + '</div>';
+  var usa = h.usa || [];
+  eid('cpr-an-f-momento').style.display = usa.indexOf('momento') >= 0 ? '' : 'none';
+  eid('cpr-an-f-base').style.display = usa.indexOf('base') >= 0 ? '' : 'none';
+  var op = CPRA.ops[h.id] || {};
+  eid('cpr-an-ctl').innerHTML = (h.controles || []).filter(function(c){ return c.tipo !== 'texto'; }).map(function(c){
+    var lbl = '<label>' + escH(c.t) + '</label>';
+    if (c.tipo === 'seg') {
+      return '<div>' + lbl + '<div class="cpr-seg">' + (c.opciones || []).map(function(o){
+        return '<button class="' + (String(op[c.id]) === String(o.v) ? 'on' : '') + '" data-c="' + escH(c.id) + '" data-v="' + escH(o.v)
+          + '" onclick="cprAnOp(this.getAttribute(\'data-c\'), this.getAttribute(\'data-v\'))">' + escH(o.t) + '</button>';
+      }).join('') + '</div></div>';
+    }
+    if (c.tipo === 'select') {
+      return '<div>' + lbl + '<select data-c="' + escH(c.id) + '" onchange="cprAnOp(this.getAttribute(\'data-c\'), this.value)">'
+        + (c.opciones || []).map(function(o){
+          return '<option value="' + escH(o.v) + '"' + (String(op[c.id]) === String(o.v) ? ' selected' : '') + '>' + escH(o.t) + '</option>';
+        }).join('') + '</select></div>';
+    }
+    if (c.tipo === 'numero') {
+      return '<div>' + lbl + '<input type="number" style="width:90px" data-c="' + escH(c.id) + '" value="' + escH(op[c.id] != null ? op[c.id] : '') + '"'
+        + (c.min != null ? ' min="' + c.min + '"' : '') + (c.max != null ? ' max="' + c.max + '"' : '') + (c.paso != null ? ' step="' + c.paso + '"' : '')
+        + ' onchange="cprAnOp(this.getAttribute(\'data-c\'), this.value)"></div>';
+    }
+    return '';
+  }).join('');
+  var nec = h.necesita || [], acc = '';
+  if (nec.indexOf('kg') >= 0) acc += '<button class="btn bo bs" onclick="cprKgAbrir()">⚖️ Kilos por bulto</button>';
+  if (nec.indexOf('condiciones') >= 0) acc += '<button class="btn bo bs" onclick="cprCondAbrir()">🧾 Condiciones de cada cliente</button>';
+  if (nec.indexOf('mcba') >= 0) acc += '<button class="btn bo bs" onclick="cprMcbaAbrir()">🏛️ Precios del Mercado Central</button>';
+  eid('cpr-an-acc').innerHTML = acc;
+}
+
+function cprAnOp(c, v){
+  if (!CPRA.ops[CPRA.h]) CPRA.ops[CPRA.h] = {};
+  CPRA.ops[CPRA.h][c] = v;
+  cprAnCabeza();
+  cprAnPedir();
+}
+function cprAnFam(v){ CPRA.fam = v || ''; CPRA.prod = ''; cprAnPedir(); }
+function cprAnProd(v){ CPRA.prod = v || ''; cprAnPedir(); }
+function cprAnMomento(v){ CPRA.momento = v || 'semana'; cprAnPedir(); }
+function cprAnBase(v){ CPRA.base = v || 'todos'; cprAnPedir(); }
+
+// El pedido: lo que se está mirando arriba (fechas, clientes elegidos, lo escondido) más lo
+// de la herramienta. Lo escondido viaja en el pedido —y no se lee de lo guardado— porque el
+// que sólo puede ver también esconde, aunque a él no se le guarde.
+function cprAnQuery(h){
+  var q = '?h=' + encodeURIComponent(h);
+  var d = eid('cpr-desde').value, ha = eid('cpr-hasta').value;
+  if (d) q += '&desde=' + encodeURIComponent(d);
+  if (ha) q += '&hasta=' + encodeURIComponent(ha);
+  q += '&familia=' + encodeURIComponent(CPRA.fam) + '&producto=' + encodeURIComponent(CPRA.prod)
+    + '&momento=' + encodeURIComponent(CPRA.momento) + '&base=' + encodeURIComponent(CPRA.base)
+    + '&clientes=' + encodeURIComponent((CPR.seguidos || []).join(','));
+  var oc = Object.keys(CPR.ocultos || {}).join('\n');
+  if (oc.length < 6000) q += '&ocultos=' + encodeURIComponent(oc);
+  var op = CPRA.ops[h] || {};
+  for (var k in op) if (op[k] != null) q += '&' + encodeURIComponent(k) + '=' + encodeURIComponent(op[k]);
+  return q;
+}
+
+function cprAnPedir(){
+  if (!CPRA.cat || CPR.vista !== 'an') return;
+  var caja = eid('cpr-an-graf');
+  var ancho = Math.max(320, Math.floor(caja.clientWidth || 900));
+  var q = cprAnQuery(CPRA.h) + '&ancho=' + ancho;
+  var pedido = CPRA.pedido = q;
+  caja.style.opacity = '.45';
+  api('/api/sg/precios/analisis' + q).then(function(r){
+    if (CPRA.pedido !== pedido) return;   // llegó tarde: ya se pidió otra cosa
+    caja.style.opacity = '';
+    if (!r || !r.ok) {
+      caja.innerHTML = '<div class="cpr-vacio" style="color:var(--err)">' + escH((r && r.error) || 'No se pudo calcular') + '</div>';
+      return;
+    }
+    CPRA.ultimo = r.data; CPRA.ancho = ancho;
+    cprAnPintar(r.data);
+  });
+}
+
+function cprKpisHtml(ks){
+  return (ks || []).map(function(k){
+    return '<div class="cpr-kpi' + (k.tono ? ' cpr-kpi-' + escH(k.tono) : '') + '"><small>' + escH(k.t) + '</small><b>' + escH(k.v) + '</b><small>' + escH(k.s || '') + '</small></div>';
+  }).join('');
+}
+// La leyenda de cada herramienta. Una línea puede ser llena, cortada o punteada (como en el dibujo), y
+// un color muy claro —el «igual» de una escala— lleva un borde gris: contra el fondo blanco no se veía.
+function cprLeyClaro(c){
+  var m = /^#([0-9a-f]{6})$/i.exec(String(c || ''));
+  if (!m) return false;
+  var n = parseInt(m[1], 16);
+  return (0.2126 * (n >> 16) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255 > 0.85;
+}
+function cprLeyHtml(ls){
+  return (ls || []).map(function(l){
+    var trazo = l.linea === 'cortada' ? 'dashed' : l.linea === 'punteada' ? 'dotted' : 'solid';
+    var st = l.rayita ? 'width:3px;height:12px;margin:0 11px 0 12px;border-radius:0;background:' + l.color
+      : l.hueco ? 'background:#fff;border:2px solid ' + l.color
+      : l.linea ? 'height:0;border-top:2px ' + trazo + ' ' + l.color + ';border-radius:0'
+      : 'background:' + l.color + (cprLeyClaro(l.color) ? ';box-shadow:inset 0 0 0 1px #cbd5e1' : '');
+    return '<span><i style="' + escH(st) + '"></i>' + escH(l.t) + '</span>';
+  }).join('');
+}
+
+function cprAnPintar(d){
+  cprAnSelects(d);
+  eid('cpr-an-kpis').innerHTML = cprKpisHtml(d.kpis);
+  eid('cpr-an-avisos').innerHTML = (d.avisos || []).map(function(a){ return '<div class="cpr-an-aviso">⚠️ ' + cprRico(a) + '</div>'; }).join('');
+  eid('cpr-an-ley').innerHTML = cprLeyHtml(d.leyenda);
+  eid('cpr-an-graf').innerHTML = d.vacio
+    ? '<div class="cpr-vacio"><b>' + escH(d.vacio.titulo) + '</b>' + escH(d.vacio.texto) + '</div>'
+    : (d.svg || '');
+  var h = cprAnH(d.id) || {};
+  var lee = (h.comoSeLee || []).map(function(t){ return '<li>' + cprRico(t) + '</li>'; }).join('');
+  eid('cpr-an-lee').innerHTML = (lee ? '<div class="cpr-lbl">Cómo se lee</div><ul>' + lee + '</ul>' : '')
+    + ((d.notas || []).length ? '<div class="cpr-lbl" style="margin-top:8px">Qué dice</div><ul>' + d.notas.map(function(t){ return '<li>' + cprRico(t) + '</li>'; }).join('') + '</ul>' : '')
+    + (h.origen ? '<div class="cpr-an-origen"><b>De dónde sale:</b> ' + escH(h.origen) + '</div>' : '');
+  eid('cpr-an-tabla').innerHTML = d.tabla || '<div class="cpr-vacio">Sin tabla</div>';
+  eid('cpr-an-tabla').style.display = CPRA.tabla ? '' : 'none';
+  eid('cpr-an-tabla-btn').textContent = CPRA.tabla ? 'Esconder la tabla' : 'Ver la tabla';
+}
+function cprAnTabla(){
+  CPRA.tabla = !CPRA.tabla;
+  eid('cpr-an-tabla').style.display = CPRA.tabla ? '' : 'none';
+  eid('cpr-an-tabla-btn').textContent = CPRA.tabla ? 'Esconder la tabla' : 'Ver la tabla';
+}
+
+// La familia y el producto salen de lo que hay en las fechas (sin lo escondido). Si la elegida
+// ya no está, se la sigue mostrando con su aviso: sacarla en silencio cambiaría el filtro.
+function cprAnSelects(d){
+  var sf = eid('cpr-an-fam'), sp = eid('cpr-an-prod');
+  var fams = d.familias || [], prods = d.productos || [];
+  var opt = function(o){ return '<option value="' + escH(o.v) + '">' + escH(o.v) + '</option>'; };
+  var faltaF = CPRA.fam && !fams.some(function(f){ return f.v === CPRA.fam; });
+  sf.innerHTML = '<option value="">Todas (' + fams.length + ')</option>' + fams.map(opt).join('')
+    + (faltaF ? '<option value="' + escH(CPRA.fam) + '">' + escH(CPRA.fam) + ' (sin remitos en estas fechas)</option>' : '');
+  sf.value = CPRA.fam;
+  var faltaP = CPRA.prod && !prods.some(function(p){ return p.v === CPRA.prod; });
+  sp.innerHTML = '<option value="">' + (CPRA.fam ? 'Todos (' + prods.length + ')' : 'Elegí una familia') + '</option>' + prods.map(opt).join('')
+    + (faltaP ? '<option value="' + escH(CPRA.prod) + '">' + escH(CPRA.prod) + ' (sin remitos en estas fechas)</option>' : '');
+  sp.value = CPRA.prod;
+  sp.disabled = !CPRA.fam;
+}
+
+// ── EL GLOBITO Y EL CLIC ────────────────────────────────────────────────────────────
+// Uno solo para todos los gráficos (los de la pantalla y los de la ficha): lee el data-tip
+// de la marca que está debajo del mouse. Cuelga del body para quedar arriba de cualquier
+// ventana.
+function cprTip(){
+  var t = eid('cpr-tip');
+  if (!t) { t = document.createElement('div'); t.id = 'cpr-tip'; t.className = 'cpr-tip'; document.body.appendChild(t); }
+  return t;
+}
+function cprTipMover(e){
+  var m = e.target && e.target.closest ? e.target.closest('[data-tip]') : null;
+  var t = cprTip();
+  if (!m) { t.style.display = 'none'; return; }
+  t.textContent = m.getAttribute('data-tip');
+  t.style.display = 'block';
+  var x = e.clientX + 14, y = e.clientY + 14;
+  if (x + t.offsetWidth > window.innerWidth - 8) x = Math.max(8, e.clientX - t.offsetWidth - 14);
+  if (y + t.offsetHeight > window.innerHeight - 8) y = Math.max(8, e.clientY - t.offsetHeight - 14);
+  t.style.left = x + 'px'; t.style.top = y + 'px';
+}
+function cprTipSalir(){ var t = eid('cpr-tip'); if (t) t.style.display = 'none'; }
+function cprAnClic(e){
+  var m = e.target && e.target.closest ? e.target.closest('[data-clave]') : null;
+  if (!m) return;
+  cprTipSalir();
+  cprFicha(m.getAttribute('data-clave'));
+}
+function cprAnOyentes(){
+  if (CPRA.oyentes) return;
+  CPRA.oyentes = true;
+  ['cpr-an-graf', 'cpr-an-tabla', 'cpr-ficha-graf', 'cpr-ficha-tabla'].forEach(function(id){
+    var el = eid(id); if (!el) return;
+    el.addEventListener('mousemove', cprTipMover);
+    el.addEventListener('mouseleave', cprTipSalir);
+    if (id.indexOf('ficha') < 0) el.addEventListener('click', cprAnClic);
+  });
+  // Si cambia el ancho, se vuelve a dibujar a la medida (el servidor dibuja al píxel).
+  var t = null;
+  window.addEventListener('resize', function(){
+    clearTimeout(t);
+    t = setTimeout(function(){
+      if (CPR.vista !== 'an' || !CPRA.ultimo) return;
+      var w = Math.floor(eid('cpr-an-graf').clientWidth || 0);
+      if (w && Math.abs(w - CPRA.ancho) > 40) cprAnPedir();
+    }, 400);
+  });
+}
+
+// ── LA FICHA DE UN CLIENTE: producto por producto ───────────────────────────────────
+// Un visor: se abre con un clic en un punto, una barra o un nombre de la tabla. Mira lo
+// mismo que la pantalla (fechas, familia, contra quién), abierto para ese cliente.
+function cprFicha(clave){
+  if (!clave) return;
+  CPRA.ficha = clave;
+  eid('cpr-ficha-tit').textContent = '👤 ' + cprNombre(clave);
+  eid('cpr-ficha-sub').textContent = 'Calculando…';
+  ['cpr-ficha-kpis', 'cpr-ficha-graf', 'cpr-ficha-notas', 'cpr-ficha-tabla'].forEach(function(id){ eid(id).innerHTML = ''; });
+  eid('cpr-ficha-modal').classList.add('on');
+  var ancho = Math.max(320, Math.min(1120, Math.floor(window.innerWidth * 0.98) - 64));
+  var q = cprAnQuery('ficha') + '&cliente=' + encodeURIComponent(clave) + '&ancho=' + ancho;
+  var pedido = CPRA.pedidoFicha = q;
+  api('/api/sg/precios/analisis' + q).then(function(r){
+    if (CPRA.pedidoFicha !== pedido) return;
+    if (!r || !r.ok) { eid('cpr-ficha-sub').innerHTML = '<span style="color:var(--err)">' + escH((r && r.error) || 'No se pudo calcular') + '</span>'; return; }
+    var d = r.data;
+    var per = d.periodo || {};
+    eid('cpr-ficha-sub').innerHTML = (per.desde ? 'Del ' + plaFechaTxt(per.desde) + ' al ' + plaFechaTxt(per.hasta) + '. ' : '')
+      + (CPRA.fam ? 'Familia ' + escH(CPRA.fam) + (CPRA.prod ? ' · ' + escH(CPRA.prod) : '') + '. ' : 'Todas las familias. ')
+      + 'Cada producto, contra lo que pagaron los demás por lo mismo en el mismo momento.';
+    eid('cpr-ficha-kpis').innerHTML = cprKpisHtml(d.kpis);
+    eid('cpr-ficha-graf').innerHTML = d.vacio ? '<div class="cpr-vacio"><b>' + escH(d.vacio.titulo) + '</b>' + escH(d.vacio.texto) + '</div>' : (d.svg || '');
+    eid('cpr-ficha-notas').innerHTML = (d.avisos || []).map(function(a){ return '<div class="cpr-an-aviso">⚠️ ' + cprRico(a) + '</div>'; }).join('')
+      + ((d.notas || []).length ? '<ul class="cpr-an-ul">' + d.notas.map(function(t){ return '<li>' + cprRico(t) + '</li>'; }).join('') + '</ul>' : '');
+    eid('cpr-ficha-tabla').innerHTML = d.tabla || '';
+  });
+}
+
+// ── LOS KILOS DE CADA BULTO (para comparar contra el Mercado Central, que va por kilo) ──
+// Una ventana: se carga algo. Se abre en blanco y no se cierra al guardar (queda lo cargado
+// a la vista); se sale con la × o con Cerrar.
+function cprKgAbrir(){
+  var puede = lnbPuedeOperar('sg-precios');
+  eid('cpr-kg-cuerpo').innerHTML = '<div class="cpr-vacio">Cargando…</div>';
+  eid('cpr-kg-guardar').style.display = 'none';
+  eid('cpr-kg-msg').textContent = '';
+  eid('cpr-kg-modal').classList.add('on');
+  var q = '?desde=' + encodeURIComponent(eid('cpr-desde').value || '') + '&hasta=' + encodeURIComponent(eid('cpr-hasta').value || '');
+  api('/api/sg/precios/analisis/kg' + q).then(function(r){
+    if (!r || !r.ok) { eid('cpr-kg-cuerpo').innerHTML = '<div class="cpr-vacio" style="color:var(--err)">' + escH((r && r.error) || 'No se pudo cargar') + '</div>'; return; }
+    var ps = r.data.productos || [];
+    CPRA.kg = ps;
+    var origen = { cargado: 'Cargado a mano', descripcion: 'De la descripción', falta: 'Falta' };
+    eid('cpr-kg-cuerpo').innerHTML = '<div style="font-size:12.5px;color:var(--mut);margin-bottom:8px">' + ps.length + ' productos'
+      + (r.data.faltan ? ', <b style="color:#b45309">' + r.data.faltan + ' sin kilos</b>: sin eso no se pueden comparar contra el Mercado Central.' : ', todos con sus kilos.')
+      + '</div><table class="cpr-at"><colgroup><col style="width:14%"><col style="width:30%"><col style="width:17%"><col style="width:10%"><col style="width:12%"><col style="width:17%"></colgroup>'
+      + '<thead><tr><th>Familia</th><th>Producto</th><th>Envase más usado</th><th style="text-align:right">Bultos</th><th style="text-align:right">Kilos por bulto</th><th>De dónde</th></tr></thead><tbody>'
+      + ps.map(function(p, i){
+        return '<tr><td title="' + escH(p.familia) + '">' + escH(p.familia) + '</td><td style="white-space:normal">' + escH(p.producto) + '</td><td title="' + escH(p.envase || '') + '">' + escH(p.envase || '—') + '</td>'
+          + '<td style="text-align:right">' + cprCant(p.q) + '</td>'
+          + '<td style="text-align:right"><input type="number" min="0" max="2000" step="0.1" style="width:100%;box-sizing:border-box;text-align:right" data-i="' + i + '" value="' + (p.kg != null ? p.kg : '') + '"'
+          + (puede ? ' oninput="cprKgCambio()"' : ' disabled') + '></td>'
+          + '<td class="' + (p.origen === 'falta' ? 'cpr-sp' : '') + '" title="' + escH(origen[p.origen] || p.origen) + '">' + escH(origen[p.origen] || p.origen) + '</td></tr>';
+      }).join('') + '</tbody></table>';
+  });
+}
+function cprKgCambio(){ eid('cpr-kg-guardar').style.display = ''; }
+function cprKgGuardar(){
+  var items = [];
+  [].forEach.call(document.querySelectorAll('#cpr-kg-cuerpo input[data-i]'), function(inp){
+    var p = CPRA.kg[Number(inp.getAttribute('data-i'))]; if (!p) return;
+    var v = inp.value === '' ? null : Number(inp.value);
+    var antes = p.guardado != null ? p.guardado : null;
+    // Lo que se dejó igual a lo propuesto no se guarda: sigue mandando la descripción.
+    if (v === antes || (antes == null && v === p.propuesto)) return;
+    items.push({ item: p.item, kg: v });
+  });
+  if (!items.length) { eid('cpr-kg-msg').textContent = 'No hay cambios para guardar.'; return; }
+  eid('cpr-kg-guardar').disabled = true;
+  api('/api/sg/precios/analisis/kg', 'PUT', { items: items }).then(function(r){
+    eid('cpr-kg-guardar').disabled = false;
+    if (!r || !r.ok) { toast((r && r.error) || 'No se pudo guardar', 'er'); return; }
+    toast('Kilos guardados', 'ok');
+    cprKgAbrir();
+    cprAnPedir();
+  });
+}
+
+// ── LAS CONDICIONES DE CADA CLIENTE (para el precio de bolsillo) ─────────────────────
+function cprCondAbrir(){
+  var puede = lnbPuedeOperar('sg-precios');
+  eid('cpr-cond-cuerpo').innerHTML = '<div class="cpr-vacio">Cargando…</div>';
+  eid('cpr-cond-guardar').style.display = 'none';
+  eid('cpr-cond-modal').classList.add('on');
+  api('/api/sg/precios/analisis/condiciones').then(function(r){
+    if (!r || !r.ok) { eid('cpr-cond-cuerpo').innerHTML = '<div class="cpr-vacio" style="color:var(--err)">' + escH((r && r.error) || 'No se pudo cargar') + '</div>'; return; }
+    var D = r.data; CPRA.cond = D;
+    var dis = puede ? ' oninput="cprCondCambio()"' : ' disabled';
+    var campos = D.campos || [];
+    eid('cpr-cond-cuerpo').innerHTML = '<div style="font-size:12.5px;color:var(--mut);margin-bottom:10px">Lo que el precio del informe no dice. '
+      + 'Sin cargar vale cero, y el precio de bolsillo es el de la factura. Pasá el mouse por cada título para ver qué va.</div>'
+      + '<div style="margin-bottom:12px"><label style="font-size:11px;color:var(--mut);display:block;margin-bottom:3px">Costo de la plata: tasa mensual (%)</label>'
+      + '<input type="number" id="cpr-cond-tasa" min="0" max="50" step="0.1" style="width:90px" value="' + escH(D.tasa_mensual_pct || 0) + '"' + dis + '>'
+      + ' <span style="font-size:11.5px;color:var(--mut)">con esto se calcula cuánto cuestan los días de cobro de cada cliente</span></div>'
+      + '<table class="cpr-at"><colgroup><col style="width:22%"><col style="width:9%">' + campos.map(function(){ return '<col style="width:' + (50 / Math.max(1, campos.length)) + '%">'; }).join('') + '<col style="width:19%"></colgroup>'
+      + '<thead><tr><th>Cliente</th><th style="text-align:right">Bultos</th>' + campos.map(function(c){
+        return '<th style="text-align:right" title="' + escH(c.t + ': ' + c.d) + '">' + escH(c.corto || (c.t + ' (' + c.u + ')')) + '</th>'; }).join('') + '<th>Nota</th></tr></thead><tbody>'
+      + (D.clientes || []).map(function(k, i){
+        return '<tr><td title="' + escH(k.nombre) + '">' + escH(k.nombre) + '</td><td style="text-align:right">' + cprCant(k.bultos) + '</td>'
+          + campos.map(function(c){
+            return '<td style="text-align:right"><input type="number" min="' + c.min + '" max="' + c.max + '" step="any" style="width:100%;box-sizing:border-box;text-align:right" data-i="' + i + '" data-c="' + escH(c.id)
+              + '" value="' + (k[c.id] ? escH(k[c.id]) : '') + '"' + dis + '></td>';
+          }).join('')
+          + '<td><input type="text" maxlength="300" style="width:100%;box-sizing:border-box" data-i="' + i + '" data-c="nota" value="' + escH(k.nota || '') + '"' + dis + '></td></tr>';
+      }).join('') + '</tbody></table>';
+  });
+}
+function cprCondCambio(){ eid('cpr-cond-guardar').style.display = ''; }
+function cprCondGuardar(){
+  var D = CPRA.cond; if (!D) return;
+  var cambios = {};
+  [].forEach.call(document.querySelectorAll('#cpr-cond-cuerpo input[data-i]'), function(inp){
+    var i = Number(inp.getAttribute('data-i')), c = inp.getAttribute('data-c'), k = D.clientes[i];
+    if (!k) return;
+    var v = c === 'nota' ? inp.value.trim() : (inp.value === '' ? 0 : Number(inp.value));
+    if (String(v) !== String(c === 'nota' ? (k.nota || '') : (k[c] || 0))) cambios[i] = 1;
+  });
+  var lista = Object.keys(cambios).map(function(i){
+    var k = D.clientes[Number(i)], o = { clave: k.clave };
+    [].forEach.call(document.querySelectorAll('#cpr-cond-cuerpo input[data-i="' + i + '"]'), function(inp){
+      var c = inp.getAttribute('data-c');
+      o[c] = c === 'nota' ? inp.value.trim() : (inp.value === '' ? 0 : Number(inp.value));
+    });
+    return o;
+  });
+  var tasa = eid('cpr-cond-tasa') ? Number(eid('cpr-cond-tasa').value || 0) : 0;
+  eid('cpr-cond-guardar').disabled = true;
+  api('/api/sg/precios/analisis/condiciones', 'PUT', { condiciones: lista, tasa_mensual_pct: tasa }).then(function(r){
+    eid('cpr-cond-guardar').disabled = false;
+    if (!r || !r.ok) { toast((r && r.error) || 'No se pudo guardar', 'er'); return; }
+    toast('Condiciones guardadas', 'ok');
+    cprCondAbrir();
+    cprAnPedir();
+  });
+}
+
+// ── LOS PRECIOS DEL MERCADO CENTRAL ──────────────────────────────────────────────────
+// Se traen de la página del Mercado Central (un ZIP por mes con un Excel por día) y quedan
+// guardados: la comparación no depende de que la página esté arriba.
+function cprMcbaAbrir(){
+  eid('cpr-mcba-res').innerHTML = '';
+  eid('cpr-mcba-estado').innerHTML = 'Cargando…';
+  eid('cpr-mcba-desde').value = eid('cpr-desde').value || '';
+  eid('cpr-mcba-hasta').value = eid('cpr-hasta').value || '';
+  eid('cpr-mcba-traer').style.display = lnbPuedeOperar('sg-precios') ? '' : 'none';
+  eid('cpr-mcba-traer').disabled = false;
+  eid('cpr-mcba-modal').classList.add('on');
+  api('/api/sg/precios/analisis/mcba').then(function(r){
+    if (!r || !r.ok) { eid('cpr-mcba-estado').innerHTML = '<span style="color:var(--err)">' + escH((r && r.error) || 'No se pudo cargar') + '</span>'; return; }
+    eid('cpr-mcba-estado').innerHTML = cprMcbaEstadoHtml(r.data || {});
+  });
+}
+// Lo guardado, dicho igual al abrir la ventana y después de traer (después de traer se perdían las
+// frutas). Se traen sólo las FRUTAS del Mercado Central. Y si la última traída falló, se dice: si
+// no, al volver a abrir la ventana no quedaba rastro.
+function cprMcbaEstadoHtml(e){
+  var s = e.dias
+    ? 'Hay precios guardados de <b>' + cprCant(e.dias) + ' días</b>, del <b>' + plaFechaTxt(e.desde) + '</b> al <b>' + plaFechaTxt(e.hasta) + '</b>'
+      + (e.especies ? ', de ' + cprCant(e.especies) + (e.especies === 1 ? ' fruta' : ' frutas') : '') + '.'
+    : 'Todavía no se trajo ningún precio del Mercado Central.';
+  var u = (e.importaciones || [])[0];
+  if (u && u.error) s += '<div class="cpr-an-aviso" style="margin-top:8px">⚠️ La última vez que se trajo'
+    + (u.desde && u.hasta ? ' (del ' + plaFechaTxt(u.desde) + ' al ' + plaFechaTxt(u.hasta) + ')' : '') + ' no salió: ' + escH(u.error) + '</div>';
+  return s;
+}
+function cprMcbaTraer(){
+  var d = eid('cpr-mcba-desde').value, h = eid('cpr-mcba-hasta').value;
+  if (!d || !h) { toast('Elegí desde y hasta', 'er'); return; }
+  eid('cpr-mcba-traer').disabled = true;
+  eid('cpr-mcba-res').innerHTML = '<div class="cpr-vacio">Trayendo los precios de la página del Mercado Central… puede tardar un minuto.</div>';
+  api('/api/sg/precios/analisis/mcba/importar', 'POST', { desde: d, hasta: h }).then(function(r){
+    eid('cpr-mcba-traer').disabled = false;
+    if (!r || !r.ok) { eid('cpr-mcba-res').innerHTML = '<div class="cpr-an-aviso">⚠️ ' + escH((r && r.error) || 'No se pudo traer') + '</div>'; return; }
+    var x = r.data || {};
+    eid('cpr-mcba-res').innerHTML = '<div style="font-size:12.5px;margin-top:8px">Listo: <b>' + cprCant(x.dias || 0) + ' días</b> y '
+      + cprCant(x.renglones || 0) + ' precios guardados' + ((x.meses || []).length ? ' (' + x.meses.map(escH).join(', ') + ')' : '') + '.</div>'
+      + ((x.avisos || []).length ? '<ul class="cpr-an-ul">' + x.avisos.map(function(a){ return '<li>' + escH(a) + '</li>'; }).join('') + '</ul>' : '');
+    cprMcbaAbrirEstado();
+    cprAnPedir();
+  });
+}
+function cprMcbaAbrirEstado(){
+  api('/api/sg/precios/analisis/mcba').then(function(r){
+    if (!r || !r.ok) return;
+    eid('cpr-mcba-estado').innerHTML = cprMcbaEstadoHtml(r.data || {});
   });
 }
 
