@@ -3,6 +3,7 @@ import Database from "better-sqlite3";
 import path from "path";
 import { fileURLToPath } from "url";
 import fs from "fs";
+import { fechaLocal, parsearFechaLocal } from "./hora_local.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DB_PATH   = path.join(__dirname, "../../data/clientes.db");
@@ -108,7 +109,7 @@ export function asignarGuardia(comercialId, fecha, franja, nota) {
 }
 export function comercialDeGuardia() {
   const ahora  = new Date();
-  const fecha  = ahora.toISOString().slice(0, 10);
+  const fecha  = fechaLocal(ahora);
   const hora   = ahora.getHours();
   const franja = hora >= 8 && hora < 16 ? 'manana' : hora >= 16 ? 'tarde' : 'noche';
   return db.prepare(`
@@ -120,12 +121,12 @@ export function comercialDeGuardia() {
 export function generarGuardiasDesdeBase(semanaInicio) {
   const comerciales = listarComerciales();
   const dias = 7;
-  const start = new Date(semanaInicio);
+  const start = parsearFechaLocal(semanaInicio);   // medianoche LOCAL: con UTC, getDay() daba el día anterior
   const insertados = [];
   for (let d = 0; d < dias; d++) {
     const fecha = new Date(start);
     fecha.setDate(start.getDate() + d);
-    const fechaStr  = fecha.toISOString().slice(0, 10);
+    const fechaStr  = fechaLocal(fecha);
     const diaSemana = fecha.getDay() === 0 ? 6 : fecha.getDay() - 1; // lun=0
     for (const com of comerciales) {
       const turnos = obtenerTurnosBase(com.id);
@@ -177,8 +178,8 @@ export function marcarFacturaEnviada(id) {
 export function ultimaCompraMinorista(telefono) {
   const lunes = new Date();
   lunes.setDate(lunes.getDate() - lunes.getDay() - 6); // lunes semana pasada
-  const lunesStr   = lunes.toISOString().slice(0,10);
-  const domingoStr = new Date(lunes.getTime() + 6*86400000).toISOString().slice(0,10);
+  const lunesStr   = fechaLocal(lunes);
+  const domingoStr = fechaLocal(new Date(lunes.getTime() + 6*86400000));
   return db.prepare(`
     SELECT * FROM pedidos
     WHERE telefono = ? AND tipo_cliente = 'minorista'
@@ -189,8 +190,8 @@ export function ultimaCompraMinorista(telefono) {
 export function clientesMinoristasSemanaAnterior() {
   const lunes = new Date();
   lunes.setDate(lunes.getDate() - lunes.getDay() - 6);
-  const lunesStr   = lunes.toISOString().slice(0,10);
-  const domingoStr = new Date(lunes.getTime() + 6*86400000).toISOString().slice(0,10);
+  const lunesStr   = fechaLocal(lunes);
+  const domingoStr = fechaLocal(new Date(lunes.getTime() + 6*86400000));
   return db.prepare(`
     SELECT DISTINCT p.telefono, p.detalle, p.total, c.nombre
     FROM pedidos p LEFT JOIN clientes c ON c.telefono = p.telefono

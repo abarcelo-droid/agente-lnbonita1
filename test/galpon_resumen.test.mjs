@@ -300,7 +300,8 @@ function correrMigracion(db) {
   assert.ok(i > 0, 'no encontré el bloque de la migración');
   const j = src.indexOf('console.log("[GALPON] Tablas', i);
   assert.ok(j > i, 'no encontré el final del bloque');
-  new Function('db', src.slice(i, j))(db);
+  // hoyLocal: la marca lleva la fecha de HOY en hora de Argentina (V1164).
+  new Function('db', 'hoyLocal', src.slice(i, j))(db, () => '2026-12-11');
 }
 
 test('LA MIGRACIÓN PONE «DAMASCO» EN LO QUE YA ESTABA CARGADO', () => {

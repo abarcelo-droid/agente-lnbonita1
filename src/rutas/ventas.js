@@ -6,6 +6,7 @@ import db from '../servicios/db_pa.js';
 // logica y todas ADIVINABAN cuando no les llegaba el dato: siete caian a
 // Puente Cordon y dos a San Geronimo. El por que esta en el servicio.
 import { exigirEmpresa, empresaFija, PUENTE_CORDON } from '../servicios/sociedad_modulo.js';
+import { hoyLocal } from '../servicios/hora_local.js';
 
 const router = express.Router();
 
@@ -210,7 +211,7 @@ router.post('/liquidaciones', requireAuth, (req, res) => {
   try {
     const tx = db.transaction(() => {
       const numero = nro_liquidacion?.trim() || generarNumLiq();
-      const fechaLiq = fecha || new Date().toISOString().split('T')[0];
+      const fechaLiq = fecha || hoyLocal();
 
       // Calcular precio bruto desde ítems
       const precio_bruto = items.reduce((s, it) => s + (parseFloat(it.subtotal)||0), 0);
@@ -361,7 +362,7 @@ router.post('/facturas', requireAuth, (req, res) => {
   try {
     const tx = db.transaction(() => {
       const numero = nro_factura?.trim() || generarNumFac(tipo||'A');
-      const fechaFac = fecha || new Date().toISOString().split('T')[0];
+      const fechaFac = fecha || hoyLocal();
       const neto  = items.reduce((s, it) => s + (parseFloat(it.subtotal)||0), 0);
       const iva   = parseFloat(req.body.iva)||0;
       const total = neto + iva;
@@ -462,7 +463,7 @@ router.post('/cobranzas', requireAuth, (req, res) => {
     const tx = db.transaction(() => {
       const r = db.prepare(`INSERT INTO ven_cobranzas (fecha, cliente_id, monto, forma_pago, referencia, notas, usuario_id, sociedad_id)
         VALUES (?,?,?,?,?,?,?,?)`)
-        .run(fecha||new Date().toISOString().split('T')[0], parseInt(cliente_id),
+        .run(fecha||hoyLocal(), parseInt(cliente_id),
              parseFloat(monto), forma_pago||'transferencia', referencia||null, notas||null, u.id, sociedadDeCliente(cliente_id));
       const cobId = r.lastInsertRowid;
 

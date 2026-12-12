@@ -14,6 +14,7 @@ import { exigirEmpresa, empresaFija, PUENTE_CORDON } from '../servicios/sociedad
 // pago o de una liquidación de personal, y la operación seguía viva y fuera del
 // libro. Una sola regla para las tres pantallas que anulan asientos.
 import { origenDeAsientoPa } from '../servicios/asientos.js';
+import { hoyLocal } from '../servicios/hora_local.js';
 
 const router = express.Router();
 
@@ -1161,7 +1162,7 @@ router.post('/asientos', requireAdmin, (req, res) => {
         INSERT INTO pa_asientos (fecha, descripcion, usuario_id, sociedad_id)
         VALUES (?, ?, ?, ?)
       `).run(
-        fecha || new Date().toISOString().slice(0, 10),
+        fecha || hoyLocal(),
         String(descripcion).trim(),
         req._user?.id ?? null,
         sociedadId

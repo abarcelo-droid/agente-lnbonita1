@@ -6,6 +6,7 @@ import db from '../servicios/db_pa.js';
 // logica y todas ADIVINABAN cuando no les llegaba el dato: siete caian a
 // Puente Cordon y dos a San Geronimo. El por que esta en el servicio.
 import { exigirEmpresa, empresaFija, PUENTE_CORDON } from '../servicios/sociedad_modulo.js';
+import { hoyLocal } from '../servicios/hora_local.js';
 
 const router = express.Router();
 
@@ -186,7 +187,7 @@ router.post('/cheques-propios', (req, res) => {
     const r = db.prepare(`INSERT INTO fin_cheques_propios (chequera_id, nro_cheque, monto, beneficiario, fecha_emision, fecha_vto, notas, pago_id, sociedad_id)
       VALUES (?,?,?,?,?,?,?,?,?)`)
       .run(parseInt(chequera_id), parseInt(nro_cheque), parseFloat(monto), beneficiario||null,
-           fecha_emision||new Date().toISOString().split('T')[0], fecha_vto||null, notas||null, pago_id?parseInt(pago_id):null, sociedadDeChequera(chequera_id));
+           fecha_emision||hoyLocal(), fecha_vto||null, notas||null, pago_id?parseInt(pago_id):null, sociedadDeChequera(chequera_id));
     res.json({ ok: true, id: r.lastInsertRowid });
   } catch(e) { res.status(500).json({ ok: false, error: e.message }); }
 });
@@ -228,7 +229,7 @@ router.post('/cheques-terceros', (req, res) => {
     const r = db.prepare(`INSERT INTO fin_cheques_terceros (banco, nro_cheque, librador, monto, fecha_recepcion, fecha_vto, notas, cuenta_contable_id, sociedad_id)
       VALUES (?,?,?,?,?,?,?,?,?)`)
       .run(banco||null, nro_cheque||null, librador||null, parseFloat(monto),
-           fecha_recepcion||new Date().toISOString().split('T')[0], fecha_vto||null, notas||null,
+           fecha_recepcion||hoyLocal(), fecha_vto||null, notas||null,
            cuenta_contable_id?parseInt(cuenta_contable_id):null, sociedadId);
     res.json({ ok: true, id: r.lastInsertRowid });
   } catch(e) { res.status(500).json({ ok: false, error: e.message }); }
@@ -273,7 +274,7 @@ router.post('/movimientos', (req, res) => {
   try {
     const r = db.prepare(`INSERT INTO fin_movimientos (cuenta_id, fecha, tipo, concepto, monto, referencia, pago_id, usuario_id, sociedad_id)
       VALUES (?,?,?,?,?,?,?,?,?)`)
-      .run(parseInt(cuenta_id), fecha||new Date().toISOString().split('T')[0], tipo, concepto.trim(),
+      .run(parseInt(cuenta_id), fecha||hoyLocal(), tipo, concepto.trim(),
            parseFloat(monto), referencia||null, pago_id?parseInt(pago_id):null, u?u.id:null, sociedadDeCuenta(cuenta_id));
     res.json({ ok: true, id: r.lastInsertRowid });
   } catch(e) { res.status(500).json({ ok: false, error: e.message }); }

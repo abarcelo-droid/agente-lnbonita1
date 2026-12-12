@@ -1,3 +1,4 @@
+import { hoyLocal } from './hora_local.js';
 // src/servicios/share_parser.js
 // ── EL PARSEO DEL PLANNING DE CARREFOUR ───────────────────────────────────────────────
 // Todo lo que hay que interpretar de una fila del Excel vive acá, en funciones puras y sin
@@ -417,7 +418,7 @@ export function parseFechaEntrega(txt, refIso) {
     let y = +m[3]; if (y < 100) y += y < 70 ? 2000 : 1900;
     return iso(y, mm, dd);
   }
-  const ref = (refIso && /^\d{4}-\d{2}-\d{2}$/.test(refIso)) ? refIso : new Date().toISOString().slice(0, 10);
+  const ref = (refIso && /^\d{4}-\d{2}-\d{2}$/.test(refIso)) ? refIso : hoyLocal();
   const anioRef = +ref.slice(0, 4);
   let mejor = null, dist = Infinity;
   for (const y of [anioRef - 1, anioRef, anioRef + 1]) {
