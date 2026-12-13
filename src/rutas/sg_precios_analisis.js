@@ -18,6 +18,13 @@
 // POST /clusters/:id/descartar y no con DELETE ni con una dirección que diga «borrar», porque
 // exigirNivel lee esas dos cosas como ANULAR (permisos.js) y un cluster es configuración, no
 // trabajo hecho. Lo clava test/sg_precios_clusters.test.mjs corriendo exigirNivel de verdad.
+//
+// LOS ARTÍCULOS DE INTERÉS (V1167): grupos de PRODUCTOS con nombre, de todos los usuarios, con la
+// misma forma que los clusters (servicios/sg_precios_articulos.js). Mirarlos es GET ('ver');
+// armarlos es POST/PUT ('operar'), INCLUIDO borrar uno: POST /articulos/:id/descartar, por la
+// misma razón. Un producto viaja como { familia, producto }, el texto tal cual de los renglones.
+// El análisis los usa con &articulo=<id> en GET / (sólo los productos de ese grupo). Lo clava
+// test/sg_precios_articulos.test.mjs, también con exigirNivel de verdad.
 import express from 'express';
 import db from '../servicios/db.js';
 import {
@@ -25,6 +32,8 @@ import {
   atenderCondiciones, atenderGuardarCondiciones, atenderMcbaEstado, atenderMcbaImportar,
   atenderClusters, atenderCrearCluster, atenderRenombrarCluster, atenderBorrarCluster,
   atenderPonerCliente, atenderSacarCliente,
+  atenderArticulos, atenderCrearArticulo, atenderRenombrarArticulo, atenderBorrarArticulo,
+  atenderPonerProducto, atenderSacarProducto,
 } from '../servicios/sg_precios_consultas.js';
 
 const router = express.Router();
@@ -60,6 +69,12 @@ router.put('/clusters/:id', requireAuth, (req, res) => mandar(res, () => atender
 router.post('/clusters/:id/descartar', requireAuth, (req, res) => mandar(res, () => atenderBorrarCluster(db, req.params.id)));
 router.post('/clusters/:id/poner', requireAuth, (req, res) => mandar(res, () => atenderPonerCliente(db, req.params.id, req.body || {})));
 router.post('/clusters/:id/sacar', requireAuth, (req, res) => mandar(res, () => atenderSacarCliente(db, req.params.id, req.body || {})));
+router.get('/articulos', requireAuth, (req, res) => mandar(res, () => atenderArticulos(db)));
+router.post('/articulos', requireAuth, (req, res) => mandar(res, () => atenderCrearArticulo(db, req.body || {}, req.user)));
+router.put('/articulos/:id', requireAuth, (req, res) => mandar(res, () => atenderRenombrarArticulo(db, req.params.id, req.body || {})));
+router.post('/articulos/:id/descartar', requireAuth, (req, res) => mandar(res, () => atenderBorrarArticulo(db, req.params.id)));
+router.post('/articulos/:id/poner', requireAuth, (req, res) => mandar(res, () => atenderPonerProducto(db, req.params.id, req.body || {})));
+router.post('/articulos/:id/sacar', requireAuth, (req, res) => mandar(res, () => atenderSacarProducto(db, req.params.id, req.body || {})));
 router.get('/mcba', requireAuth, (req, res) => mandar(res, () => atenderMcbaEstado(db)));
 router.post('/mcba/importar', requireAuth, async (req, res) => {
   try {

@@ -909,11 +909,11 @@ function textoVacio(d, publicar = false) {
     return 'Para comparar clusters hacen falta al menos dos clusters con remitos en lo que se está mirando (los clientes que no están en ningún cluster cuentan como uno más: «Sin cluster»). Armá otro cluster, o poné «Comparar: Clientes».';
   }
   if (tx.baseCluster && d.nElegidosConRemitos < 2) {
-    return 'El cluster «' + tx.baseCluster + '» necesita al menos dos clientes con remitos en lo que se está mirando, para juzgar a cada uno contra los otros. Sumale clientes, o compará contra todos los demás clientes.';
+    return 'El cluster «' + tx.baseCluster + '» necesita al menos dos clientes con remitos en lo que se está mirando, para juzgar a cada uno contra los otros. Sumale clientes, o poné «Comparar: Clientes».';
   }
   if (tx.baseCluster && d.nElegidos < n) {
-    return 'Comparando sólo los del cluster «' + tx.baseCluster + '», hacen falta al menos ' + n + ' clientes del cluster que lleven lo mismo la misma semana'
-      + (publicar ? '' : ' (el cliente y otros ' + MIN_CLIENTES + ')') + '. Sumale clientes al cluster, o compará contra todos.';
+    return 'Adentro del cluster «' + tx.baseCluster + '» hacen falta al menos ' + n + ' clientes del cluster que lleven lo mismo la misma semana'
+      + (publicar ? '' : ' (el cliente y otros ' + MIN_CLIENTES + ')') + '. Sumale clientes al cluster, o poné «Comparar: Clientes».';
   }
   if (tx.clusters) {
     if (!(d.tot.qP > 0)) return 'Todo lo que hay en lo que se está mirando está sin precio todavía (consignación sin liquidar): cuenta en lo remitido, pero no hay precios para armar el corredor.';

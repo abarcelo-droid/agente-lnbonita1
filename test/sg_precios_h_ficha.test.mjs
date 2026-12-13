@@ -1584,7 +1584,7 @@ test('ficha adentro de un cluster («Sólo los del cluster X»): cada cliente co
   assert.ok(rb.notas.includes('**Adentro del cluster «Dos»:** se lo compara con el otro cliente del cluster; los de afuera no cuentan.'));
   const ra = FICHA.dibujar(FICHA.analizar(ctx, { cliente: 'A' }), { ancho: 1000 });
   assert.equal(ra.vacio.titulo, 'No se lo compara');
-  assert.equal(ra.vacio.texto, 'Se está comparando sólo adentro del cluster «Dos», y este cliente no está en él. Para verlo contra los demás, elegí «Contra: todos los demás clientes».');
+  assert.equal(ra.vacio.texto, 'Se está comparando sólo adentro del cluster «Dos», y este cliente no está en él. Para verlo contra los demás, poné «Comparar: Clientes».');
   assert.match(ra.tabla, /no se compara: no está en el cluster «Dos»/);
 });
 

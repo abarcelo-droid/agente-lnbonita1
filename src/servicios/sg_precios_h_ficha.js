@@ -609,7 +609,7 @@ function vacioDe(d) {
     }
     if (d.txt.bc) {
       return { titulo: 'No se lo compara',
-        texto: 'Se está comparando sólo adentro del cluster «' + d.txt.bc + '», y este cliente no está en él. Para verlo contra los demás, elegí «Contra: todos los demás clientes».' };
+        texto: 'Se está comparando sólo adentro del cluster «' + d.txt.bc + '», y este cliente no está en él. Para verlo contra los demás, poné «Comparar: Clientes».' };
     }
     return { titulo: 'No se lo compara',
       texto: 'Se está comparando sólo contra los clientes elegidos, y este cliente no está entre ellos. Para verlo contra los demás, elegí «Contra: todos los demás clientes» o sumalo a los elegidos.' };
@@ -648,7 +648,7 @@ function vacioDe(d) {
         ? (nadie ? 'Ningún cliente de los otros clusters elegidos llevó lo mismo en el mismo momento.' : 'Ninguno de sus productos se pudo poner al lado de lo que pagaron los clientes de los otros clusters elegidos por lo mismo en el mismo momento.')
           + ' Elegí más clusters arriba o elegí «Contra: todos los demás».'
         : (nadie ? 'Ningún otro cliente del cluster «' + d.txt.bc + '» llevó lo mismo en el mismo momento.' : 'Ninguno de sus productos se pudo poner al lado de lo que pagaron los otros clientes del cluster «' + d.txt.bc + '» por lo mismo en el mismo momento.')
-          + ' Elegí «Contra: todos los demás clientes» para verlo contra todos.')
+          + ' Para verlo contra todos, poné «Comparar: Clientes».')
         + ' En la tabla está cada producto con su motivo.' };
   }
   if (d.base === 'elegidos') {

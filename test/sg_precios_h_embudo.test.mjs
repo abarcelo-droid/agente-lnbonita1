@@ -885,7 +885,7 @@ test('«Sólo los del cluster X»: sus clientes se comparan entre ellos, y los d
   cerca(p.C.indice, 800 / 1100 * 100);
   assert.equal(d.noElegidos, 1);
   assert.ok(!d.afuera.some((a) => a.clave === 'D'));
-  assert.ok(dibujar(d).avisos.includes('Se comparan sólo entre los del cluster «Súper»; el otro cliente no entra. Para verlos a todos, elegí «Contra: todos los demás clientes».'));
+  assert.ok(dibujar(d).avisos.includes('Se comparan sólo entre los del cluster «Súper»; el otro cliente no entra. Para verlos a todos, poné «Comparar: Clientes».'));
   // El que no tiene con quién adentro del cluster: el motivo dice LA razón.
   const f = CUATRO.concat(R({ cliente: 'E', producto: 'OTRO', precio: 50 }), R({ cliente: 'D', producto: 'OTRO', precio: 60 }));
   const d2 = correr(f, { base: 'c:1', clusters: [{ id: 1, nombre: 'Súper', claves: ['A', 'B', 'E'] }] });

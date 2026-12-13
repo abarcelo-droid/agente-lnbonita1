@@ -299,7 +299,7 @@ const cara = {
     '**Emparejar por partida** es más estricto: sólo compara la misma partida (la misma fruta), en el mismo envase y en el mismo momento.',
     'Un clic en un nombre abre la ficha del cliente.',
     'Con **Comparar: Clusters**, cada casillero pone cara a cara a dos clusters. Los clientes que están en los dos quedan **afuera de las dos puntas** (el globito y la tabla dicen cuántos); si dos clusters tienen los mismos clientes, no hay nada que comparar y el casillero lleva un **=**.',
-    'Con **Contra: sólo los del cluster X**, van cara a cara los clientes de ese cluster; con **sólo los elegidos**, los elegidos y nadie más.',
+    'Con **Comparar: Adentro de un cluster**, van cara a cara los clientes de ese cluster; con **Contra: sólo los elegidos**, los elegidos y nadie más.',
   ],
   // «Contra» (base) elige quiénes van en la matriz: con «sólo los del cluster X», los clientes de
   // ese cluster cara a cara entre ellos.

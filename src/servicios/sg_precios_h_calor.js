@@ -741,7 +741,7 @@ function notasCalor(d, filas, colsMedidas, vis, nColOcultas, nFilasOcultas) {
 function textoVacio(d) {
   const T = d.txt;
   if (d.base === 'elegidos' && d.clientes.length < 2) {
-    if (T.baseCluster) return 'El cluster «' + T.baseCluster + '» necesita al menos dos clientes con remitos en estas fechas para compararlos entre ellos. Elegí otro cluster, o compará contra todos.';
+    if (T.baseCluster) return 'El cluster «' + T.baseCluster + '» necesita al menos dos clientes con remitos en estas fechas para compararlos entre ellos. Elegí otro cluster, o poné «Comparar: Clientes».';
     if (T.cl) return 'Comparando «sólo entre los clusters elegidos» hacen falta al menos dos clusters elegidos con remitos en estas fechas. Elegí más clusters arriba, o compará contra todos.';
     return 'Comparando «sólo entre los elegidos» hacen falta al menos dos clientes elegidos con remitos en estas fechas. Elegí más clientes arriba, o compará contra todos.';
   }

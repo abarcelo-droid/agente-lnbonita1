@@ -716,7 +716,9 @@ function avisosDe(d) {
   if (d.noElegidos > 0 && !d.faltanElegidos) {
     const entre = d.unidad === 'clusters' ? 'Se comparan sólo entre los clusters elegidos, cada uno contra los clientes de los otros clusters elegidos'
       : d.baseCluster ? 'Se comparan sólo entre ' + d.baseTxt : 'Se comparan sólo entre los clientes elegidos';
-    avisos.push(entre + '; ' + (d.noElegidos === 1 ? 'el otro ' + uTxt(d, 1) + ' no entra' : 'los otros ' + uN(d, d.noElegidos) + ' no entran') + '. Para verlos a todos, elegí «Contra: todos los demás clientes».');
+    // Adentro de un cluster no está «Contra» (V1167): a todos se los ve con «Comparar: Clientes».
+    const verTodos = d.baseCluster && d.unidad !== 'clusters' ? 'poné «Comparar: Clientes»' : 'elegí «Contra: todos los demás clientes»';
+    avisos.push(entre + '; ' + (d.noElegidos === 1 ? 'el otro ' + uTxt(d, 1) + ' no entra' : 'los otros ' + uN(d, d.noElegidos) + ' no entran') + '. Para verlos a todos, ' + verTodos + '.');
   }
   if (d.unidad === 'clusters' && d.compartidos > 0) {
     avisos.push((d.compartidos === 1 ? '**1 cliente está** en más de un cluster: su plata cuenta' : '**' + fmtNum(d.compartidos) + ' clientes están** en más de un cluster: la plata de cada uno cuenta')

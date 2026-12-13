@@ -405,7 +405,7 @@ const lote = {
     'Una barra **hueca** no es para decidir: poca base (menos de 3 lotes o de 20 bultos comparados), más de la mitad de lo que llevó todavía sin precio, o una diferencia que puede ser casualidad.',
     'Un clic en un punto, en una barra o en un nombre de la tabla abre la ficha del cliente.',
     'Con **Comparar: Clusters**, cada punto y cada barra es un cluster, contra lo que pagaron por el mismo lote **los clientes que no están en él**. Un lote cuenta si lo llevaron clientes de dos clusters distintos: un cliente que está en dos clusters, solo, no alcanza.',
-    'Con **Contra: sólo los del cluster X**, se comparan los clientes de ese cluster entre ellos; los demás no entran en la cuenta.',
+    'Con **Comparar: Adentro de un cluster**, se comparan los clientes de ese cluster entre ellos; los demás no entran en la cuenta.',
   ],
   // «Contra» (V1166): sólo los elegidos, o sólo los del cluster X, se comparan entre ellos.
   usa: ['base'],

@@ -928,7 +928,7 @@ test('«Sólo los del cluster X»: cada cliente del cluster con el corredor de l
   assert.ok(r.avisos.includes('Se compara **sólo entre los del cluster «Súper»**: el corredor se arma con lo que pagaron ellos y cada uno se juzga contra los otros del mismo cluster. Los otros 2 clientes no entran. Hacen falta 5 clientes del cluster o más que lleven lo mismo la misma semana.'));
   // Un cluster de tres: a ninguno le quedan otros 4. Uno de uno: no hay con quién.
   const chico = correr(f, { base: 'c:10', clusters: [{ id: 10, nombre: 'Chico', claves: ['A', 'B', 'C'] }] });
-  assert.equal(chico.r.vacio.texto, 'Comparando sólo los del cluster «Chico», hacen falta al menos 5 clientes del cluster que lleven lo mismo la misma semana (el cliente y otros 4). Sumale clientes al cluster, o compará contra todos.');
+  assert.equal(chico.r.vacio.texto, 'Adentro del cluster «Chico» hacen falta al menos 5 clientes del cluster que lleven lo mismo la misma semana (el cliente y otros 4). Sumale clientes al cluster, o poné «Comparar: Clientes».');
   assert.equal(fuera(chico.d, 'A').motivo, 'nunca hubo otros 4 clientes del cluster «Chico» con precio en lo mismo la misma semana, y sumando la anterior tampoco alcanzó');
   const solo = correr(f, { base: 'c:11', clusters: [{ id: 11, nombre: 'Solo', claves: ['A'] }] }).r;
   assert.match(solo.vacio.texto, /^El cluster «Solo» necesita al menos dos clientes con remitos/);

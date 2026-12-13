@@ -257,7 +257,7 @@ export function unidadCelda(momento, n = 2) {
 
 // ── EL CONTEXTO: lo que se está mirando ─────────────────────────────────────────────
 // opc: { desde, hasta, familia, producto, ocultos[], seguidos[], soloElegidos, momento,
-//        base, minOtros, unidad, clusters[], clustersSel[] }
+//        base, minOtros, unidad, clusters[], clustersSel[], articulo, articulos[] }
 //   unidad: 'clientes' (de oficio) | 'clusters'. clusters: [{ id, nombre, claves[] }], los no
 //   borrados (lo manda el servidor). clustersSel: los ids elegidos en pantalla ('sin' = «Sin
 //   cluster»); sin ninguno válido, todos. base: 'todos' | 'elegidos' | 'c:<id>'.
@@ -267,8 +267,24 @@ export function unidadCelda(momento, n = 2) {
 // Lo escondido no entra (la misma regla que el mapa: «esto no lo miro»). Las listas de
 // familias y productos se arman ANTES de filtrar por familia, para poder cambiar de una a
 // otra.
+//
+// LOS ARTÍCULOS DE INTERÉS (V1167). opc.articulos: los grupos de productos guardados
+// ([{ id, nombre, productos: [{ familia, producto }] }], sin los borrados; lo manda el servidor,
+// sg_precios_articulos.js). opc.articulo: el id del grupo que se mira (vacío: todos los productos).
+// Con un grupo elegido entran SÓLO los renglones de sus productos, como si los demás no existieran:
+// el corte va junto con lo escondido, ANTES de armar las listas de familias y productos (así la
+// pantalla ofrece sólo las del grupo) y antes de los nombres y de «Sin cluster». El producto es la
+// pareja (familia, producto) exacta del renglón (normalizarFila), la misma con que se guardó.
+// ctx.articulo: null, o { id, nombre, productos: cuántos tiene el grupo, conRemitos: cuántos de
+// ésos tienen renglones en lo que se mira (fechas, lo escondido, la familia y el producto) }.
+// Un id que no es de ningún grupo vivo (lo borró otro) no filtra nada, y ctx.articuloNoExiste lo
+// dice para que la pantalla avise y vuelva a «Todos los productos».
 export function armarContexto(filasCrudas, opc = {}) {
   const ocultos = new Set((opc.ocultos || []).map(String));
+  const artPedido = String(opc.articulo == null ? '' : opc.articulo).trim();
+  const artId = idArticuloPedido(artPedido);
+  const artSel = artId ? normalizarArticulos(opc.articulos).find((a) => a.id === artId) || null : null;
+  const enGrupo = artSel ? artSel.enGrupo : null;
   const unidad = opc.unidad === 'clusters' ? 'clusters' : 'clientes';
   const clusters = normalizarClusters(opc.clusters);
   const clusterPorId = new Map(clusters.map((c) => [String(c.id), c]));
@@ -292,6 +308,10 @@ export function armarContexto(filasCrudas, opc = {}) {
     if (opc.desde && r.fecha < opc.desde) continue;
     if (opc.hasta && r.fecha > opc.hasta) continue;
     if (ocultos.has('f|' + r.familia) || ocultos.has('f|' + r.familia + '|' + r.producto)) continue;
+    if (enGrupo) {
+      const ps = enGrupo.get(r.familia);
+      if (!ps || !ps.has(r.producto)) continue;
+    }
     // El nombre que se muestra es el ÚLTIMO con que vino escrito (como en el resto del comparador).
     if (!ultimaVez.has(r.clave) || r.fecha >= ultimaVez.get(r.clave)) {
       ultimaVez.set(r.clave, r.fecha); nombres.set(r.clave, r.nombre);
@@ -306,6 +326,18 @@ export function armarContexto(filasCrudas, opc = {}) {
   }
   const lista = (m) => [...m.entries()].sort((a, b) => (b[1] - a[1]) || a[0].localeCompare(b[0]))
     .map(([v, n]) => ({ v, n }));
+  // El grupo que se mira: cuántos productos tiene y cuántos aparecen en lo que se mira.
+  let articulo = null;
+  if (artSel) {
+    const vistos = new Map();
+    for (const r of filas) {
+      if (!vistos.has(r.familia)) vistos.set(r.familia, new Set());
+      vistos.get(r.familia).add(r.producto);
+    }
+    let conRemitos = 0;
+    for (const ps of vistos.values()) conRemitos += ps.size;
+    articulo = { id: artSel.id, nombre: artSel.nombre, productos: artSel.n, conRemitos };
+  }
   const raros = opc.raros === 'dejar' ? [] : apartarRaros(filas);
   const nombreCliente = (k) => nombres.get(k) || k;
 
@@ -402,6 +434,8 @@ export function armarContexto(filasCrudas, opc = {}) {
     baseRestringida: base !== 'todos',
     unidadesDe, miembros, enBase, comparten, compartidosEntre, compartidos, todosElegidos,
     baseTxt, ningunOtroTxt, otrosTxt, unidadTxt,
+    // El grupo de «Artículos de interés» que se mira (V1167; ver arriba).
+    articulo, articuloNoExiste: artPedido !== '' && !artSel,
     _enElegidos: enElegidos,
     _cache: new Map(),
   };
@@ -443,6 +477,40 @@ function normalizarClusters(lista) {
     vistos.add(id);
     const claves = [...new Set((Array.isArray(c.claves) ? c.claves : []).map((k) => String(k)).filter(Boolean))];
     out.push({ id, clave: claveCluster(id), nombre: String((c && c.nombre) || ('Cluster ' + id)), claves });
+  }
+  return out;
+}
+
+// El id del grupo de «Artículos de interés» pedido (&articulo=<id>): un número entero positivo, o
+// null si no se pidió ninguno o lo que vino no es un id. Es UNA regla para los dos que leen el
+// pedido: armarContexto y la ruta (sg_precios_consultas.js, que con un grupo trae de la base sólo
+// los renglones de sus productos). Si leyeran distinto, una filtraría por un grupo y la otra diría
+// que ese grupo no existe.
+export function idArticuloPedido(v) {
+  const s = String(v == null ? '' : v).trim();
+  return /^\d{1,12}$/.test(s) && Number(s) > 0 ? Number(s) : null;
+}
+
+// Los grupos de «Artículos de interés» que manda el servidor ([{ id, nombre, productos }]), limpios:
+// id entero positivo, sin repetidos. Cada producto queda como familia → productos, con el texto
+// leído igual que en normalizarFila (así la pareja de un grupo y la de un renglón son la misma), y
+// `n` cuenta los distintos.
+function normalizarArticulos(lista) {
+  const out = [], vistos = new Set();
+  for (const a of Array.isArray(lista) ? lista : []) {
+    const id = Number(a && a.id);
+    if (!Number.isInteger(id) || id <= 0 || vistos.has(id)) continue;
+    vistos.add(id);
+    const enGrupo = new Map();
+    let n = 0;
+    for (const p of Array.isArray(a.productos) ? a.productos : []) {
+      const familia = String((p && p.familia) || ''), producto = String((p && p.producto) || '');
+      if (!familia && !producto) continue;
+      if (!enGrupo.has(familia)) enGrupo.set(familia, new Set());
+      const ps = enGrupo.get(familia);
+      if (!ps.has(producto)) { ps.add(producto); n++; }
+    }
+    out.push({ id, nombre: String((a && a.nombre) || ('Grupo ' + id)), enGrupo, n });
   }
   return out;
 }
