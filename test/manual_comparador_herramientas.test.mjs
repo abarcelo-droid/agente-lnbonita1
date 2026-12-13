@@ -49,8 +49,9 @@ const AFIRMACIONES = {
         "test": "dos clusters que comparten un cliente: ninguno se compara contra sí mismo, cada renglón cuenta una vez, y el volumen del compartido cuenta en los dos"
       },
       {
-        "frase": "Con «Contra: Sólo los del cluster X», cada cliente del cluster se compara con los otros del mismo cluster. Los demás clientes no entran en la cuenta.",
-        "test": "«Sólo los del cluster X»: sus clientes se comparan entre ellos, y los de afuera no entran en la cuenta"
+        "frase": "Con «Comparar: Adentro de un cluster», cada cliente del cluster se compara con los otros del mismo cluster. Los demás clientes no entran en la cuenta.",
+        "test": "«Sólo los del cluster X»: sus clientes se comparan entre ellos, y los de afuera no entran en la cuenta",
+        "ver": "V1167"
       }
     ]
   },
@@ -127,9 +128,9 @@ const AFIRMACIONES = {
         "ver": "V1166"
       },
       {
-        "frase": "Con «Contra: Sólo los del cluster X», cada cliente del cluster se mide contra los otros del cluster. Si el cluster tiene un solo cliente con remitos, la pantalla dice que hacen falta al menos dos.",
+        "frase": "Con «Comparar: Adentro de un cluster», cada cliente del cluster se mide contra los otros del cluster. Si el cluster tiene un solo cliente con remitos, la pantalla dice que hacen falta al menos dos.",
         "test": "«Sólo los del cluster X»: sus clientes se comparan entre ellos, y los de afuera no entran en la cuenta",
-        "ver": "V1166"
+        "ver": "V1167"
       },
       {
         "frase": "Sin ningún cluster armado, la pantalla lo dice. Con un solo cluster que tiene a todos los clientes, avisa que para comparar hacen falta al menos dos clusters.",
@@ -205,9 +206,9 @@ const AFIRMACIONES = {
         "ver": "V1166"
       },
       {
-        "frase": "Con «Contra: sólo los del cluster X» se ven sólo los clientes de ese cluster, cada uno contra los otros del mismo cluster. Los de afuera no entran, y un aviso dice cuántos son.",
+        "frase": "Con «Comparar: Adentro de un cluster» se ven sólo los clientes de ese cluster, cada uno contra los otros del mismo cluster. Los de afuera no entran, y un aviso dice cuántos son.",
         "test": "adentro de un cluster («Sólo los del cluster X»): cada cliente contra los otros del mismo cluster, y los de afuera no entran",
-        "ver": "V1166"
+        "ver": "V1167"
       },
       {
         "frase": "Si todavía no armaste ningún cluster, te lo dice. Si armaste uno solo con todos los clientes, te pide otro, o que dejes algún cliente afuera: ése aparece como «Sin cluster».",
@@ -288,9 +289,9 @@ const AFIRMACIONES = {
         "ver": "V1166"
       },
       {
-        "frase": "Con «Contra: Sólo los del cluster X», los clientes del cluster se ordenan comparándose sólo entre ellos, y la nota dice cuántos quedaron sin medir.",
+        "frase": "Con «Comparar: Adentro de un cluster», los clientes del cluster se ordenan comparándose sólo entre ellos, y la nota dice cuántos quedaron sin medir.",
         "test": "«Sólo los del cluster X»: sus clientes se comparan entre ellos, y los de afuera no entran en la cuenta",
-        "ver": "V1166"
+        "ver": "V1167"
       }
     ]
   },
@@ -376,9 +377,9 @@ const AFIRMACIONES = {
         "ver": "V1166"
       },
       {
-        "frase": "«Mezcla, momento y precio» compara siempre contra todos: «Sólo los del cluster X» no le cambia nada.",
+        "frase": "«Mezcla, momento y precio» compara siempre contra todos: por eso, con «Comparar: Adentro de un cluster», queda en gris.",
         "test": "«Sólo los del cluster X» no cambia esta herramienta: compara siempre contra todos",
-        "ver": "V1166"
+        "ver": "V1167"
       }
     ]
   },
@@ -450,9 +451,9 @@ const AFIRMACIONES = {
         "ver": "V1166"
       },
       {
-        "frase": "Con «Contra: sólo los del cluster X», van cara a cara los clientes de ese cluster y nadie de afuera. Si el cluster tiene menos de dos clientes con remitos, se dice.",
+        "frase": "Con «Comparar: Adentro de un cluster», van cara a cara los clientes de ese cluster y nadie de afuera. Si el cluster tiene menos de dos clientes con remitos, se dice.",
         "test": "«sólo los del cluster X»: van cara a cara los clientes de ese cluster, y nadie de afuera",
-        "ver": "V1166"
+        "ver": "V1167"
       }
     ]
   },
@@ -523,9 +524,9 @@ const AFIRMACIONES = {
         "ver": "V1166"
       },
       {
-        "frase": "Con «Contra: sólo los del cluster X», se comparan los clientes de ese cluster entre ellos. Los demás no entran en la cuenta, y se dice cuántos son.",
+        "frase": "Con «Comparar: Adentro de un cluster», se comparan los clientes de ese cluster entre ellos. Los demás no entran en la cuenta, y se dice cuántos son.",
         "test": "«sólo los del cluster X»: los clientes de ese cluster entre ellos; los demás no entran en la cuenta, y se dice",
-        "ver": "V1166"
+        "ver": "V1167"
       }
     ]
   },
@@ -597,9 +598,9 @@ const AFIRMACIONES = {
         "ver": "V1166"
       },
       {
-        "frase": "Con «Contra: Sólo los del cluster X», cada cliente del cluster se compara contra los otros del mismo cluster; los de afuera no entran en la cuenta y se dice cuántos son.",
+        "frase": "Con «Comparar: Adentro de un cluster», cada cliente del cluster se compara contra los otros del mismo cluster; los de afuera no entran en la cuenta y se dice cuántos son.",
         "test": "«Sólo los del cluster X»: cada cliente del cluster contra los otros del mismo cluster, y los de afuera no entran en la cuenta",
-        "ver": "V1166"
+        "ver": "V1167"
       }
     ]
   },
@@ -670,9 +671,9 @@ const AFIRMACIONES = {
         "ver": "V1166"
       },
       {
-        "frase": "Con «Contra: Sólo los del cluster X», el corredor se arma sólo con lo que pagaron los clientes de ese cluster, y hacen falta 5 o más que lleven lo mismo la misma semana.",
+        "frase": "Con «Comparar: Adentro de un cluster», el corredor se arma sólo con lo que pagaron los clientes de ese cluster, y hacen falta 5 o más que lleven lo mismo la misma semana.",
         "test": "«Sólo los del cluster X»: cada cliente del cluster con el corredor de los otros del mismo cluster, y los de afuera no entran",
-        "ver": "V1166"
+        "ver": "V1167"
       }
     ]
   },
@@ -748,9 +749,9 @@ const AFIRMACIONES = {
         "ver": "V1166"
       },
       {
-        "frase": "Con «Sólo los del cluster X», la cartera son los clientes de ese cluster: cada uno se compara contra los otros del mismo cluster, y los demás clientes no entran en ninguna cuenta.",
+        "frase": "Con «Comparar: Adentro de un cluster», la cartera son los clientes de ese cluster: cada uno se compara contra los otros del mismo cluster, y los demás clientes no entran en ninguna cuenta.",
         "test": "con «Sólo los del cluster X»: la cartera son sus clientes y cada uno va contra los otros del cluster",
-        "ver": "V1166"
+        "ver": "V1167"
       }
     ]
   },
@@ -875,9 +876,9 @@ const AFIRMACIONES = {
         "ver": "V1166"
       },
       {
-        "frase": "Con «Sólo los del cluster X», la escalera es la de los clientes de ese cluster: el 100% es lo del cluster, y cada uno se compara contra los otros del mismo cluster.",
+        "frase": "Con «Comparar: Adentro de un cluster», la escalera es la de los clientes de ese cluster: el 100% es lo del cluster, y cada uno se compara contra los otros del mismo cluster.",
         "test": "con «Sólo los del cluster X»: la escalera es la de sus clientes, el 100% es lo del cluster y cada uno se compara contra los otros del cluster",
-        "ver": "V1166"
+        "ver": "V1167"
       },
       {
         "frase": "Si todavía no armaste ningún cluster, la pantalla te avisa que no hay clusters y que mientras tanto compares por clientes.",
@@ -966,9 +967,9 @@ const AFIRMACIONES = {
         "ver": "V1166"
       },
       {
-        "frase": "Con «Sólo los del cluster X», la ficha de un cliente lo compara con los otros del mismo cluster. Si el cliente no está en ese cluster, dice «No se lo compara».",
+        "frase": "Con «Comparar: Adentro de un cluster», la ficha de un cliente lo compara con los otros del mismo cluster. Si el cliente no está en ese cluster, dice «No se lo compara».",
         "test": "ficha adentro de un cluster («Sólo los del cluster X»): cada cliente contra los otros del mismo cluster",
-        "ver": "V1166"
+        "ver": "V1167"
       }
     ]
   }

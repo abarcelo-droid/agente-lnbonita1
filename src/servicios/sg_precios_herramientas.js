@@ -121,10 +121,15 @@ export const AVISO_MOMENTO = {
 // ── CORRER UNA HERRAMIENTA ──────────────────────────────────────────────────────────
 // filas: los renglones de sg_precios_remitos (ya acotados a las fechas).
 // pedido: { desde, hasta, familia, producto, momento, base, minOtros, seguidos[], ocultos[],
-//           unidad, clustersSel[], ...controles }
+//           unidad, clustersSel[], articulo, ...controles }
 // fuentes: lo que la herramienta pidió en `necesita` (mcba, kg, condiciones), lo carga la ruta.
 // clusters: los clusters guardados ([{ id, nombre, claves }], sin los borrados), los lee la ruta.
-export function correrHerramienta(id, filas, pedido = {}, { ancho = 900, fuentes = {}, clusters = [] } = {}) {
+// articulos (V1167): los grupos de «Artículos de interés» ([{ id, nombre, productos: [{ familia,
+//   producto }] }], sin los borrados), los lee la ruta: sólo el pedido, que es el único que se usa
+//   (armarContexto lo busca por su id; los demás sobran). Con pedido.articulo = el id de uno, TODAS
+//   las herramientas (la ficha también) miran sólo los renglones de sus productos (armarContexto), y
+//   la respuesta lo dice: articulo (null o { id, nombre, productos, conRemitos }) y articuloNoExiste.
+export function correrHerramienta(id, filas, pedido = {}, { ancho = 900, fuentes = {}, clusters = [], articulos = [] } = {}) {
   const h = herramienta(id);
   if (!h) return { error: 'No existe esa herramienta' };
   const op = opcionesDe(h, pedido);
@@ -142,12 +147,15 @@ export function correrHerramienta(id, filas, pedido = {}, { ancho = 900, fuentes
     minOtros: pedido.minOtros, fuentes,
     raros: pedido.raros === 'dejar' ? 'dejar' : 'sacar',
     unidad, clusters, clustersSel: pedido.clustersSel,
+    articulo: pedido.articulo, articulos,
   });
   const cabeza = {
     id: h.id, titulo: h.titulo, pendiente: !!h.pendiente, op,
     momento: ctx.momento, base: ctx.basePedida, unidad: ctx.unidad,
     periodo: { desde: ctx.desde, hasta: ctx.hasta },
     familias: ctx.familias, productos: ctx.productos,
+    // Va en la cabeza para que lo traigan todas las salidas, también la que no corre nada.
+    articulo: ctx.articulo, articuloNoExiste: ctx.articuloNoExiste,
   };
   if (ctx.unidad === 'clusters') {
     cabeza.unidades = ctx.unidades.map((u) => ({ clave: u, nombre: ctx.nombre(u), clientes: ctx.miembros(u).size, elegido: ctx.esSeguido(u) }));

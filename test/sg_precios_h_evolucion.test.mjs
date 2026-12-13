@@ -912,10 +912,10 @@ test('«Sólo los del cluster X»: cada cliente del cluster contra los otros del
   cerca(por(analizar(f, { clusters: SUPER }), 'A').o.indice, 100 * 120 / 145);
   assert.equal(d.basePedida, 'c:7');
   assert.equal(d.noElegidos, 2);
-  assert.ok(r.avisos.includes('Se compara **sólo entre los del cluster «Súper»**: cada uno contra los otros del mismo cluster. Los otros 2 clientes no entran en la cuenta (para medirlos, elegí «Contra: todos los demás clientes»).'));
+  assert.ok(r.avisos.includes('Se compara **sólo entre los del cluster «Súper»**: cada uno contra los otros del mismo cluster. Los otros 2 clientes no entran en la cuenta (para medirlos, poné «Comparar: Clientes»).'));
   // Con uno solo afuera, en singular: «El otro cliente no entra… (para medirlo…)».
   const unoAfuera = correr(f.filter((x) => x.cliente !== 'E'), { base: 'c:7', clusters: SUPER }, { puntos: '1' }).r;
-  assert.ok(unoAfuera.avisos.includes('Se compara **sólo entre los del cluster «Súper»**: cada uno contra los otros del mismo cluster. El otro cliente no entra en la cuenta (para medirlo, elegí «Contra: todos los demás clientes»).'), unoAfuera.avisos.join(' | '));
+  assert.ok(unoAfuera.avisos.includes('Se compara **sólo entre los del cluster «Súper»**: cada uno contra los otros del mismo cluster. El otro cliente no entra en la cuenta (para medirlo, poné «Comparar: Clientes»).'), unoAfuera.avisos.join(' | '));
   assert.equal(d.afuera.find((a) => a.clave === 'F').motivo, 'ningún otro del cluster «Súper» llevó lo mismo la misma semana');
   // Un cluster con un solo cliente con remitos: no hay con quién compararlo adentro.
   const solo = correr(f, { base: 'c:8', clusters: [{ id: 8, nombre: 'Solo', claves: ['A'] }] }).r;

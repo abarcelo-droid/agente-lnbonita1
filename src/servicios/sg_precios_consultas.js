@@ -16,6 +16,11 @@ import {
   crearTablasClusters, leerClusters, clientesParaClusters, crearCluster, renombrarCluster, borrarCluster,
   ponerCliente, sacarCliente,
 } from './sg_precios_clusters.js';
+import {
+  crearTablasArticulos, leerArticulos, leerArticulo, productosParaArticulos, crearArticulo, renombrarArticulo,
+  borrarArticulo, ponerProducto, sacarProducto,
+} from './sg_precios_articulos.js';
+import { idArticuloPedido } from './sg_precios_analisis.js';
 
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 const ok = (data) => ({ status: 200, body: { ok: true, data } });
@@ -25,6 +30,7 @@ export function crearTablasAnalisis(db) {
   crearTablasParametros(db);
   crearTablasMcba(db);
   crearTablasClusters(db);
+  crearTablasArticulos(db);
 }
 
 function usuarioId(user) {
@@ -34,10 +40,19 @@ function usuarioId(user) {
 
 // Los renglones del período, en el orden en que entraron (el nombre del cliente que se
 // muestra es el último).
-export function leerFilas(db, { desde, hasta } = {}) {
+// articulo (V1167): el id de un grupo VIVO de «Artículos de interés»; trae sólo los renglones de
+// sus productos, la misma pareja (familia, producto) letra por letra con que filtra armarContexto
+// (que vuelve a filtrar igual). Así mirar un grupo chico no lee ni arma la temporada entera para
+// tirar casi todo. Un grupo borrado no filtra: eso lo decide la que llama, que sabe si existe.
+export function leerFilas(db, { desde, hasta, articulo } = {}) {
   const where = [], args = [];
   if (desde) { where.push('fecha >= ?'); args.push(desde); }
   if (hasta) { where.push('fecha <= ?'); args.push(hasta); }
+  if (articulo) {
+    where.push(`EXISTS (SELECT 1 FROM sg_precios_articulo_productos ap WHERE ap.articulo_id = ?
+        AND ap.familia = sg_precios_remitos.familia AND ap.producto = sg_precios_remitos.producto)`);
+    args.push(articulo);
+  }
   return db.prepare(`SELECT cliente, clave, remito, fecha, partida, familia, producto, envase, cantidad, precio, total
       FROM sg_precios_remitos ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY fecha, id`).all(...args);
 }
@@ -72,6 +87,10 @@ export function leerPedido(q = {}) {
   p.unidad = q.unidad === 'clusters' ? 'clusters' : 'clientes';
   p.clustersSel = [...new Set(String(q.clusters || '').split(',').map((s) => s.trim())
     .filter((s) => s === 'sin' || /^[1-9]\d{0,9}$/.test(s)))].slice(0, 60);
+  // V1167: el grupo de «Artículos de interés» que se mira (su id, como texto); vacío, todos los
+  // productos. Lo valida armarContexto contra los grupos guardados: uno que no existe (lo borró
+  // otro) no filtra, y la respuesta lo dice con articuloNoExiste.
+  p.articulo = String(q.articulo == null ? '' : q.articulo).trim().slice(0, 20);
   const ancho = Math.round(Number(q.ancho));
   p.ancho = Number.isFinite(ancho) ? Math.max(320, Math.min(1800, ancho)) : 900;
   return p;
@@ -100,10 +119,18 @@ export function atenderAnalisis(db, q = {}, user = null) {
   const p = leerPedido(q);
   if (p.error) return mal(400, p.error);
   p.ocultos = ocultosDe(db, q, usuarioId(user));
+  // El grupo de «Artículos de interés» que se mira (V1167), si se pidió uno: se lee SÓLO ése, y si
+  // está vivo, de la base vienen sólo los renglones de sus productos. Sin grupo pedido no se leen
+  // los grupos: no hacen falta. Uno borrado (o un id que no es de nadie) llega como ninguno, y
+  // armarContexto lo dice con articuloNoExiste sin filtrar nada.
+  const artId = idArticuloPedido(p.articulo);
+  const articulos = artId ? leerArticulo(db, artId) : [];
+  if (articulos.error) return mal(500, articulos.error);
   // Las herramientas que miden algo en el tiempo (la evolución, el crecimiento) necesitan el
   // período entero aunque se filtren fechas: lo piden con `necesita: ['todo']`.
   const nec = new Set(h.necesita || []);
-  const filas = leerFilas(db, nec.has('todo') ? {} : { desde: p.desde, hasta: p.hasta });
+  const filas = leerFilas(db, { ...(nec.has('todo') ? {} : { desde: p.desde, hasta: p.hasta }),
+    articulo: articulos.length ? artId : null });
   const fuentes = {};
   if (nec.has('kg')) fuentes.kg = mapaKg(db);
   if (nec.has('condiciones')) fuentes.condiciones = leerCondiciones(db);
@@ -116,7 +143,9 @@ export function atenderAnalisis(db, q = {}, user = null) {
   // ficha de un cluster. Son pocos renglones: se leen siempre.
   const clusters = leerClusters(db);
   if (clusters.error) return mal(500, clusters.error);
-  const r = correrHerramienta(h.id, filas, pedido, { ancho: p.ancho, fuentes, clusters });
+  // Con &articulo=<id>, la cuenta mira sólo los productos de ese grupo (armarContexto, con el
+  // grupo leído arriba).
+  const r = correrHerramienta(h.id, filas, pedido, { ancho: p.ancho, fuentes, clusters, articulos });
   if (r.error) return mal(400, r.error);
   return ok(r);
 }
@@ -199,9 +228,9 @@ export function atenderClusters(db) {
   const l = listaClusters(db);
   return l.error ? mal(500, l.error) : ok(l);
 }
-function contestar(db, r) {
+function contestar(db, r, lista = listaClusters) {
   if (r.error) return mal(r.noExiste ? 404 : 400, r.error);
-  const l = listaClusters(db);
+  const l = lista(db);
   if (l.error) return mal(500, l.error);
   const { noExiste, ...resto } = r;
   return ok({ ...resto, ...l });
@@ -220,4 +249,37 @@ export function atenderPonerCliente(db, id, body = {}) {
 }
 export function atenderSacarCliente(db, id, body = {}) {
   return contestar(db, sacarCliente(db, id, body.clave));
+}
+
+// ── LOS ARTÍCULOS DE INTERÉS (V1167) ────────────────────────────────────────────────
+// Grupos de productos con nombre (sg_precios_articulos.js), con la misma forma que los clusters:
+// leer pide 'ver' (GET); crear, renombrar, borrar, poner y sacar un producto piden 'operar' (POST /
+// PUT, y ninguna dirección dice anular/borrar/eliminar/baja/desactivar ni usa DELETE). Cada cambio
+// contesta con la lista entera —los grupos y los productos para armarlos—, para que la ventana se
+// redibuje con lo que quedó guardado.
+function listaArticulos(db) {
+  const articulos = leerArticulos(db);
+  if (articulos.error) return articulos;
+  const productos = productosParaArticulos(db);
+  if (productos.error) return productos;
+  return { articulos, productos };
+}
+export function atenderArticulos(db) {
+  const l = listaArticulos(db);
+  return l.error ? mal(500, l.error) : ok(l);
+}
+export function atenderCrearArticulo(db, body = {}, user = null) {
+  return contestar(db, crearArticulo(db, { nombre: body.nombre, productos: body.productos }, usuarioId(user)), listaArticulos);
+}
+export function atenderRenombrarArticulo(db, id, body = {}) {
+  return contestar(db, renombrarArticulo(db, id, body.nombre), listaArticulos);
+}
+export function atenderBorrarArticulo(db, id) {
+  return contestar(db, borrarArticulo(db, id), listaArticulos);
+}
+export function atenderPonerProducto(db, id, body = {}) {
+  return contestar(db, ponerProducto(db, id, body.familia, body.producto), listaArticulos);
+}
+export function atenderSacarProducto(db, id, body = {}) {
+  return contestar(db, sacarProducto(db, id, body.familia, body.producto), listaArticulos);
 }

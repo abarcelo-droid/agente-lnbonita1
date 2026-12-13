@@ -853,11 +853,13 @@ const indice = {
     }
     if (d.baseRestringida) {
       const quien = d.unidad === 'clusters' ? '**Sólo los clusters elegidos:** se comparan entre ellos, cada uno contra los clientes de los otros clusters elegidos'
-        : d.baseCluster ? '**Sólo los del cluster «' + d.baseCluster + '»:** sus clientes se comparan entre ellos'
+        : d.baseCluster ? '**Adentro del cluster «' + d.baseCluster + '»:** sus clientes se comparan entre ellos'
           : '**Sólo los elegidos:** se comparan entre ellos';
+      // «Comparar: Adentro de un cluster» (V1167) no tiene «Contra»: a los de afuera se los mide con clientes.
+      const para = d.baseCluster && d.unidad !== 'clusters' ? 'poné «Comparar: Clientes»' : 'elegí «Contra: todos los demás clientes»';
       notas.push(quien + (!d.noElegidos ? ''
-        : d.noElegidos === 1 ? '; el otro ' + uTxt(d, 1) + ' no entra en la cuenta (para medirlo, elegí «Contra: todos los demás clientes»)'
-          : '; los otros ' + uN(d, d.noElegidos) + ' no entran en la cuenta (para medirlos, elegí «Contra: todos los demás clientes»)') + '.');
+        : d.noElegidos === 1 ? '; el otro ' + uTxt(d, 1) + ' no entra en la cuenta (para medirlo, ' + para + ')'
+          : '; los otros ' + uN(d, d.noElegidos) + ' no entran en la cuenta (para medirlos, ' + para + ')') + '.');
     }
     if (d.unidad === 'clusters') {
       notas.push('**Clusters:** cada barra es un cluster, contra los clientes de afuera de él. «Todos juntos» se arma con los clientes, y el de cada cluster sale de sus clientes juntos.');

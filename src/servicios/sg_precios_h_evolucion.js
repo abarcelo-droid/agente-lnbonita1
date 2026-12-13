@@ -565,7 +565,7 @@ function dibujar(d, { ancho = 900 } = {}) {
             texto: 'Para comparar clusters hacen falta al menos dos clusters con remitos en lo que se está mirando (los clientes que no están en ningún cluster cuentan como uno más: «Sin cluster»). Armá otro cluster, o poné «Comparar: Clientes».' }
           : tx.baseCluster && d.nElegidosConRemitos < 2
             ? { titulo: 'No hay con quién comparar adentro del cluster',
-              texto: 'El cluster «' + tx.baseCluster + '» necesita al menos dos clientes con remitos en lo que se está mirando, para comparar a cada uno contra los otros. Sumale clientes, o compará contra todos los demás clientes.' }
+              texto: 'El cluster «' + tx.baseCluster + '» necesita al menos dos clientes con remitos en lo que se está mirando, para comparar a cada uno contra los otros. Sumale clientes, o poné «Comparar: Clientes».' }
             : sinElegidos
               ? (tx.clusters
                 ? { titulo: 'No hay clusters elegidos para comparar',
@@ -840,7 +840,7 @@ function avisosDe(d) {
         + otros + ' en la cuenta (para ' + medir + ', elegí «Contra: todos los demás»).'
       : tx.baseCluster
         ? 'Se compara **sólo entre los del cluster «' + tx.baseCluster + '»**: cada uno contra los otros del mismo cluster. '
-          + otros + ' en la cuenta (para ' + medir + ', elegí «Contra: todos los demás clientes»).'
+          + otros + ' en la cuenta (para ' + medir + ', poné «Comparar: Clientes»).'
         : 'Se compara **sólo contra los clientes elegidos**: cada elegido contra los otros elegidos. '
           + otros + ' en la cuenta (para ' + medir + ', elegí «Contra: todos los demás clientes»).');
   }

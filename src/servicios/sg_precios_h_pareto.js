@@ -441,7 +441,7 @@ const pareto = {
     const E = EJES[d.eje] || EJES.valor;
     if (!d.nFilas) {
       // Hay remitos, pero no de los que van en la escalera: se dice de quién faltan.
-      if (d.nFilasTodo && d.dentro) return sinDatos('El cluster «' + d.dentro + '» no tiene remitos', 'Ninguno de los clientes del cluster «' + d.dentro + '» tiene remitos en lo que se está mirando. Probá con otras fechas, o compará contra «Todos los demás clientes».');
+      if (d.nFilasTodo && d.dentro) return sinDatos('El cluster «' + d.dentro + '» no tiene remitos', 'Ninguno de los clientes del cluster «' + d.dentro + '» tiene remitos en lo que se está mirando. Probá con otras fechas, o poné «Comparar: Clientes».');
       if (d.nFilasTodo && d.unidad === 'clusters') return sinDatos('Los clusters elegidos no tienen remitos', 'Ninguno de los clientes de los clusters elegidos tiene remitos en lo que se está mirando. Elegí otros clusters arriba, o probá con otras fechas.');
       return sinDatos('No hay remitos para mirar', 'No hay remitos en lo que se está mirando. Probá con otras fechas u otra familia.');
     }

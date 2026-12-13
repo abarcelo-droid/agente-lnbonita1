@@ -73,14 +73,18 @@ function panel(fns, { CPR = {}, CPRA = {}, puede = true, guardado = {}, api = nu
   };
   const cprSin = (/var CPR_SIN = '([^']+)';/.exec(PANEL) || [])[1];
   assert.equal(cprSin, 'cl:sin', 'la clave de «Sin cluster» es la del servidor');
-  // Las otras constantes del bloque de clusters, tal cual están en el panel.
-  const lee = (/\nvar CPR_LEE_CL = '[^\n]*';/.exec(PANEL) || [''])[0];
+  // Las otras constantes del comparador, tal cual están en el panel (V1167: también las de «Adentro de un
+  // cluster», como CPR_RESTO, que cprNombre mira siempre).
+  const lee = [...PANEL.matchAll(/\nvar CPR_(?!SIN\b)[A-Z_]+ = [^\n]*;/g)].map((m) => m[0]).join('');
+  assert.ok(lee.includes('var CPR_LEE_CL = ') && lee.includes('var CPR_RESTO = '), 'las constantes del panel');
   const cuerpo = 'var CPR_SIN = ' + JSON.stringify(cprSin) + ';' + lee + '\n' + fns.map((f) => fuente('function ' + f + '(')).join('\n')
     + '\nreturn {' + fns.join(',') + '};';
   const f = new Function(...Object.keys(env), cuerpo)(...Object.values(env));
   return { ...f, dom, el, llamadas, pedidos, guardado, CPR, CPRA, vars };
 }
 const HELPERS = ['cprClPorClave', 'cprClDe', 'cprClSueltos', 'cprClUnidades', 'cprClElegidos', 'cprClNombre', 'cprClMiembros', 'cprClColumnas'];
+// Lo que cprAnPintar llama desde la V1167 («Adentro de un cluster»).
+const V1167_AN = ['cprAnSinDentro', 'cprBaseVieja', 'cprDentroCl', 'cprDentroSeFue'];
 // Dos clusters que comparten a B; D no está en ninguno.
 const estado = () => ({
   info: { clientes: ['A', 'B', 'C', 'D'].map((k) => ({ clave: k, nombre: 'Cliente ' + k, bultos: 10 })) },
@@ -182,7 +186,7 @@ test('«quedan guardados para todos; armarlos pide poder operar, el que sólo mi
   assert.deepEqual(rutas, ['get /clusters', 'post /clusters', 'put /clusters/:id', 'post /clusters/:id/descartar', 'post /clusters/:id/poner', 'post /clusters/:id/sacar']);
   assert.ok(leer('test/sg_precios_clusters.test.mjs').includes("test('mirar los clusters pide «ver»; armarlos y borrarlos pide «operar», no «anular»'"));
   // En la ventana, el que sólo mira: sin «Crear», con el aviso, y los tildes apagados.
-  const ab = fuente('function cprClAbrir(){');
+  const ab = fuente('function cprClAbrir(');
   assert.match(ab, /eid\('cpr-cl-nuevo'\)\.style\.display = puede \? '' : 'none'/);
   assert.match(ab, /eid\('cpr-cl-solo'\)\.style\.display = puede \? 'none' : ''/);
   const v = panel(['cprClClientes', 'cprClDe', 'cprClActual'], { CPR: estado(), puede: false, vars: { CPRC: { sel: 1 } } });
@@ -257,8 +261,8 @@ test('«con Comparar: Clusters cada cluster se compara como si fuera un cliente:
   assert.equal(p.CPR.unidad, 'clusters');
   assert.equal(p.guardado.cpr_unidad, 'clusters');
   assert.deepEqual(p.llamadas.map((x) => x[0]), ['cprUnidadBotones', 'cprChips', 'cprCargarDatos', 'cprAnPicker', 'cprAnCabeza', 'cprAnPedir']);
-  // Y al volver a entrar se lee.
-  assert.match(fuente('function cprInit(){'), /localStorage\.getItem\('cpr_unidad'\) === 'clusters'/);
+  // Y al volver a entrar se lee (V1167: también «Adentro de un cluster»).
+  assert.match(fuente('function cprInit(){'), /var u = localStorage\.getItem\('cpr_unidad'\);\s*CPR\.unidad = u === 'clusters' \|\| u === 'dentro' \? u : 'clientes';/);
   // El análisis lo pide con la unidad y los clusters elegidos.
   const q = panel(['cprAnQuery', ...HELPERS], { CPR: estado(), CPRA: { ops: {}, fam: '', prod: '', momento: 'semana', base: 'todos' } });
   const url = q.cprAnQuery('matriz');
@@ -343,16 +347,24 @@ test('«con Contra: sólo los clusters elegidos, los demás son sólo los client
 });
 
 test('«para comparar clientes dentro de un cluster: Contra, Sólo los del cluster y su nombre; cada uno contra los otros del mismo cluster»', () => {
-  dice('Para comparar <b>clientes dentro de un cluster</b>: con «Comparar: Clientes», en «Contra» elegí <b>Sólo los del cluster</b> y su nombre. Cada cliente del cluster se compara contra los otros del mismo cluster, y los de afuera no entran en la cuenta.');
-  // El panel: con clientes, una opción por cluster, que manda base=c:<id>.
-  const p = panel(['cprAnBases', 'cprAnQuery', ...HELPERS], { CPR: { ...estado(), unidad: 'clientes' },
-    CPRA: { cat: { bases: A.BASES }, base: 'c:2', ops: {}, fam: '', prod: '', momento: 'semana' } });
+  // V1167: ya no es una opción de «Contra» sino «Comparar: Adentro de un cluster».
+  dice('<span class="ver">V1167</span> Para comparar <b>clientes dentro de un cluster</b> está <b>Comparar: Adentro de un cluster</b> (más abajo): cada cliente del cluster se compara contra los otros del mismo cluster, y los de afuera no entran en la cuenta. «Contra» ya no trae una opción por cluster.');
+  assert.ok(LEIDO.includes('<h3>Adentro de un cluster <span class="ver">V1167</span></h3>'), '«más abajo» está la sección');
+  const arriba = trozo(PANEL, '<div class="cpr-arriba">', '<div class="cpr-card">');
+  assert.match(arriba, /<button data-u="dentro" onclick="cprUnidad\('dentro'\)"[^>]*>🔎 Adentro de un cluster<\/button>/);
+  // Con clientes, «Contra» trae lo del catálogo y nada más: ninguna opción por cluster.
+  const p = panel(['cprAnBases', 'cprAnQuery', 'cprDentroCl', ...HELPERS], { CPR: { ...estado(), unidad: 'clientes' },
+    CPRA: { cat: { bases: A.BASES }, base: 'todos', ops: {}, fam: '', prod: '', momento: 'semana' } });
   p.cprAnBases();
-  assert.match(p.el('cpr-an-base').innerHTML, /<option value="c:1">Sólo los del cluster «Uno»<\/option><option value="c:2">Sólo los del cluster «Dos»<\/option>/);
-  assert.equal(p.CPRA.base, 'c:2', 'la elegida sigue');
+  assert.equal(p.el('cpr-an-base').innerHTML, A.BASES.map((o) => '<option value="' + o.v + '">' + o.t + '</option>').join(''));
+  assert.ok(!/value="c:/.test(p.el('cpr-an-base').innerHTML));
+  // Adentro de «Dos», el pedido va con clientes y la base 'c:2', y lo elegido en «Contra» no se toca.
+  p.CPR.unidad = 'dentro'; p.CPR.dentro = 2; p.CPRA.base = 'elegidos';
+  p.cprAnBases();
+  assert.equal(p.CPRA.base, 'elegidos');
   assert.match(p.cprAnQuery('matriz'), /&base=c%3A2[\s\S]*&unidad=clientes/);
-  // Con clusters esa opción no va: vuelve a «todos».
-  p.CPR.unidad = 'clusters';
+  // Con clusters, una base que no es de ellos vuelve a «todos».
+  p.CPR.unidad = 'clusters'; p.CPRA.base = 'c:2';
   p.cprAnBases();
   assert.equal(p.CPRA.base, 'todos');
   // La cuenta: cluster {A, B, C}; D afuera. A contra B y C (90) → 133,3; C contra A y B (110) → 72,7.
@@ -394,7 +406,7 @@ test('«las herramientas que todavía comparan de a un cliente quedan en gris; s
   const cat = { grupos: [{ id: 'g', t: 'G' }], herramientas: [
     { id: 'h1', corto: 'Cliente × producto', grupo: 'g', pregunta: '¿?', unidades: ['clientes', 'clusters'] },
     { id: 'h2', corto: 'No sabe', grupo: 'g', pregunta: '¿?', unidades: ['clientes'] }] };
-  const p = panel(['cprAnPicker', 'cprAnTxtU'], { CPR: estado(), CPRA: { cat, h: 'h1' } });
+  const p = panel(['cprAnPicker', 'cprAnTxtU', 'cprAnSinDentro', 'cprDentroCl'], { CPR: estado(), CPRA: { cat, h: 'h1' } });
   p.cprAnPicker();
   const html = p.el('cpr-an-picker').innerHTML;
   assert.match(html, /class="cpr-an-b on" data-h="h1"/);
@@ -502,7 +514,7 @@ test('«con Comparar: Clusters, los nombres de los controles y el Cómo se lee h
   assert.match(tit('clusters', { ...cara, id: 'banda', unidades: ['clientes'] }), /Cara a cara entre clientes/, 'la que no sabe clusters no se toca');
   // «Cómo se lee»: con la respuesta en clusters, la primera línea lo aclara.
   const lee = (d) => {
-    const p = panel(['cprAnPintar', 'cprAnH', 'cprRico', 'cprAnAlDia', ...HELPERS], { CPR: estado(), CPRA: { cat: { herramientas: [{ id: 'matriz', comoSeLee: ['Cada punto es un cliente.'] }] }, tabla: false },
+    const p = panel(['cprAnPintar', 'cprAnH', 'cprRico', 'cprAnAlDia', ...V1167_AN, ...HELPERS], { CPR: estado(), CPRA: { cat: { herramientas: [{ id: 'matriz', comoSeLee: ['Cada punto es un cliente.'] }] }, tabla: false },
       stubs: { cprAnSelects() {}, cprKpisHtml: () => '', cprLeyHtml: () => '' } });
     p.cprAnPintar({ id: 'matriz', svg: '<svg></svg>', ...d });
     return p.el('cpr-an-lee').innerHTML;
@@ -518,7 +530,7 @@ test('«si la herramienta no puede dibujar pero tiene la tabla, la tabla se ve s
   const r = CAT.correrHerramienta('pareto', CUATRO, { unidad: 'clusters' }, { clusters: UNO_DOS });
   assert.ok(r.vacio && /Abajo, cada cluster por su lado/.test(r.vacio.texto), JSON.stringify(r.vacio));
   assert.ok(r.tabla && r.tabla.includes('<table'), 'y la tabla está');
-  const p = panel(['cprAnPintar', 'cprAnH', 'cprRico', 'cprAnAlDia', 'cprAnTabla', ...HELPERS], { CPR: estado(), CPRA: { cat: { herramientas: [{ id: 'pareto', comoSeLee: [] }] }, tabla: false },
+  const p = panel(['cprAnPintar', 'cprAnH', 'cprRico', 'cprAnAlDia', 'cprAnTabla', ...V1167_AN, ...HELPERS], { CPR: estado(), CPRA: { cat: { herramientas: [{ id: 'pareto', comoSeLee: [] }] }, tabla: false },
     stubs: { cprAnSelects() {}, cprKpisHtml: () => '', cprLeyHtml: () => '' } });
   p.el('cpr-an-tabla').style.display = 'none';
   p.cprAnPintar(r);
@@ -561,26 +573,40 @@ test('la ficha de un cluster cuenta sus clientes como el servidor, y uno vacío 
 });
 
 test('«si otro borra el cluster de «Sólo los del cluster», la pantalla lo dice y vuelve a «todos»» — no queda el nombre arriba con la cuenta contra todos', async () => {
-  dice('Si mientras mirás «Sólo los del cluster» alguien borra ese cluster, la pantalla lo avisa y pasa a <b>Todos los demás clientes</b>, que es contra lo que se hizo la cuenta.');
+  // V1167: «Sólo los del cluster X» es ahora «Comparar: Adentro de un cluster».
+  dice('<li>Si alguien borra el cluster que estás mirando por dentro, la pantalla lo avisa y pasa a <b>Comparar: Clusters</b>. No elige otro en silencio.</li>');
   // El servidor, con un cluster que ya no existe, compara contra todos y lo dice en `base`.
   const r = CAT.correrHerramienta('matriz', CUATRO, { base: 'c:99' }, { clusters: UNO_DOS });
   assert.equal(r.base, 'todos');
-  const pintar = (CPRA, d, CPR = { ...estado(), unidad: 'clientes' }) => {
-    const p = panel(['cprAnPintar', 'cprAnH', 'cprRico', 'cprAnAlDia', ...HELPERS], { CPR,
+  const pintar = (CPRA, d, CPR = { ...estado(), unidad: 'dentro', dentro: 2, dentroNombre: 'Dos' }) => {
+    const p = panel(['cprAnPintar', 'cprAnH', 'cprRico', 'cprAnAlDia', ...V1167_AN, ...HELPERS], { CPR,
       CPRA: { cat: { herramientas: [{ id: 'matriz', usa: ['base'], comoSeLee: [] }, { id: 'sinBase', usa: [], comoSeLee: [] }] }, tabla: false, ...CPRA },
-      stubs: { cprAnSelects() {}, cprKpisHtml: () => '', cprLeyHtml: () => '', toast() {}, cprClCargar: () => Promise.resolve({ ok: true }), cprChips() {}, cprAnBases() {}, cprCargarDatos() {} } });
+      stubs: { cprAnSelects() {}, cprKpisHtml: () => '', cprLeyHtml: () => '', toast() {}, cprClCargar: () => Promise.resolve({ ok: true }), cprChips() {}, cprAnBases() {},
+        cprCargarDatos() {}, cprUnidad() {}, cprUnidadBotones() {} } });
     p.cprAnPintar(d);
     return p;
   };
-  let p = pintar({ base: 'c:2' }, { id: 'matriz', svg: '', base: 'todos', unidad: 'clientes' });
-  assert.equal(p.CPRA.base, 'todos', 'la cuenta fue contra todos: el selector también');
+  // Mirando «Dos» por dentro, la respuesta dice que se comparó contra todos: «Dos» ya no está.
+  let p = pintar({ base: 'todos' }, { id: 'matriz', svg: '<svg>contra todos</svg>', base: 'todos', unidad: 'clientes' });
+  assert.equal(p.el('cpr-an-graf').innerHTML, '', 'la cuenta contra todos no se pinta con el nombre del cluster');
+  assert.equal(p.CPR.unidad, 'clusters');
+  assert.equal(p.CPR.dentro, null, 'no elige otro en silencio');
+  assert.equal(p.guardado.cpr_unidad, 'clusters');
+  assert.equal(p.CPRA.base, 'todos', '«Contra» de los clientes no se toca');
   await new Promise((res) => setTimeout(res, 0));
   const hechas = p.llamadas.map((x) => x[0]);
-  assert.ok(hechas.includes('toast') && /ya no existe/.test(p.llamadas.find((x) => x[0] === 'toast')[1]), 'se avisa');
-  assert.ok(hechas.includes('cprClCargar') && hechas.includes('cprAnBases') && hechas.includes('cprChips'), 'y se vuelve a leer la lista: ' + hechas);
+  assert.match(p.llamadas.find((x) => x[0] === 'toast')[1], /^El cluster «Dos» ya no existe \(lo borró otro usuario\): se pasa a «Comparar: Clusters»$/);
+  assert.deepEqual(hechas.filter((x) => ['cprClCargar', 'cprUnidad'].includes(x)), ['cprClCargar', 'cprUnidad'], 'se relee la lista y se pasa a clusters: ' + hechas);
+  assert.deepEqual(p.llamadas.find((x) => x[0] === 'cprUnidad'), ['cprUnidad', 'clusters']);
   // Si la herramienta no usa «Contra», el servidor dice «todos» a propósito: no es un borrado.
-  p = pintar({ base: 'c:2' }, { id: 'sinBase', svg: '', base: 'todos', unidad: 'clientes' });
-  assert.equal(p.CPRA.base, 'c:2');
+  p = pintar({ base: 'todos' }, { id: 'sinBase', svg: '', base: 'todos', unidad: 'clientes' });
+  assert.equal(p.CPR.unidad, 'dentro');
+  assert.equal(p.CPR.dentro, 2);
+  assert.deepEqual(p.llamadas.filter((x) => ['toast', 'cprClCargar'].includes(x[0])), []);
+  // Con la base del cluster de vuelta, todo sigue.
+  p = pintar({ base: 'todos' }, { id: 'matriz', svg: '<svg></svg>', base: 'c:2', unidad: 'clientes' });
+  assert.equal(p.CPR.unidad, 'dentro');
+  assert.equal(p.el('cpr-an-graf').innerHTML, '<svg></svg>');
   assert.deepEqual(p.llamadas.filter((x) => ['toast', 'cprClCargar'].includes(x[0])), []);
   // Igual con clusters: si uno elegido ya no está en lo que contestó el servidor, se relee la lista.
   p = pintar({ base: 'todos' }, { id: 'matriz', svg: '', base: 'todos', unidad: 'clusters', unidades: [{ clave: 'cl:1' }, { clave: 'cl:sin' }] }, estado());

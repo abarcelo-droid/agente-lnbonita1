@@ -915,7 +915,7 @@ test('adentro de un cluster («Sólo los del cluster X»): cada cliente contra l
   assert.ok(r.avisos.includes('Comparando **sólo entre los del cluster «Dos»**: 2 clientes que no están en el cluster no se comparan ni se muestran acá.'));
   // Un cluster con un solo cliente con remitos no tiene adentro con quién comparar: se dice así.
   const solo = correr(FC, { clusters: [{ id: 3, nombre: 'Solo', claves: ['A', 'ZZ'] }], base: 'c:3' });
-  assert.equal(solo.r.vacio.texto, 'El cluster «Solo» necesita al menos dos clientes con remitos en estas fechas para compararlos entre ellos. Elegí otro cluster, o compará contra todos.');
+  assert.equal(solo.r.vacio.texto, 'El cluster «Solo» necesita al menos dos clientes con remitos en estas fechas para compararlos entre ellos. Elegí otro cluster, o poné «Comparar: Clientes».');
   // Y el que no tiene con quién compararse adentro dice LA razón, no «nadie más»: en «Cuatro» =
   // {B, E}, E sólo llevó MELON y B sólo DAMASCO (A, C y D llevaron DAMASCO, pero son de afuera).
   const f2 = FC.concat(R({ cliente: 'E', familia: 'MELON', producto: 'JAULA', precio: 90 }));

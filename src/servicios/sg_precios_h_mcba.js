@@ -529,7 +529,7 @@ const mcba = {
     // todo está sin precio, que sería un motivo falso).
     if (d.base === 'elegidos' && !d.enCuenta) {
       const vacio = d.dentro ? { titulo: 'El cluster «' + d.dentro + '» no tiene clientes con remitos',
-        texto: 'Con «Contra: sólo los del cluster «' + d.dentro + '»» se compara a sus clientes entre ellos, y en lo que se está mirando ninguno tiene remitos. Probá con otras fechas, o compará contra «Todos los demás clientes».' }
+        texto: 'Adentro del cluster «' + d.dentro + '» se compara a sus clientes entre ellos, y en lo que se está mirando ninguno tiene remitos. Probá con otras fechas, o poné «Comparar: Clientes».' }
         : d.unidad === 'clusters' ? { titulo: 'No hay clusters elegidos para comparar',
           texto: 'Con «Contra: sólo los elegidos» se compara a los clusters elegidos entre ellos, y en lo que se está mirando ninguno tiene remitos. Elegí otros clusters arriba, o compará contra «Todos los demás».' }
           : { titulo: 'No hay clientes elegidos para comparar',
@@ -611,7 +611,7 @@ function textoSinComparar(d) {
   const nivel = d.cartera.nivel != null ? ' Contra el Mercado Central, ' + (d.afuera.length === 1 ? 'vendió' : 'la cartera vendió') + ' al '
     + fmtPct(d.cartera.nivel) + ' de la moda.' : '';
   if (d.base === 'elegidos' && d.afuera.length < 2) {
-    if (d.dentro) return 'El cluster «' + d.dentro + '» necesita al menos dos clientes con remitos en estas fechas para comparar a uno contra otro. Probá con más fechas, o compará contra «Todos los demás clientes».' + nivel;
+    if (d.dentro) return 'El cluster «' + d.dentro + '» necesita al menos dos clientes con remitos en estas fechas para comparar a uno contra otro. Probá con más fechas, o poné «Comparar: Clientes».' + nivel;
     if (d.unidad === 'clusters') return 'Comparando contra «Sólo los elegidos» hacen falta al menos dos clusters elegidos con remitos en estas fechas. Elegí más clusters arriba, o compará contra «Todos los demás».' + nivel;
     return 'Comparando contra «Sólo los clientes elegidos» hacen falta al menos dos clientes elegidos con remitos en estas fechas. Elegí más clientes arriba, o compará contra «Todos los demás clientes».' + nivel;
   }
