@@ -1614,3 +1614,133 @@ test('ficha de un cluster: de 320 a 1.120 px nada se sale', () => {
     }
   }
 });
+
+// ══ V1168: LA FICHA DE UN CLUSTER QUE NO ESTÁ ELEGIDO ARRIBA ═══════════════════════
+// Desde la V1168, con clusters entran sólo los elegidos arriba, y la ficha de un cluster se abre
+// igual aunque no lo esté: la base lo suma para mirarlo (opc.incluir, que pone correrHerramienta) y
+// entonces ctx.esSeguido lo cuenta. Con «Contra: sólo los clusters elegidos» a ése NO se lo compara,
+// como en la V1167: no es uno de los elegidos (ctx.esElegido), ni cuenta entre «los otros elegidos».
+//   FCF y CLF de arriba, y arriba Uno y «Sin cluster» (Dos, sacado). La base son los clientes de los
+//   elegidos: A y B (Uno) y D (Sin cluster); C, que sólo está en Dos, no cuenta.
+//   Ficha de Dos: no se compara. Comparado (lo que mostraba la V1168 sin esto) sería contra A y D:
+//     DAMASCO, B 1.000 contra (1.200 + 1.000) / 20 = 110 × 10 = 1.100; MELON, B + C 3.800 contra D
+//     200 × 20 = 4.000 → 4.800 / 5.100 = 94,1, y la nota hablaba de «los otros 2 clusters elegidos».
+//   Ficha de Uno (elegido): contra D, el único de la base que no está en Uno. DAMASCO, A + B 2.200
+//     contra D 100 × 20 = 2.000; MELON, B 2.000 contra D 200 × 10 = 2.000 → 4.200 / 4.000 = 105,0,
+//     +$ 200, contra 1 cliente. Los elegidos con remitos son Uno y Sin cluster: «el otro cluster elegido».
+test('V1168: la ficha de un cluster que no está elegido arriba, con «Contra: sólo los clusters elegidos», dice «No se lo compara»', async () => {
+  const CAT = await catalogo();
+  const pedido = { unidad: 'clusters', base: 'elegidos', clustersSel: ['1', 'sin'] };
+  const r = CAT.correrHerramienta('ficha', FCF, { ...pedido, cliente: 'cl:2' }, { clusters: CLF, ancho: 1000 });
+  assert.equal(r.vacio.titulo, 'No se lo compara');
+  assert.equal(r.vacio.texto, 'Se está comparando sólo entre los clusters elegidos, y este cluster no está entre ellos. Para verlo, elegilo arriba o elegí «Contra: todos los demás».');
+  assert.deepEqual(r.kpis.map((k) => k.t), ['Cluster de 2 clientes', 'Sin precio todavía'], 'sin índice ni plata');
+  assert.equal((r.tabla.match(/no se compara: no es uno de los clusters elegidos/g) || []).length, 2, 'DAMASCO y MELON, con su motivo');
+  assert.deepEqual(r.notas, []);
+  // Armado a mano: la base lo mira (esSeguido) pero no está elegido (esElegido).
+  const ctx = A.armarContexto(FCF, { unidad: 'clusters', clusters: CLF, base: 'elegidos', clustersSel: ['1', 'sin'], incluir: 'cl:2' });
+  assert.equal(ctx.esSeguido('cl:2'), true);
+  const d = FICHA.analizar(ctx, { cliente: 'cl:2' });
+  assert.equal(d.elegido, false);
+  assert.equal(d.seCompara, false);
+  assert.equal(d.general, null);
+  assert.equal(d.nElegidos, 2, 'Uno y Sin cluster: el de la ficha no es otro elegido');
+  // Uno, que sí está elegido, se compara contra D.
+  const u = FICHA.analizar(A.armarContexto(FCF, { unidad: 'clusters', clusters: CLF, base: 'elegidos', clustersSel: ['1', 'sin'], incluir: 'cl:1' }), { cliente: 'cl:1' });
+  assert.equal(u.seCompara, true);
+  cerca(u.general.indice, 4200 / 4000 * 100);
+  cerca(u.general.brecha, 200);
+  assert.equal(u.general.otros, 1);
+  const ru = CAT.correrHerramienta('ficha', FCF, { ...pedido, cliente: 'cl:1' }, { clusters: CLF, ancho: 1000 });
+  assert.equal(ru.vacio, null);
+  assert.ok(ru.notas.includes('**Contra sólo los clusters elegidos:** se lo compara con los clientes del otro cluster elegido que no están en él; los demás no cuentan.'), ru.notas.join(' | '));
+  // Con «Contra: todos» se lo compara aunque no esté elegido arriba (contra todos los de afuera).
+  const rt = CAT.correrHerramienta('ficha', FCF, { unidad: 'clusters', clustersSel: ['1', 'sin'], cliente: 'cl:2' }, { clusters: CLF, ancho: 1000 });
+  assert.equal(rt.vacio, null);
+  assert.equal(rt.kpis[0].t, 'Precio comparable');
+});
+
+// ══ V1168: CON «CONTRA: TODOS», LA FICHA DE UN CLUSTER NO DEPENDE DE LOS OTROS ELEGIDOS ARRIBA ═════
+// La ficha de un cluster lo compara contra los clientes de afuera de él, también los de un cluster
+// sacado arriba: elegir o sacar otros no cambia contra quién se lo compara, y tampoco su margen. El de
+// todos sus productos es el de la base (comparables(), que mide la casualidad de la cartera con todos
+// los clusters) y el de cada producto tiene como piso la casualidad por producto de TODOS los
+// clusters, los sacados también (ctx.conTodas()).
+//   Cuatro semanas de DAMASCO y de MELON. Súper = {A, B} paga siempre 110 el DAMASCO y 200 el MELON, y
+//   Mayoristas = {C, D}, 100 y 180: 10 bultos de cada uno por semana. Verdulerías = {E, F} también paga
+//   siempre lo mismo (E, 150 y 260; F, 80 y 150), pero sus dos clientes se turnan: en las semanas 1 y 3
+//   E lleva 30 bultos de DAMASCO y 10 de MELON, y F 10 y 30; en la 2 y la 4, al revés.
+//   Ficha de Mayoristas, contra A, B, E y F:
+//   · DAMASCO: 2.000 por semana contra (2.200 + 4.500 + 800) / 60 = 125 en las semanas 1 y 3 y
+//     (2.200 + 1.500 + 2.400) / 60 = 101,67 en la 2 y la 4 → 8.000 / 9.066,7 = 88,2, −$ 1.066,7.
+//   · MELON: 3.600 por semana contra (4.000 + 2.600 + 4.500) / 60 = 185 y (4.000 + 7.800 + 1.500) / 60
+//     = 221,67 → 14.400 / 16.266,7 = 88,5, −$ 1.866,7.
+//   · Todos sus productos: 22.400 / 25.333,3 = 88,4, −$ 2.933,3, firme.
+//   Con sólo Mayoristas arriba, con Súper y Mayoristas, o con sólo Súper (la ficha de Mayoristas se
+//   abre igual): lo mismo, margen incluido. Los dos productos «pueden ser casualidad»: su margen pasa
+//   de 100. Medido sólo con los clusters que se ven, el piso de cada producto se angostaba y los dos
+//   salían firmes.
+const TURNOS = [];
+for (let w = 0; w < 4; w++) {
+  const unoYtres = w % 2 === 0;   // las semanas 1 y 3
+  // [cliente, precio del DAMASCO, sus bultos, precio del MELON, sus bultos]
+  for (const [k, pd, qd, pm, qm] of [['A', 110, 10, 200, 10], ['B', 110, 10, 200, 10], ['C', 100, 10, 180, 10], ['D', 100, 10, 180, 10],
+    ['E', 150, unoYtres ? 30 : 10, 260, unoYtres ? 10 : 30], ['F', 80, unoYtres ? 10 : 30, 150, unoYtres ? 30 : 10]]) {
+    TURNOS.push(R({ cliente: k, fecha: sem(w), remito: k + w, precio: pd, cantidad: qd }),
+      R({ cliente: k, fecha: sem(w), remito: k + w, ...MELF, precio: pm, cantidad: qm }));
+  }
+}
+const CL_TURNOS = [{ id: 1, nombre: 'Súper', claves: ['A', 'B'] }, { id: 2, nombre: 'Mayoristas', claves: ['C', 'D'] },
+  { id: 3, nombre: 'Verdulerías', claves: ['E', 'F'] }];
+
+test('V1168: con «Contra: todos», la ficha de un cluster da lo mismo con o sin los otros elegidos arriba, margen incluido', async () => {
+  const CAT = await catalogo();
+  // Como la arma el catálogo: con clusters entran los elegidos arriba, y el de la ficha aunque no lo esté.
+  const ctxDe = (clustersSel) => A.armarContexto(TURNOS, { unidad: 'clusters', clusters: CL_TURNOS, clustersSel, incluir: 'cl:2' });
+  const fichaDe = (clustersSel) => FICHA.analizar(ctxDe(clustersSel), { cliente: 'cl:2' });
+  // Lo que se ve, pedido como lo pide el panel, sin la lista de clusters de la cabeza (lo único que
+  // tiene que cambiar).
+  const loQueSeVe = (clustersSel) => {
+    const { unidades, ...r } = CAT.correrHerramienta('ficha', TURNOS, { unidad: 'clusters', clustersSel, cliente: 'cl:2' }, { clusters: CL_TURNOS, ancho: 1000 });
+    return r;
+  };
+  const todos = fichaDe(undefined);
+  const dam = prodF(todos, 'DAMASCO'), mel = prodF(todos, 'MELON');
+  cerca(dam.indice, 8000 / (40 * (125 + 6100 / 60)) * 100);
+  cerca(dam.brecha, 8000 - 40 * (125 + 6100 / 60));
+  cerca(mel.indice, 14400 / (40 * (185 + 13300 / 60)) * 100);
+  cerca(mel.brecha, 14400 - 40 * (185 + 13300 / 60));
+  cerca(todos.general.indice, 22400 / (40 * (125 + 6100 / 60 + 185 + 13300 / 60)) * 100);
+  cerca(todos.general.brecha, 22400 - 40 * (125 + 6100 / 60 + 185 + 13300 / 60));
+  assert.equal(todos.general.otros, 4);
+  assert.equal(todos.general.firme, true);
+  assert.deepEqual([dam.firme, mel.firme], [false, false], 'los dos productos pueden ser casualidad');
+  const visto = loQueSeVe(undefined);
+  for (const sel of [['2'], ['1', '2'], ['1']]) {
+    const que = 'arriba ' + sel.map((x) => CL_TURNOS[x - 1].nombre).join(' y ');
+    const d = fichaDe(sel);
+    // Él entero (índice, plata, margen, contra cuántos) y cada producto (índice, plata, su precio y el de
+    // los demás, margen, poca base, firme): lo mismo.
+    assert.deepEqual(d.general, todos.general, que);
+    assert.deepEqual(d.productos, todos.productos, que);
+    // Y lo que se ve, entero: las fichas de arriba, el dibujo (con la rayita del margen), las notas y la
+    // tabla.
+    assert.deepEqual(loQueSeVe(sel), visto, que);
+  }
+  // Los datos sirven para esto: medido sólo con los que se ven (Súper y Mayoristas), el piso de cada
+  // producto es otro, y los dos productos quedan enteros abajo de 100: «firmes» sólo por haber sacado
+  // a Verdulerías.
+  const porProducto = (comp) => A.dispersion([...comp.values()].flatMap((o) => {
+    const g = new Map();
+    for (const c of o.celdas) g.set(c.item + '|' + c.env, (g.get(c.item + '|' + c.env) || []).concat([c]));
+    return [...g.values()];
+  }));
+  const ctx = ctxDe(['1', '2']);
+  const soloLosQueSeVen = A.pisoDeClientes(porProducto(A.comparables(ctx)), porProducto(A.comparables(ctx.comoClientes())));
+  for (const p of todos.productos) {
+    const cs = A.comparables(ctx).get('cl:2').celdas.filter((c) => c.item + '|' + c.env === p.key);
+    const antes = A.margenIndice(cs, { semilla: A.hashTexto('cl:2|' + p.key), sigma: soloLosQueSeVen });
+    assert.ok(antes.hi < 100, p.familia + ': medido sólo con los que se ven, salía firme');
+    assert.ok(p.ic.lo < 100 && p.ic.hi > 100, p.familia + ': con todos, puede ser casualidad');
+  }
+});

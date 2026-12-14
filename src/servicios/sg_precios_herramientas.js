@@ -93,9 +93,14 @@ export const SIN_CLUSTERS_TXT = {
 // Sólo valen las que la herramienta declara, y sólo con los valores que declara. Lo que no
 // viene o no se reconoce toma su valor por defecto: un parámetro raro en la dirección no
 // puede romper la cuenta.
-export function opcionesDe(h, q = {}) {
+// Un control que declara `unidades` (V1168) vale sólo comparando eso: con otra unidad la pantalla no
+// lo muestra y acá queda en su valor de oficio, para que no cambie una cuenta que nadie ve. Por
+// ejemplo «Clientes: Todos | Sólo los elegidos» de la matriz, que con clusters no tiene sentido:
+// desde la V1168 entran sólo los clusters elegidos.
+export function opcionesDe(h, q = {}, unidad = 'clientes') {
   const op = {};
   for (const c of h.controles || []) {
+    if (Array.isArray(c.unidades) && !c.unidades.includes(unidad)) { op[c.id] = c.def; continue; }
     const v = q[c.id] == null ? undefined : String(q[c.id]);
     if (c.tipo === 'seg' || c.tipo === 'select') {
       op[c.id] = (c.opciones || []).some((o) => String(o.v) === v) ? v : c.def;
@@ -132,8 +137,8 @@ export const AVISO_MOMENTO = {
 export function correrHerramienta(id, filas, pedido = {}, { ancho = 900, fuentes = {}, clusters = [], articulos = [] } = {}) {
   const h = herramienta(id);
   if (!h) return { error: 'No existe esa herramienta' };
-  const op = opcionesDe(h, pedido);
   const unidad = pedido.unidad === 'clusters' ? 'clusters' : 'clientes';
+  const op = opcionesDe(h, pedido, unidad);
   // Lo que la pantalla no muestra no puede cambiar la cuenta: «Comparar en» y «Contra» se esconden
   // en las herramientas que no los declaran en `usa` (cprAnCabeza), y ahí valen los de oficio (la
   // misma semana, contra todos). Si no, una herramienta que llama a comparables() sin decir la base
@@ -147,6 +152,8 @@ export function correrHerramienta(id, filas, pedido = {}, { ancho = 900, fuentes
     minOtros: pedido.minOtros, fuentes,
     raros: pedido.raros === 'dejar' ? 'dejar' : 'sacar',
     unidad, clusters, clustersSel: pedido.clustersSel,
+    // Con clusters entran sólo los elegidos (V1168): la ficha de un cluster lo mira aunque no lo esté.
+    incluir: h.id === 'ficha' && unidad === 'clusters' ? op.cliente : undefined,
     articulo: pedido.articulo, articulos,
   });
   const cabeza = {
@@ -158,7 +165,8 @@ export function correrHerramienta(id, filas, pedido = {}, { ancho = 900, fuentes
     articulo: ctx.articulo, articuloNoExiste: ctx.articuloNoExiste,
   };
   if (ctx.unidad === 'clusters') {
-    cabeza.unidades = ctx.unidades.map((u) => ({ clave: u, nombre: ctx.nombre(u), clientes: ctx.miembros(u).size, elegido: ctx.esSeguido(u) }));
+    // elegido: elegido arriba (V1168: el cluster que se suma para mirar su ficha no lo está).
+    cabeza.unidades = ctx.unidades.map((u) => ({ clave: u, nombre: ctx.nombre(u), clientes: ctx.miembros(u).size, elegido: (ctx.esElegido || ctx.esSeguido)(u) }));
     // Pedirle clusters a una herramienta que no los sabe hacer, o comparar clusters sin ninguno
     // armado: se dice, y no se corre nada.
     if (!unidadesDe(h).includes('clusters')) {
@@ -184,6 +192,13 @@ export function correrHerramienta(id, filas, pedido = {}, { ancho = 900, fuentes
   // preciso que decir sobre eso lo declara con `avisaMomento` y se encarga ella.
   const avMomento = (h.usa || []).includes('momento') && !h.avisaMomento ? AVISO_MOMENTO[ctx.momento] : null;
   if (avMomento) r.avisos = (r.avisos || []).concat(avMomento);
+  // Con clusters sacados y «Contra: sólo los clusters elegidos», la base se avisa en TODAS las que la
+  // usan (V1168). Antes la decía cada una al contar «N clusters no elegidos», que ya no hay. La que ya
+  // la dice con sus palabras (pareto, mcba) no la repite; la ficha la explica en sus notas.
+  if (ctx.avisoBase && usa.includes('base') && h.id !== 'ficha'
+    && !(r.avisos || []).some((a) => /sólo (?:entre|a) los clusters elegidos/.test(a))) {
+    r.avisos = [ctx.avisoBase].concat(r.avisos || []);
+  }
   // El mismo aviso dos veces (la herramienta y el catálogo) se dice una sola.
   if (r.avisos) r.avisos = [...new Set(r.avisos)];
   return { ...cabeza, ...r };

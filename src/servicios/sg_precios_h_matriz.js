@@ -55,6 +55,11 @@
 //     cuenta en CLIENTES DISTINTOS (cada cliente una vez), sobre el volumen de todos los clientes.
 // «Sólo los del cluster X» (base 'c:<id>') llega como «sólo los elegidos» con los clientes del
 // cluster como elegidos: las cuentas son las mismas, cambian los textos (ctx.baseTxt).
+// Desde la V1168 entran SÓLO los clusters elegidos arriba: el que se saca no es punto ni va a la tabla.
+// Con «Contra: sólo los clusters elegidos», cada uno se compara contra los clientes de los otros
+// elegidos que no están en él: lo dicen la nota y el aviso de la base (ctx.avisoBase, del catálogo).
+// Con un solo elegido, el vacío dice cómo salir (elegir más arriba) o la razón de ese cluster: «Armá
+// otro cluster» queda para cuando de verdad hay uno solo y no se sacó ninguno.
 
 import {
   comparables, porCliente, mediana, sumar, fmtNum, fmtPlata, fmtPlataCorta, fmtPct, fmtIndice,
@@ -143,6 +148,38 @@ function motivoAfuera(c, o, x, ctx, eje) {
   return 'sus bultos no se pueden valorizar';
 }
 
+// Contra quién se compara cada cluster, según «Contra» (V1168): con «todos los demás clientes», los
+// clientes de afuera de él; con «sólo los clusters elegidos», los de los otros clusters elegidos que no
+// están en él (ctx.otrosTxt). Es lo que dice el aviso de la base (ctx.avisoBase, lo pone el catálogo):
+// una nota que dijera «los de afuera» con la base acotada lo contradiría.
+const contraQuien = (d) => (d.baseRestringida && d.otrosTxt ? d.otrosTxt + ' que no están en él' : 'los clientes de afuera de él');
+
+// Por qué no hay ningún cluster para ubicar. Desde la V1168 entran sólo los clusters elegidos arriba, y
+// uno solo ya no quiere decir que haya un solo cluster armado. «Armá otro cluster» queda para cuando de
+// verdad es así: con uno solo y ninguno sacado. Si se sacaron: con «Contra: sólo los clusters elegidos»,
+// que necesita dos, elegir más arriba; con «Contra: todos», el que quedó se compara contra los clientes
+// de afuera, así que se dice SU razón (la misma de la tabla) o que no tiene remitos.
+function vacioDeClusters(d) {
+  if (d.nUnidades < 2 && !d.sacados) {
+    return 'Para comparar clusters hacen falta al menos dos clusters con remitos (los clientes que no están en ningún cluster cuentan como «Sin cluster»). Armá otro cluster, o probá con otras fechas.';
+  }
+  // Sin ninguno elegido con remitos se dice eso (abajo): comparar contra todos no lo arregla. Con dos
+  // elegidos y uno sin remitos, falta uno que tenga.
+  if (d.nUnidades === 1 && d.baseRestringida) {
+    return 'Con «Contra: sólo los clusters elegidos», cada cluster se compara contra los clientes de los otros clusters elegidos, así que hacen falta al menos dos elegidos con remitos en lo que se está mirando. '
+      + (d.nElegidos < 2 ? 'Elegí arriba al menos dos clusters' : 'Elegí arriba otro cluster que tenga remitos') + ', o compará contra todos los demás.';
+  }
+  if (d.nUnidades === 1 && d.afuera.length === 1) {
+    return '«' + d.afuera[0].nombre + '» tiene remitos, pero no se puede ubicar: ' + d.afuera[0].motivo + '. Probá con «el mismo mes» o con más fechas, o agregá arriba otro cluster.';
+  }
+  if (d.nUnidades === 0) {
+    return (d.nElegidos > 1 ? 'Los ' + d.nElegidos + ' clusters elegidos arriba no tienen' : 'El cluster elegido arriba no tiene')
+      + ' remitos en lo que se está mirando. Probá con otras fechas, o agregá arriba otro cluster.';
+  }
+  return 'Hay ' + uN(d, d.afuera.length) + ' con remitos, pero ninguno se puede comparar: o está todo sin precio todavía, o '
+    + (d.ningunOtroTxt || 'nadie de afuera del cluster') + ' llevó lo mismo en el mismo momento. Probá con «el mismo mes» o con más fechas.';
+}
+
 const matriz = {
   id: 'matriz',
   titulo: 'Matriz volumen × precio',
@@ -165,7 +202,9 @@ const matriz = {
   controles: [
     { id: 'ejeX', t: 'Volumen en', tipo: 'seg', def: 'valor', opciones: [{ v: 'valor', t: 'Valorizado' }, { v: 'kg', t: 'Kilos' }, { v: 'bultos', t: 'Bultos' }] },
     { id: 'corte', t: 'Línea del volumen', tipo: 'seg', def: 'mediana', opciones: [{ v: 'mediana', t: 'Mediana' }, { v: 'pareto', t: '80% del volumen' }] },
-    { id: 'quienes', t: 'Clientes', tipo: 'seg', def: 'todos', opciones: [{ v: 'todos', t: 'Todos' }, { v: 'elegidos', t: 'Sólo los elegidos' }] },
+    // Sólo comparando clientes (V1168): con clusters entran sólo los elegidos arriba, así que «Sólo los
+    // elegidos» no cambiaría nada. La pantalla no lo muestra y opcionesDe lo deja en «todos».
+    { id: 'quienes', t: 'Clientes', tipo: 'seg', def: 'todos', unidades: ['clientes'], opciones: [{ v: 'todos', t: 'Todos' }, { v: 'elegidos', t: 'Sólo los elegidos' }] },
     { id: 'margen', t: 'Margen de error', tipo: 'seg', def: 'no', opciones: [{ v: 'no', t: 'No' }, { v: 'si', t: 'Mostrar' }] },
     { id: 'tendencia', t: 'Tendencia', tipo: 'seg', def: 'no', opciones: [{ v: 'no', t: 'No' }, { v: 'si', t: 'Mostrar' }] },
   ],
@@ -243,6 +282,9 @@ const matriz = {
       // Lo que se compara y contra quién, para los textos (dibujar no recibe siempre el ctx).
       unidad: ctx.unidad, baseRestringida: ctx.baseRestringida, baseTxt: ctx.baseTxt,
       baseCluster: ctx.baseCluster ? ctx.baseCluster.nombre : null,
+      // Con clusters (V1168) entran sólo los elegidos arriba: cuántos se sacaron (con uno solo, la salida
+      // es elegir más arriba y no armar otro cluster) y contra quién se compara cada uno con esta base.
+      sacados: (ctx.sacados || []).length, otrosTxt: ctx.otrosTxt, ningunOtroTxt: ctx.ningunOtroTxt,
       nUnidades: todos.length,
       nElegidosConRemitos: todos.filter((c) => ctx.esSeguido(c.clave)).length,
       compartidos: compartidos.size,
@@ -256,11 +298,7 @@ const matriz = {
   dibujar(d, { ancho = 900, op = {} } = {}) {
     const E = EJES[d.eje] || EJES.valor;
     if (!d.puntos.length) {
-      if (d.unidad === 'clusters') {
-        return sinDatos('No hay clusters para ubicar', d.nUnidades < 2
-          ? 'Para comparar clusters hacen falta al menos dos clusters con remitos (los clientes que no están en ningún cluster cuentan como «Sin cluster»). Armá otro cluster, o probá con otras fechas.'
-          : 'Hay ' + uN(d, d.afuera.length) + ' con remitos, pero ninguno se puede comparar: o está todo sin precio todavía, o nadie de afuera del cluster llevó lo mismo en el mismo momento. Probá con «el mismo mes» o con más fechas.');
-      }
+      if (d.unidad === 'clusters') return sinDatos('No hay clusters para ubicar', vacioDeClusters(d));
       if (d.baseCluster && d.nElegidosConRemitos < 2) {
         return sinDatos('No hay con quién comparar adentro del cluster',
           'El cluster «' + d.baseCluster + '» necesita al menos dos clientes con remitos en lo que se está mirando para comparar a sus clientes entre ellos.');
@@ -464,12 +502,10 @@ const matriz = {
 
     // ── Lo que hay que saber ──
     const avisos = [];
-    if (d.soloElegidos && d.noElegidos > 0) {
-      if (d.unidad === 'clusters') {
-        avisos.push(d.baseRestringida
-          ? 'Se compara **sólo contra los clusters elegidos**: en la matriz están ellos solos, cada uno contra los clientes de los otros clusters elegidos. ' + (d.noElegidos === 1 ? 'El otro cluster no entra.' : 'Los otros ' + fmtNum(d.noElegidos) + ' clusters no entran.')
-          : 'Se muestran **sólo los clusters elegidos**, cada uno contra todos los clientes de afuera de él.');
-      } else if (d.baseCluster) {
+    // Con clusters no hay «no elegidos» desde la V1168 (entran sólo los elegidos arriba): la base acotada
+    // con clusters sacados la avisa el catálogo, igual en todas las herramientas (ctx.avisoBase).
+    if (d.soloElegidos && d.noElegidos > 0 && d.unidad !== 'clusters') {
+      if (d.baseCluster) {
         avisos.push('Se compara **sólo contra ' + d.baseTxt + '**: en la matriz están sus clientes solos, cada uno contra los otros del cluster. ' + (d.noElegidos === 1 ? 'El otro cliente no entra' : 'Los otros ' + fmtNum(d.noElegidos) + ' clientes no entran') + '; la línea del volumen igual los cuenta, para que el cuadrante no cambie.');
       } else {
         avisos.push(d.baseRestringida
@@ -479,7 +515,7 @@ const matriz = {
     }
     if (d.unidad === 'clusters' && d.compartidos > 0) {
       avisos.push((d.compartidos === 1 ? '**1 cliente está** en más de un cluster del dibujo: su volumen cuenta' : '**' + fmtNum(d.compartidos) + ' clientes están** en más de un cluster del dibujo: el volumen de cada uno cuenta')
-        + ' en todos sus clusters, así que los volúmenes de los clusters no suman el total. En el precio, cada cluster se compara sólo contra los clientes de afuera de él.');
+        + ' en todos sus clusters, así que los volúmenes de los clusters no suman el total. En el precio, cada cluster se compara sólo contra ' + contraQuien(d) + '.');
     }
     if ((d.eje === 'bultos' || d.eje === 'kg') && d.familias > 1) {
       avisos.push('Se están sumando **' + (d.eje === 'kg' ? 'kilos' : 'bultos') + ' de ' + d.familias + ' familias distintas**: '
@@ -501,7 +537,7 @@ const matriz = {
         + ' puntos ' + (b < 0 ? 'menos' : 'más') + '. ' + (b < -1 ? 'Hay un descuento por volumen, aunque nadie lo haya escrito.' : b > 1 ? 'Los grandes pagan MÁS: el volumen no está comprando descuento.' : 'El volumen casi no cambia el precio.'));
     }
     if (d.unidad === 'clusters') {
-      notas.push('**Clusters:** cada punto es un cluster. Su volumen es el de sus clientes juntos y su precio se compara contra los clientes de afuera de él. La línea del volumen parte a los ' + uN(d, d.nClientes) + ' del dibujo.');
+      notas.push('**Clusters:** cada punto es un cluster. Su volumen es el de sus clientes juntos y su precio se compara contra ' + contraQuien(d) + '. La línea del volumen parte a los ' + uN(d, d.nClientes) + ' del dibujo.');
     }
     for (const k of ORDEN) if (d.por[k].n) notas.push('**' + CUADRANTES[k].t + ':** ' + CUADRANTES[k].d);
     const leyenda = [

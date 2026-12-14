@@ -233,3 +233,193 @@ test('la nota de la tendencia habla de clusters cuando se comparan clusters', ()
   const dc = MATRIZ.analizar(A.armarContexto(filas), op);
   assert.match(MATRIZ.dibujar(dc, { ancho: 900, op }).notas.join('\n'), /cuando un cliente lleva diez veces más/);
 });
+
+// ══ V1168: CON CLUSTERS ENTRAN SÓLO LOS ELEGIDOS ARRIBA ═════════════════════════════
+// Pablo, 13/12/2026: «saqué unos cluster arriba pero no me los saca del gráfico de abajo». Desde la V1168 el
+// cluster que se saca no es un punto. Lo que se clava acá: con «Contra: sólo los clusters elegidos» los textos
+// dicen contra quién se compara de verdad; con un solo elegido, el vacío dice cómo salir; y el control
+// «Clientes: Todos | Sólo los elegidos» no corre con clusters.
+// Uno = {A, B}, Dos = {B, C} (B está en los dos) y Tres = {D}: nadie queda sin cluster.
+const UDT = [{ id: 1, nombre: 'Uno', claves: ['A', 'B'] }, { id: 2, nombre: 'Dos', claves: ['B', 'C'] }, { id: 3, nombre: 'Tres', claves: ['D'] }];
+// Todo lo que se lee de una respuesta.
+const textos = (r) => [r.svg, r.tabla, ...r.avisos, ...r.notas, ...r.kpis.flatMap((k) => [k.t, k.v, k.s]), ...r.leyenda.map((l) => l.t),
+  ...(r.vacio ? [r.vacio.titulo, r.vacio.texto] : [])].join('\n');
+
+test('con «Contra: sólo los clusters elegidos» y un cluster sacado, la nota y el aviso del compartido dicen contra quién se compara: los otros clusters elegidos, no «los de afuera» (V1168)', async () => {
+  const CAT = await catalogo();
+  // Elegidos Uno y Dos; Tres (D) sacado. La base son los clientes de los elegidos: A, B y C.
+  //   Uno (A y B): 2.200 por 20 bultos = 110 el bulto; los de la base que no están en Uno: C, a 80 → 137,5.
+  //   Dos (B y C): 1.800 / 20 = 90; los de la base que no están en Dos: A, a 120 → 75.
+  const ctx = conClusters(CUATRO, UDT, { base: 'elegidos', clustersSel: ['1', '2'] });
+  const d = MATRIZ.analizar(ctx, OP);
+  cerca(por(d)['cl:1'].indice, 110 / 80 * 100);
+  cerca(por(d)['cl:2'].indice, 90 / 120 * 100);
+  const pedido = { unidad: 'clusters', base: 'elegidos', clustersSel: ['1', '2'], ejeX: 'bultos' };
+  const r = CAT.correrHerramienta('matriz', CUATRO, pedido, { clusters: UDT });
+  // El aviso de la base lo pone el catálogo, una vez; la nota y el aviso del compartido dicen lo mismo.
+  assert.equal(r.avisos.filter((a) => a === ctx.avisoBase).length, 1, r.avisos.join(' | '));
+  assert.ok(r.notas.includes('**Clusters:** cada punto es un cluster. Su volumen es el de sus clientes juntos y su precio se compara contra los clientes de los otros clusters elegidos que no están en él. La línea del volumen parte a los 2 clusters del dibujo.'), r.notas.join(' | '));
+  assert.ok(r.avisos.some((a) => a.startsWith('**1 cliente está** en más de un cluster del dibujo')
+    && a.endsWith('En el precio, cada cluster se compara sólo contra los clientes de los otros clusters elegidos que no están en él.')), r.avisos.join(' | '));
+  assert.ok(!/afuera de él|afuera del cluster/.test(textos(r)), 'con la base acotada, nada dice «los de afuera»');
+  assert.ok(!/cl:3|Tres/.test(textos(r)), 'el sacado no aparece');
+  // Contra todos, con la misma elección: «los de afuera», como siempre, y sin aviso de la base. D (de Tres,
+  // sacado) sigue entre los de afuera de cada uno, así que sacar a Tres no cambia a Uno ni a Dos:
+  //   Uno contra C y D: 1.800 / 20 = 90 → 122,2.   Dos contra A y D: 2.200 / 20 = 110 → 81,8.
+  const t = CAT.correrHerramienta('matriz', CUATRO, { ...pedido, base: 'todos' }, { clusters: UDT });
+  assert.ok(t.notas.some((n) => n.includes('su precio se compara contra los clientes de afuera de él.')), t.notas.join(' | '));
+  assert.ok(t.avisos.some((a) => a.endsWith('En el precio, cada cluster se compara sólo contra los clientes de afuera de él.')), t.avisos.join(' | '));
+  assert.ok(!t.avisos.some((a) => /sólo entre los clusters elegidos/.test(a)));
+  const dt = MATRIZ.analizar(conClusters(CUATRO, UDT, { clustersSel: ['1', '2'] }), OP);
+  const dTodos = MATRIZ.analizar(conClusters(CUATRO, UDT), OP);
+  cerca(por(dt)['cl:1'].indice, 110 / 90 * 100);
+  cerca(por(dt)['cl:2'].indice, 90 / 110 * 100);
+  cerca(por(dTodos)['cl:1'].indice, por(dt)['cl:1'].indice);
+  cerca(por(dTodos)['cl:2'].indice, por(dt)['cl:2'].indice);
+});
+
+test('con un solo cluster elegido arriba, el vacío dice cómo salir: elegir más arriba, o la razón de ese cluster; «Armá otro cluster» sólo si de verdad hay uno solo (V1168)', () => {
+  // Uno = {A, B}, Dos = {C}; D no está en ninguno. Arriba queda sólo Uno: Dos y «Sin cluster», sacados.
+  const UD = [{ id: 1, nombre: 'Uno', claves: ['A', 'B'] }, { id: 2, nombre: 'Dos', claves: ['C'] }];
+  const vacio = (filas, clusters, opc) => MATRIZ.dibujar(MATRIZ.analizar(conClusters(filas, clusters, opc), OP), { ancho: 900, op: OP }).vacio;
+  // 1) Contra sólo los clusters elegidos: la base son A y B, los dos de Uno, y Uno no tiene contra quién.
+  const v1 = vacio(CUATRO, UD, { base: 'elegidos', clustersSel: ['1'] });
+  assert.equal(v1.titulo, 'No hay clusters para ubicar');
+  assert.equal(v1.texto, 'Con «Contra: sólo los clusters elegidos», cada cluster se compara contra los clientes de los otros clusters elegidos, así que hacen falta al menos dos elegidos con remitos en lo que se está mirando. Elegí arriba al menos dos clusters, o compará contra todos los demás.');
+  //    Y la salida es de verdad: contra todos, Uno (2.200 / 20 = 110) va contra C y D (1.800 / 20 = 90) → 122,2.
+  const t = MATRIZ.analizar(conClusters(CUATRO, UD, { clustersSel: ['1'] }), OP);
+  assert.deepEqual(t.puntos.map((p) => p.clave), ['cl:1']);
+  cerca(t.puntos[0].indice, 110 / 90 * 100);
+  // 2) Contra todos, pero los clientes de Uno llevaron KIWI, que nadie de afuera llevó: la razón de Uno.
+  const kiwi = [R({ cliente: 'A', familia: 'KIWI', producto: 'K', precio: 120 }), R({ cliente: 'B', familia: 'KIWI', producto: 'K', precio: 100 }),
+    R({ cliente: 'C', precio: 80 }), R({ cliente: 'D', precio: 100 })];
+  const v2 = vacio(kiwi, UD, { clustersSel: ['1'] });
+  assert.equal(v2.texto, '«Uno» tiene remitos, pero no se puede ubicar: nadie de afuera del cluster llevó lo mismo la misma semana. Probá con «el mismo mes» o con más fechas, o agregá arriba otro cluster.');
+  //    Agregando a Dos arriba hay matriz: Dos (C, 80) contra D (100) → 80, y Uno va a la tabla con su razón.
+  const conDos = MATRIZ.analizar(conClusters(kiwi, UD, { clustersSel: ['1', '2'] }), OP);
+  assert.deepEqual(conDos.puntos.map((p) => p.clave), ['cl:2']);
+  cerca(conDos.puntos[0].indice, 80);
+  assert.deepEqual(conDos.afuera.map((a) => [a.clave, a.motivo]), [['cl:1', 'nadie de afuera del cluster llevó lo mismo la misma semana']]);
+  // 3) El único elegido no tiene remitos en lo que se mira: Tres = {Z}, que no compró nada.
+  const v3 = vacio(CUATRO, UD.concat({ id: 3, nombre: 'Tres', claves: ['Z'] }), { clustersSel: ['3'] });
+  assert.equal(v3.texto, 'El cluster elegido arriba no tiene remitos en lo que se está mirando. Probá con otras fechas, o agregá arriba otro cluster.');
+  // Ninguno manda a armar un cluster que ya existe, ni nombra a los sacados.
+  for (const v of [v1, v2, v3]) assert.ok(!/Armá otro cluster|«Dos»|Sin cluster/.test(v.texto), v.texto);
+  assert.ok(!/«Uno»/.test(v3.texto));
+  // 4) Con dos elegidos y sin nada en común entre ellos, la razón también es la de la base. Uno = {A} (KIWI) y
+  //    Dos = {C} (DAMASCO), contra sólo los clusters elegidos: la base son A y C, y ninguno llevó lo del otro.
+  //    («Sin cluster», con B y D, no está elegido arriba: con «Contra: todos», A sí tendría contra quién, B.)
+  const v4 = vacio(kiwi, [{ id: 1, nombre: 'Uno', claves: ['A'] }, { id: 2, nombre: 'Dos', claves: ['C'] }], { base: 'elegidos', clustersSel: ['1', '2'] });
+  assert.equal(v4.texto, 'Hay 2 clusters con remitos, pero ninguno se puede comparar: o está todo sin precio todavía, o nadie de los otros clusters elegidos llevó lo mismo en el mismo momento. Probá con «el mismo mes» o con más fechas.');
+  // 5) De verdad uno solo y nada sacado: ahí sí, «Armá otro cluster», con las dos bases.
+  for (const base of ['todos', 'elegidos']) {
+    const v = vacio(CUATRO, [{ id: 1, nombre: 'Todos', claves: ['A', 'B', 'C', 'D'] }], { base });
+    assert.equal(v.texto, 'Para comparar clusters hacen falta al menos dos clusters con remitos (los clientes que no están en ningún cluster cuentan como «Sin cluster»). Armá otro cluster, o probá con otras fechas.');
+  }
+});
+
+test('con clusters, el control «Clientes: Todos | Sólo los elegidos» no corre: el catálogo lo deja en «todos» y la matriz da lo mismo (V1168)', async () => {
+  // Con clusters entran sólo los elegidos arriba: «Sólo los elegidos» no tendría a quién sacar. El control
+  // declara unidades: ['clientes'] (la pantalla no lo muestra) y correrHerramienta lo deja en «todos».
+  const CAT = await catalogo();
+  const pedido = { unidad: 'clusters', clustersSel: ['1', '2'], ejeX: 'bultos' };
+  const eleg = CAT.correrHerramienta('matriz', CUATRO, { ...pedido, quienes: 'elegidos' }, { clusters: UDT });
+  const todos = CAT.correrHerramienta('matriz', CUATRO, { ...pedido, quienes: 'todos' }, { clusters: UDT });
+  assert.equal(eleg.op.quienes, 'todos');
+  assert.deepEqual(eleg, todos, 'la respuesta no depende del control');
+  assert.deepEqual(eleg.unidades.map((u) => u.clave), ['cl:1', 'cl:2']);
+  // Comparando clientes el control sigue andando: con A y B elegidos, sólo ellos son puntos.
+  //   A (120) contra B, C y D: 2.800 / 30 = 93,3 → 128,6.   B (100) contra A, C y D: 3.000 / 30 = 100 → 100.
+  const c = CAT.correrHerramienta('matriz', CUATRO, { quienes: 'elegidos', seguidos: ['A', 'B'], ejeX: 'bultos' });
+  assert.equal(c.op.quienes, 'elegidos');
+  assert.deepEqual([...new Set([...c.svg.matchAll(/data-clave="([^"]+)"/g)].map((m) => m[1]))].sort(), ['A', 'B']);
+  const dc = MATRIZ.analizar(A.armarContexto(CUATRO, { seguidos: ['A', 'B'] }), { ...OP, quienes: 'elegidos' });
+  cerca(por(dc).A.indice, 120 / (2800 / 30) * 100);
+  cerca(por(dc).B.indice, 100);
+  assert.equal(dc.noElegidos, 2);
+});
+
+test('con dos clusters elegidos y uno sin remitos, el vacío pide otro que tenga remitos, no «al menos dos»; y sin ninguno con remitos, no pide comparar contra todos (V1168)', () => {
+  // Uno = {A, B}, Dos = {Z} (Z no compró nada) y Tres = {C, D}. Arriba quedan Uno y Dos; Tres, que tiene remitos, sacado.
+  const UZT = [{ id: 1, nombre: 'Uno', claves: ['A', 'B'] }, { id: 2, nombre: 'Dos', claves: ['Z'] }, { id: 3, nombre: 'Tres', claves: ['C', 'D'] }];
+  const vacio = (clusters, opc) => MATRIZ.dibujar(MATRIZ.analizar(conClusters(CUATRO, clusters, opc), OP), { ancho: 900, op: OP }).vacio;
+  // 1) Contra sólo los clusters elegidos, la base son A y B, los dos de Uno: Uno no tiene contra quién, y Dos no tiene
+  //    remitos. Elegidos ya hay dos: lo que falta es uno que tenga remitos, no «al menos dos».
+  const v1 = vacio(UZT, { base: 'elegidos', clustersSel: ['1', '2'] });
+  assert.equal(v1.titulo, 'No hay clusters para ubicar');
+  assert.equal(v1.texto, 'Con «Contra: sólo los clusters elegidos», cada cluster se compara contra los clientes de los otros clusters elegidos, así que hacen falta al menos dos elegidos con remitos en lo que se está mirando. Elegí arriba otro cluster que tenga remitos, o compará contra todos los demás.');
+  assert.ok(!/al menos dos clusters/.test(v1.texto), v1.texto);
+  //    Las dos salidas son de verdad. Eligiendo también a Tres: Uno (2.200 / 20 = 110) contra C y D (1.800 / 20 = 90)
+  //    → 122,2, y Tres contra A y B → 81,8. Contra todos, con Uno y Dos: Uno contra C y D, que son de Tres → 122,2.
+  const conTres = MATRIZ.analizar(conClusters(CUATRO, UZT, { base: 'elegidos', clustersSel: ['1', '2', '3'] }), OP);
+  assert.deepEqual(conTres.puntos.map((p) => p.clave), ['cl:1', 'cl:3']);
+  cerca(por(conTres)['cl:1'].indice, 110 / 90 * 100);
+  cerca(por(conTres)['cl:3'].indice, 90 / 110 * 100);
+  const contraTodos = MATRIZ.analizar(conClusters(CUATRO, UZT, { clustersSel: ['1', '2'] }), OP);
+  assert.deepEqual(contraTodos.puntos.map((p) => p.clave), ['cl:1']);
+  cerca(contraTodos.puntos[0].indice, 110 / 90 * 100);
+  // 2) Lo elegido no tiene remitos: Dos solo, o Dos y Cuatro = {Y}, que tampoco compró. Se dice eso, y no se pide
+  //    comparar contra todos: con eso tampoco tendrían remitos.
+  const v2 = vacio(UZT, { base: 'elegidos', clustersSel: ['2'] });
+  assert.equal(v2.texto, 'El cluster elegido arriba no tiene remitos en lo que se está mirando. Probá con otras fechas, o agregá arriba otro cluster.');
+  const v3 = vacio(UZT.concat({ id: 4, nombre: 'Cuatro', claves: ['Y'] }), { base: 'elegidos', clustersSel: ['2', '4'] });
+  assert.equal(v3.texto, 'Los 2 clusters elegidos arriba no tienen remitos en lo que se está mirando. Probá con otras fechas, o agregá arriba otro cluster.');
+  for (const v of [v2, v3]) assert.ok(!/compará contra todos/.test(v.texto), v.texto);
+  // Ninguno manda a armar un cluster que ya existe, ni nombra al sacado.
+  for (const v of [v1, v2, v3]) assert.ok(!/Armá otro cluster|Tres/.test(v.texto), v.texto);
+});
+
+test('con «Contra: todos», sacar un cluster de arriba no le cambia el margen ni lo firme a los que quedan; la línea del volumen sí, porque es de los que se ven (V1168)', () => {
+  // Uno = {A}, Dos = {B} y Tres = {C1, C2}. Ocho semanas del mismo producto: A lleva 60 bultos por semana a 104 y B, 40 a
+  // 100; C1 lleva 10 a 125 la primera semana, la tercera, la quinta y la séptima, y C2, 10 a 80 las otras cuatro.
+  //   Uno contra B y C: (4.000 + 1.250) / 50 = 105 las semanas de C1 y (4.000 + 800) / 50 = 96 las de C2 → 208 / 201 = 103,5.
+  //   Dos contra A y C: (6.240 + 1.250) / 70 = 107 y (6.240 + 800) / 70 = 100,6 → 200 / 207,6 = 96,4.
+  //   Tres contra A y B: (6.240 + 4.000) / 100 = 102,4 → 205 / 204,8 = 100,1.
+  // Cada cliente paga siempre lo mismo, pero Tres salta de 125 a 80 según cuál de los dos compró: la casualidad de los tres
+  // clusters es 0,083 por semana; la de Uno y Dos solos, 0,042 (y la de los clientes, que es el piso, 0,041).
+  // Contra todos, sacar a Tres no cambia contra quién se compara Uno ni Dos (C1 y C2 siguen entre los de afuera), y la
+  // casualidad sigue siendo la de los tres: el mismo margen, y ninguno firme (Uno de 99,1 a 108,1; Dos de 92,7 a 100,2).
+  const lunes = (i) => new Date(Date.UTC(2026, 6, 6 + 7 * i)).toISOString().slice(0, 10);   // 6/7/2026 es lunes
+  const f = [];
+  for (let w = 0; w < 8; w++) {
+    f.push(R({ cliente: 'A', fecha: lunes(w), cantidad: 60, precio: 104, remito: 'a' + w }));
+    f.push(R({ cliente: 'B', fecha: lunes(w), cantidad: 40, precio: 100, remito: 'b' + w }));
+    f.push(R(w % 2 ? { cliente: 'C2', fecha: lunes(w), cantidad: 10, precio: 80, remito: 'c' + w }
+      : { cliente: 'C1', fecha: lunes(w), cantidad: 10, precio: 125, remito: 'c' + w }));
+  }
+  const UDT1 = [{ id: 1, nombre: 'Uno', claves: ['A'] }, { id: 2, nombre: 'Dos', claves: ['B'] }, { id: 3, nombre: 'Tres', claves: ['C1', 'C2'] }];
+  const ctxT = conClusters(f, UDT1), ctxS = conClusters(f, UDT1, { clustersSel: ['1', '2'] });
+  const dT = MATRIZ.analizar(ctxT, OP), dS = MATRIZ.analizar(ctxS, OP);
+  assert.deepEqual(dS.puntos.map((p) => p.clave), ['cl:1', 'cl:2']);
+  cerca(por(dT)['cl:1'].indice, 208 / 201 * 100);
+  cerca(por(dT)['cl:2'].indice, 200 / (107 + 7040 / 70) * 100);
+  cerca(por(dT)['cl:3'].indice, 205 / 204.8 * 100);
+  for (const p of dS.puntos) {
+    const t = por(dT)[p.clave];
+    cerca(p.indice, t.indice);
+    cerca(p.ic.lo, t.ic.lo);
+    cerca(p.ic.hi, t.ic.hi);
+    assert.equal(p.firme, t.firme, p.clave);
+    assert.equal(p.firme, false, p.clave + ': su margen cruza el 100');
+  }
+  cerca(por(dS)['cl:1'].ic.lo, 99.07, 0.01);
+  cerca(por(dS)['cl:2'].ic.hi, 100.2, 0.01);
+  cerca(A.comparables(ctxS).dispersion.ventanas, A.comparables(ctxT).dispersion.ventanas);
+  // Los datos discriminan: medida sólo con los que se ven (Uno y Dos), la casualidad daría 0,042 en vez de 0,083, y los
+  // dos saldrían firmes (Uno de 100,2 a 107,1; Dos de 93,9 a 98,8) sin que nada de ellos haya cambiado.
+  const vieja = A.pisoDeClientes(A.dispersion(dS.puntos.map((p) => p.celdas)), A.comparables(ctxS.comoClientes()).dispersion);
+  cerca(vieja.ventanas, 0.0425, 5e-4);
+  cerca(A.comparables(ctxT).dispersion.ventanas, 0.0827, 5e-4);
+  for (const p of dS.puntos) {
+    const ic = A.margenIndice(p.celdas, { semilla: A.hashTexto(p.clave), sigma: vieja });
+    assert.ok(ic.lo > 100 || ic.hi < 100, p.clave + ' saldría firme: ' + ic.lo + ' a ' + ic.hi);
+  }
+  // La línea del volumen, en cambio, se calcula entre los que se ven. Con los tres, la mediana de {480, 320, 80} bultos =
+  // 320, y Dos (320) queda del lado de los grandes: «Negociar». Sin Tres, la de {480, 320} = 400, y Dos pasa a «Revisar».
+  assert.equal(dT.corteX, 320);
+  assert.equal(dS.corteX, 400);
+  assert.deepEqual([dT.nClientes, dS.nClientes], [3, 2]);
+  assert.equal(por(dT)['cl:2'].cuadrante, 'negociar');
+  assert.equal(por(dS)['cl:2'].cuadrante, 'revisar');
+  assert.equal(por(dS)['cl:1'].cuadrante, 'cuidar');
+});

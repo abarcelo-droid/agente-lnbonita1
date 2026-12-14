@@ -136,11 +136,18 @@ test('con clusters y «sólo los elegidos», la base son los clientes de los clu
 
 test('una unidad que está a medias en la base: se le resta sólo lo suyo que está en la base', () => {
   // Se elige el cluster 1 = {A, B}; el 2 = {B, C} no está elegido. La base: A y B (2.200 por 20).
-  // Si una herramienta pregunta por el 2 (una ficha, por ejemplo): lo suyo en la base es sólo B,
-  // así que los demás son A = $ 120, un cliente. Restarle también C (que no está en el total)
-  // daría (2.200 − 1.800) / 0 → nada.
-  const ctx = ctxCl(CUATRO, [{ id: 1, nombre: 'Uno', claves: ['A', 'B'] }, { id: 2, nombre: 'Dos', claves: ['B', 'C'] }],
-    { base: 'elegidos', clustersSel: [1] });
+  // Desde la V1168 un cluster sin elegir no es una unidad (no entra); lo es si se lo pide igual, que
+  // es lo que hace la ficha de un cluster (opc.incluir). Lo suyo en la base es sólo B, así que los
+  // demás son A = $ 120, un cliente. Restarle también C (que no está en el total) daría
+  // (2.200 − 1.800) / 0 → nada. Y pedirlo no agranda la base: C sigue afuera del total.
+  const clusters = [{ id: 1, nombre: 'Uno', claves: ['A', 'B'] }, { id: 2, nombre: 'Dos', claves: ['B', 'C'] }];
+  const sinPedir = ctxCl(CUATRO, clusters, { base: 'elegidos', clustersSel: [1] });
+  assert.deepEqual(sinPedir.unidades, ['cl:1'], 'el 2 no está elegido: no entra');
+  assert.deepEqual(sinPedir.unidadesDe('C'), [], 'C sólo está en el 2: no suma a ninguna unidad, y no es «Sin cluster»');
+  assert.equal([...A.celdas(sinPedir).values()][0].cli.has('cl:2'), false);
+  const ctx = ctxCl(CUATRO, clusters, { base: 'elegidos', clustersSel: [1], incluir: 'cl:2' });
+  assert.deepEqual(ctx.unidades, ['cl:1', 'cl:2']);
+  assert.equal(ctx.enBase('C'), false, 'el incluido para su ficha no agranda la base');
   const cel = [...A.celdas(ctx).values()][0];
   assert.deepEqual(cel.tot, { q: 20, qP: 20, imp: 2200, nP: 2 });
   const ref = A.referenciaEnCelda(cel, 'cl:2');
@@ -449,7 +456,11 @@ test('el análisis lee los clusters guardados: «Comparar: Clusters» y «Sólo 
   // La matriz ya sabe clusters (V1166): corre, y cada punto es un cluster.
   assert.equal(c.body.data.sinClusters, undefined, 'la matriz sabe clusters: no dice «no-sabe»');
   assert.match(c.body.data.svg, new RegExp('data-clave="cl:' + id + '"'));
-  assert.deepEqual(c.body.data.unidades.map((u) => [u.clave, u.elegido]), [['cl:' + id, true], ['cl:sin', false]]);
+  // V1168: entran sólo los elegidos. «Sin cluster» (D) no se eligió: no viene, ni sin marcar.
+  assert.deepEqual(c.body.data.unidades.map((u) => [u.clave, u.elegido]), [['cl:' + id, true]]);
+  assert.ok(!/data-clave="cl:sin"/.test(c.body.data.svg), 'lo que no se eligió no se dibuja');
+  const todos = CONS.atenderAnalisis(db, { h: 'matriz', unidad: 'clusters', clusters: id + ',sin' }, null);
+  assert.deepEqual(todos.body.data.unidades.map((u) => [u.clave, u.elegido]), [['cl:' + id, true], ['cl:sin', true]]);
   // Una herramienta que todavía compara de a un cliente (una «en construcción»), pedida con clusters:
   // lo dice y no corre.
   const pend = CAT.catalogo().herramientas.find((h) => !h.unidades.includes('clusters'));
@@ -594,10 +605,17 @@ test('los helpers que pidieron las herramientas: compartidosEntre, compartidos, 
   const sinPisar = ctxCl(CUATRO, [{ id: 1, nombre: 'Uno', claves: ['A', 'B'] }, { id: 2, nombre: 'Dos', claves: ['C'] }]);
   assert.equal(sinPisar.compartidos, 0);
   assert.deepEqual([...sinPisar.compartidosEntre(['cl:1', 'cl:2', 'cl:sin'])], []);
-  // De oficio están todos elegidos; elegir uno ya no es «todos».
+  // De oficio están todos elegidos. Desde la V1168 también al sacar alguno: entran sólo los elegidos,
+  // así que «elegido» no distingue a nadie de lo que se mira.
   assert.equal(ctx.todosElegidos, true);
-  assert.equal(ctxCl(CUATRO, clusters, { clustersSel: ['1'] }).todosElegidos, false);
+  const uno = ctxCl(CUATRO, clusters, { clustersSel: ['1'] });
+  assert.deepEqual(uno.unidades, ['cl:1']);
+  assert.equal(uno.todosElegidos, true);
   assert.equal(ctxCl(CUATRO, clusters, { clustersSel: ['1', '2', '3'] }).todosElegidos, true);
+  // Los compartidos se cuentan entre los clusters que se miran: B está en los tres, pero con sólo el 1
+  // no se comparte con nadie; con el 1 y el 2, sí.
+  assert.equal(uno.compartidos, 0);
+  assert.equal(ctxCl(CUATRO, clusters, { clustersSel: ['1', '2'] }).compartidos, 1);
   // «Los otros» de la base, en las cinco situaciones.
   assert.equal(A.armarContexto(CUATRO).otrosTxt, 'los demás');
   assert.equal(A.armarContexto(CUATRO, { base: 'elegidos', seguidos: ['A', 'B'] }).otrosTxt, 'los otros elegidos');
@@ -641,4 +659,136 @@ test('un cluster no se puede llamar «Sin cluster», ni tener un nombre hecho de
   // Un espacio de ancho cero o una marca de dirección no son letras: solos, el nombre está vacío.
   assert.match(CL.crearCluster(db, { nombre: '\u200b\u200e' }).error, /Poné un nombre/);
   assert.equal(CL.crearCluster(db, { nombre: 'Ver\u200bdulerías' }).cluster.nombre, 'Verdulerías');
+});
+
+// ══ V1168: LA CASUALIDAD DE LA CARTERA CON CLUSTERS SACADOS ARRIBA ═════════════════════════
+// Con clusters entran sólo los elegidos arriba, pero con «Contra: todos» cada uno se sigue comparando
+// contra todos los clientes de afuera de él, también los de un cluster sacado: sacar uno no cambia
+// contra quién se compara ninguno de los que quedan, y tampoco tiene que cambiarles el margen de
+// error. Por eso la casualidad de la cartera (el piso del margen) se mide con TODOS los clusters, con
+// ctx.conTodas(): la misma mirada con todos los clusters como unidades. Con «Contra: sólo los clusters
+// elegidos», sacar uno sí cambia contra quién se compara: ahí se mide con los elegidos.
+//   Dos semanas de DAMASCO, 10 bultos cada uno. Súper = {A, B} y Mayoristas = {C, D} pagan 100 las dos
+//   semanas; Verdulerías = {E, F} paga 120 la primera y 80 la segunda.
+//   Contra todos, cada cluster contra los clientes de afuera: Súper contra C, D, E y F, 110 y 90 →
+//   log(100 / 110) = −0,095 y log(100 / 90) = +0,105 (Mayoristas, igual); Verdulerías contra A, B, C y
+//   D, 100 las dos → log 1,2 = +0,182 y log 0,8 = −0,223. El vaivén de los tres: 0,202. El de los
+//   clientes, cada uno contra los otros cinco (A contra 108 y 92, E contra 104 y 96): 0,162. La
+//   casualidad es la mayor de las dos: 0,202.
+//   Sacando Verdulerías arriba, la misma: 0,202. Medida sólo con Súper y Mayoristas daba 0,142, y con el
+//   piso de los clientes 0,162: el margen de los que quedan se angostaba por sacar a otro.
+//   Con «Contra: sólo los clusters elegidos» (Súper y Mayoristas), la base son A, B, C y D, que pagan
+//   100 las dos semanas: entre ellos no hay vaivén (0), y E y F no entran en la cuenta.
+const VAIVEN = [];
+for (const [k, ps] of Object.entries({ A: [100, 100], B: [100, 100], C: [100, 100], D: [100, 100], E: [120, 80], F: [120, 80] })) {
+  ['2026-11-03', '2026-11-10'].forEach((fecha, i) => VAIVEN.push(R({ cliente: k, fecha, remito: k + i, precio: ps[i] })));
+}
+const CL_VAIVEN = [{ id: 1, nombre: 'Súper', claves: ['A', 'B'] }, { id: 2, nombre: 'Mayoristas', claves: ['C', 'D'] },
+  { id: 3, nombre: 'Verdulerías', claves: ['E', 'F'] }];
+
+test('V1168: con «Contra: todos» y clusters sacados, la casualidad de la cartera es la de todos los clusters; con «sólo los elegidos», la de los elegidos', () => {
+  const todos = ctxCl(VAIVEN, CL_VAIVEN);
+  const dTodos = A.comparables(todos).dispersion;
+  cerca(dTodos.celdas, 0.202, 1e-3);
+  cerca(dTodos.deClientes.celdas, 0.162, 1e-3);
+  assert.equal(dTodos.celdas, dTodos.deUnidades.celdas, 'manda la de los clusters');
+  // Sacando Verdulerías: la misma, la de los tres.
+  const sin3 = ctxCl(VAIVEN, CL_VAIVEN, { clustersSel: ['1', '2'] });
+  assert.deepEqual(sin3.unidades, ['cl:1', 'cl:2']);
+  assert.deepEqual(sin3.sacados, ['cl:3']);
+  assert.deepEqual(A.comparables(sin3).dispersion, dTodos);
+  // Los datos sirven para esto: medida sólo con los que se ven, daba otra.
+  const soloLosQueSeVen = A.pisoDeClientes(A.dispersion([...A.comparables(sin3).values()].map((o) => o.celdas)),
+    A.comparables(sin3.comoClientes()).dispersion);
+  cerca(soloLosQueSeVen.deUnidades.celdas, 0.142, 1e-3);
+  cerca(soloLosQueSeVen.celdas, 0.162, 1e-3);
+  // Con «Contra: sólo los clusters elegidos», la de los elegidos: entre A, B, C y D no hay vaivén.
+  const el = ctxCl(VAIVEN, CL_VAIVEN, { clustersSel: ['1', '2'], base: 'elegidos' });
+  assert.deepEqual(el.sacados, ['cl:3']);
+  const cero = { celdas: 0, ventanas: 0 };
+  assert.deepEqual(A.comparables(el).dispersion, { ...cero, deUnidades: cero, deClientes: cero });
+
+  // ctx.conTodas(): la misma mirada, con TODOS los clusters como unidades. Con clientes, o sin nada
+  // sacado arriba, es el mismo ctx.
+  const clusters = [{ id: 1, nombre: 'Uno', claves: ['A', 'B'] }, { id: 2, nombre: 'Dos', claves: ['B', 'C'] }];
+  const k = A.armarContexto(CUATRO, { clusters, clustersSel: ['1'] });
+  assert.equal(k.conTodas(), k, 'con clientes');
+  for (const sel of [undefined, ['1', '2', 'sin']]) {
+    const c = ctxCl(CUATRO, clusters, { clustersSel: sel });
+    assert.deepEqual(c.sacados, []);
+    assert.equal(c.conTodas(), c, 'sin nada sacado');
+  }
+  // CUATRO con Uno = {A, B} y Dos = {B, C}; D no está en ninguno. Arriba, sólo Uno: Dos y «Sin cluster»
+  // quedan sacados. conTodas() trae todas las unidades, los clusters en su orden y «Sin cluster» al
+  // final; cada cliente suma a todos sus clusters (B, a los dos), y el que no está en ninguno, a «Sin
+  // cluster». Lo elegido sigue siendo lo de arriba (Uno), y no queda nada sacado.
+  const uno = ctxCl(CUATRO, clusters, { clustersSel: ['1'] });
+  assert.deepEqual(uno.unidades, ['cl:1']);
+  assert.deepEqual(uno.sacados, ['cl:2', 'cl:sin']);
+  const ct = uno.conTodas();
+  assert.notEqual(ct, uno);
+  assert.equal(uno.conTodas(), ct, 'se arma una sola vez');
+  assert.equal(ct.conTodas(), ct);
+  assert.deepEqual(ct.unidades, ['cl:1', 'cl:2', 'cl:sin']);
+  assert.deepEqual(ct.seguidos, ['cl:1']);
+  assert.deepEqual(ct.unidades.map((u) => [ct.esSeguido(u), ct.esElegido(u)]), [[true, true], [false, false], [false, false]]);
+  assert.deepEqual(ct.sacados, []);
+  assert.equal(ct.avisoBase, '');
+  assert.equal(ct.todosElegidos, false);
+  assert.equal(ct.compartidos, 1, 'B está en los dos');
+  assert.deepEqual(['A', 'B', 'C', 'D'].map((x) => ct.unidadesDe(x)), [['cl:1'], ['cl:1', 'cl:2'], ['cl:2'], ['cl:sin']]);
+  assert.deepEqual(['A', 'B', 'C', 'D'].map((x) => ct.enUnidad(x)), [true, true, true, true]);
+  // En la mirada de arriba, C y D no son de nada de lo que se mira.
+  assert.deepEqual(['A', 'B', 'C', 'D'].map((x) => uno.unidadesDe(x)), [['cl:1'], ['cl:1'], [], []]);
+  assert.deepEqual(['A', 'B', 'C', 'D'].map((x) => uno.enUnidad(x)), [true, true, false, false]);
+  // Con su propio _cache: lo guardado en ctx es de las unidades elegidas.
+  assert.notEqual(ct._cache, uno._cache);
+  assert.deepEqual([...A.comparables(ct).keys()], ['cl:1', 'cl:2', 'cl:sin']);
+  assert.deepEqual([...A.comparables(uno).keys()], ['cl:1']);
+  // Uno, contra los mismos clientes en las dos (C y D, a 90): 2.200 / 1.800 = 122,2.
+  cerca(A.comparables(ct).get('cl:1').indice, 2200 / 1800 * 100);
+  cerca(A.comparables(uno).get('cl:1').indice, 2200 / 1800 * 100);
+  // «Sin cluster» va sólo si hay clientes sin cluster.
+  const sinSueltos = ctxCl(CUATRO, [{ id: 1, nombre: 'Uno', claves: ['A', 'B'] }, { id: 2, nombre: 'Dos', claves: ['C', 'D'] }], { clustersSel: ['1'] });
+  assert.deepEqual(sinSueltos.conTodas().unidades, ['cl:1', 'cl:2']);
+});
+
+// ══ V1168: LA CABEZA Y EL AVISO DE LA BASE ═════════════════════════════════════════════════
+// La ficha de un cluster se abre aunque arriba no esté elegido: correrHerramienta lo suma a lo que se
+// mira (opc.incluir) para poder armarla, y entonces está en ctx.unidades y ctx.esSeguido lo cuenta.
+// Pero no está elegido (ctx.esElegido): en la cabeza, que es lo que la pantalla marca arriba, va con
+// elegido false. Y con «Contra: sólo los clusters elegidos» y algo sacado arriba, el aviso de la base
+// (ctx.avisoBase, que el catálogo pone primero en las herramientas que usan la base) termina en «no
+// entra en la comparación» (antes decía «no entra en ninguna cuenta»).
+//   CUATRO, con Uno = {A, B} y Dos = {C}; D no está en ninguno. Arriba, sólo Uno.
+test('V1168: la cabeza marca como elegidos sólo los clusters elegidos arriba, no el que se suma para abrir su ficha; y el aviso de la base dice que el que no está en ninguno no entra en la comparación', () => {
+  const clusters = [{ id: 1, nombre: 'Uno', claves: ['A', 'B'] }, { id: 2, nombre: 'Dos', claves: ['C'] }];
+  const UNO = { clave: 'cl:1', nombre: 'Uno', clientes: 2, elegido: true };
+  const unidades = (id, pedido) => CAT.correrHerramienta(id, CUATRO, { unidad: 'clusters', ...pedido }, { clusters }).unidades;
+  for (const base of ['todos', 'elegidos']) {
+    // La ficha de Dos, que no está elegido: se suma para abrirla, sin marcar.
+    assert.deepEqual(unidades('ficha', { clustersSel: ['1'], cliente: 'cl:2', base }),
+      [UNO, { clave: 'cl:2', nombre: 'Dos', clientes: 1, elegido: false }], base);
+    // La de Uno, que sí lo está: ella sola, marcada.
+    assert.deepEqual(unidades('ficha', { clustersSel: ['1'], cliente: 'cl:1', base }), [UNO], base);
+    // Otra herramienta no suma a nadie por el cliente del pedido.
+    assert.deepEqual(unidades('indice', { clustersSel: ['1'], cliente: 'cl:2', base }), [UNO], base);
+  }
+  // El aviso de la base, con «Contra: sólo los clusters elegidos» y algo sacado arriba. En la ficha de
+  // Dos que pide el panel, «Sin cluster» (D) queda sacado; eligiendo Uno y Dos, también.
+  const AVISO = 'Se compara **sólo entre los clusters elegidos**: cada uno contra los clientes de los otros clusters elegidos. Un cliente que no está en ninguno de los elegidos no entra en la comparación.';
+  const ficha = ctxCl(CUATRO, clusters, { clustersSel: ['1'], base: 'elegidos', incluir: 'cl:2' });
+  assert.deepEqual(ficha.sacados, ['cl:sin']);
+  assert.equal(ficha.avisoBase, AVISO);
+  const ctx = ctxCl(CUATRO, clusters, { clustersSel: ['1', '2'], base: 'elegidos' });
+  assert.deepEqual(ctx.sacados, ['cl:sin']);
+  assert.equal(ctx.avisoBase, AVISO);
+  // Sin nada sacado, o contra todos, no hay aviso.
+  assert.equal(ctxCl(CUATRO, clusters, { base: 'elegidos' }).avisoBase, '');
+  assert.equal(ctxCl(CUATRO, clusters, { clustersSel: ['1', '2'] }).avisoBase, '');
+  // En pantalla: el catálogo lo pone primero, una sola vez, en las que usan la base.
+  const r = CAT.correrHerramienta('indice', CUATRO, { unidad: 'clusters', clustersSel: ['1', '2'], base: 'elegidos' }, { clusters });
+  assert.equal(r.avisos[0], AVISO);
+  assert.equal(r.avisos.filter((a) => /sólo entre los clusters elegidos/.test(a)).length, 1, r.avisos.join(' | '));
+  assert.ok(!r.avisos.some((a) => /ninguna cuenta/.test(a)), r.avisos.join(' | '));
 });

@@ -441,6 +441,11 @@ const indice = {
     const C = celdas(ctx);
     const pc = porCliente(ctx);
     const porClusters = ctx.unidad === 'clusters';
+    // ¿El cliente es de LO QUE SE MIRA? (V1168) Con clusters entran sólo los elegidos arriba: el
+    // cliente que sólo está en clusters sacados sigue en la base (con «Contra: todos» es de los de
+    // afuera de cada uno), pero no es de lo que se mira, y no cuenta en los totales que lo describen.
+    // Con clientes, o con todos los clusters elegidos, todos lo son.
+    const enUnidad = ctx.enUnidad || (() => true);
 
     // 1. Las celdas de cada unidad: las MISMAS que encontró la base (mismo producto, mismo
     //    envase, mismo momento, con los demás sin ella), más los bultos de los demás en cada una
@@ -470,9 +475,13 @@ const indice = {
       return W > 0 ? sa / W : null;
     };
     // El vaivén de la cartera de cada fórmula (el de Paasche, el mismo de la base). Con clusters,
-    // con el piso de los clientes, como el de la base.
+    // con el piso de los clientes, como el de la base. V1168: con «Contra: todos los demás clientes»
+    // y clusters sacados arriba, el de los clusters se mide con TODOS (ctx.conTodas()), como el de la
+    // base: sacar un cluster no le cambia el margen de error a los que quedan.
+    const ct = porClusters && !ctx.baseRestringida && (ctx.sacados || []).length && ctx.conTodas ? ctx.conTodas() : null;
+    const conDVaiven = ct ? conNivel(celdasConOtros(ct, comparables(ct)), reg.b) : conD;
     const sigmaDe = (f) => {
-      const u = sigmaCartera([...conD.values()], f);
+      const u = sigmaCartera([...conDVaiven.values()], f);
       return porClusters ? pisoDeClientes(u, sigmaCartera([...conDCli.values()], f)) : u;
     };
     const sigma = { P: comp.dispersion, L: sigmaDe('L'), R: sigmaDe('R') };
@@ -579,9 +588,15 @@ const indice = {
     }
     const mirados = [...pc.values()].filter((c) => !ctx.baseRestringida || ctx.esSeguido(c.clave));
     // Con clusters, los bultos se cuentan de los CLIENTES (cada uno una vez): un cliente de dos
-    // clusters no tiene el doble de bultos.
+    // clusters no tiene el doble de bultos. Y sólo los de los clusters que se miran (V1168): con
+    // «Contra: todos», los bultos de un cluster sacado arriba no son de lo que se mira, y contarlos
+    // acá bajaba la cobertura por sacarlo («Sólo el 23% encontró con quién compararse», con lo de los
+    // que quedan comparado entero). Lo comparado (qComp) ya era sólo de los clusters medidos. Con
+    // todos elegidos, todo cliente es de alguno (o de «Sin cluster»): da lo mismo que antes.
     const pcCli = porClusters ? porCliente(cc) : null;
-    const miradosCli = porClusters ? [...pcCli.values()].filter((c) => !ctx.baseRestringida || ctx.enBase(c.clave)) : mirados;
+    const miradosCli = porClusters
+      ? [...pcCli.values()].filter((c) => enUnidad(c.clave) && (!ctx.baseRestringida || ctx.enBase(c.clave)))
+      : mirados;
     const qPTot = sumar(miradosCli, (c) => c.qP);
     const qSinTot = sumar(miradosCli, (c) => c.qSin);
     // Lo comparado: con clusters, los bultos de cada cliente en las celdas donde su cluster
@@ -609,6 +624,12 @@ const indice = {
         for (let j = i + 1; j < us.length; j++) for (const k of ctx.comparten(us[i], us[j])) if (pcCli.has(k)) compartidos.add(k);
       }
     }
+    // Los grupos de «Todos juntos» que tocan lo que se mira (V1168). Con clusters y «Contra: todos»,
+    // la regresión lleva también a los clientes de los clusters sacados (son de los demás de cada
+    // uno). Si ellos solos forman un grupo aparte, no separa a ninguno de los que se ven: avisar
+    // «2 grupos que nunca coinciden» sería hablar de un cluster que no está. Con clientes, o con todos
+    // elegidos, son todos los grupos.
+    const gruposMirados = new Set([...reg.grupo].filter(([k]) => enUnidad(k)).map(([, g]) => g));
 
     return {
       formula, orden, tope: Number.isFinite(tope) ? tope : null,
@@ -621,14 +642,19 @@ const indice = {
       cobertura: qPTot > 0 ? qComp / qPTot : 0, qComp, qSinTot,
       // Con clusters, de los clientes (cada uno una vez), como qPTot y qSinTot.
       qSinValor: sumar(miradosCli, (c) => c.qSinValor),
-      cpd: { convergio: reg.convergio, vueltas: reg.vueltas, delta: reg.delta, grupos: reg.grupos,
-        tamGrupo: Object.fromEntries(reg.tamGrupo) },
+      cpd: { convergio: reg.convergio, vueltas: reg.vueltas, delta: reg.delta, grupos: gruposMirados.size,
+        tamGrupo: Object.fromEntries([...reg.tamGrupo].filter(([g]) => gruposMirados.has(g))) },
       momento: ctx.momento, base: ctx.base, minOtros: ctx.minOtros,
       // Lo que se compara y contra quién, para los textos (dibujar no recibe siempre el ctx).
       unidad: ctx.unidad, baseRestringida: ctx.baseRestringida, baseTxt: ctx.baseTxt,
       baseCluster: ctx.baseCluster ? ctx.baseCluster.nombre : null,
       nUnidades: pc.size, compartidos: compartidos.size,
       nElegidosConRemitos: [...pc.keys()].filter((k) => ctx.esSeguido(k)).length,
+      // Para el vacío con clusters (V1168): cuántos se sacaron arriba, si hay algún remito en lo que
+      // se mira y los nombres de los elegidos (el que no tiene remitos se nombra).
+      nSacados: porClusters ? (ctx.sacados || []).length : 0,
+      hayRemitos: ctx.filas.length > 0,
+      nombresElegidos: porClusters ? (ctx.unidades || []).map((u) => ctx.nombre(u)) : null,
     };
   },
 
@@ -643,17 +669,13 @@ const indice = {
     if (!d.medidos.length) {
       // Nada que dibujar, pero nada desaparece: la tabla lleva a cada uno con su motivo.
       const sinElegidos = d.baseRestringida && !d.afuera.length && d.noElegidos > 0;
-      const vacioU = d.unidad === 'clusters' && d.nUnidades < 2
-        ? { titulo: 'No hay clusters para ordenar',
-          texto: 'Para comparar clusters hacen falta al menos dos clusters con remitos (los clientes que no están en ningún cluster cuentan como «Sin cluster»). Armá otro cluster, o probá con otras fechas.' }
+      const vacioU = d.unidad === 'clusters' ? vacioDeClusters(d)
         : d.baseCluster && d.nElegidosConRemitos < 2
           ? { titulo: 'No hay con quién comparar adentro del cluster',
             texto: 'El cluster «' + d.baseCluster + '» necesita al menos dos clientes con remitos en lo que se está mirando para comparar a sus clientes entre ellos.' }
           : null;
       return resultado({
-        vacio: vacioU || (d.unidad === 'clusters' ? { titulo: 'No hay clusters para ordenar',
-          texto: 'Hay ' + uN(d, d.afuera.length) + ' con remitos, pero' + (d.afuera.length === 1 ? ' no se puede comparar: en la tabla está con su motivo.' : ' ninguno se puede comparar: en la tabla está cada uno con su motivo.')
-            + ' Probá con «el mismo mes» o con más fechas.' } : null) || (sinElegidos
+        vacio: vacioU || (sinElegidos
           ? { titulo: 'No hay clientes elegidos para comparar',
             texto: 'Con «Contra: sólo los clientes elegidos» se compara a los elegidos entre ellos, y en lo que se está mirando no hay ninguno elegido con remitos. Elegí clientes arriba, o compará contra todos los demás clientes.' }
           : { titulo: 'No hay clientes para ordenar',
@@ -862,7 +884,11 @@ const indice = {
           : '; los otros ' + uN(d, d.noElegidos) + ' no entran en la cuenta (para medirlos, ' + para + ')') + '.');
     }
     if (d.unidad === 'clusters') {
-      notas.push('**Clusters:** cada barra es un cluster, contra los clientes de afuera de él. «Todos juntos» se arma con los clientes, y el de cada cluster sale de sus clientes juntos.');
+      // Con «Contra: sólo los clusters elegidos», los de afuera que cuentan son sólo los de los otros
+      // elegidos (lo mismo que dicen la nota de arriba y el aviso de la base): «los de afuera de él»
+      // incluiría a los clientes de los clusters sacados, que no entran en la comparación.
+      notas.push('**Clusters:** cada barra es un cluster, contra ' + (d.baseRestringida ? 'los clientes de los otros clusters elegidos' : 'los clientes de afuera de él')
+        + '. «Todos juntos» se arma con los clientes, y el de cada cluster sale de sus clientes juntos.');
     }
 
     const leyenda = [
@@ -919,6 +945,38 @@ function avisosDe(d) {
       + ' en todos sus clusters, así que la plata de más y de menos de los clusters no se puede sumar como si fueran clientes distintos. En el precio, cada cluster se compara sólo contra los clientes de afuera de él.');
   }
   return av;
+}
+
+// ── Con clusters, por qué no hay ninguna barra ────────────────────────────────────────
+// Desde la V1168 entran sólo los clusters elegidos arriba, así que «un solo cluster con remitos» ya
+// no quiere decir que haya uno solo armado: puede ser que se sacaron los otros. Entonces la salida
+// no es armar otro. Con «Contra: sólo los clusters elegidos» cada uno se compara sólo con los otros
+// elegidos: hay que elegir más arriba, o compararlo contra todos. Con «Contra: todos» un cluster solo
+// se compara contra los clientes de afuera de él (también los de los clusters sacados): si no se
+// pudo, es por su motivo, y se dice ése. «Armá otro cluster» queda para cuando no se sacó ninguno.
+function vacioDeClusters(d) {
+  const titulo = 'No hay clusters para ordenar';
+  if (!d.nUnidades) {
+    // Ningún elegido tiene remitos: o no hay ninguno en lo que se mira, o están en otros clusters.
+    if (!d.hayRemitos) return { titulo, texto: 'No hay remitos en lo que se está mirando. Probá con otras fechas u otra familia.' };
+    const nom = d.nombresElegidos || [];
+    return { titulo, texto: (nom.length === 1 ? '«' + nom[0] + '» no tiene' : 'Ninguno de los clusters elegidos tiene')
+      + ' remitos en lo que se está mirando. Elegí otros clusters arriba, o probá con otras fechas.' };
+  }
+  if (d.nUnidades < 2 && !d.nSacados) {
+    return { titulo, texto: 'Para comparar clusters hacen falta al menos dos clusters con remitos (los clientes que no están en ningún cluster cuentan como «Sin cluster»). Armá otro cluster, o probá con otras fechas.' };
+  }
+  if (d.nUnidades < 2 && d.baseRestringida) {
+    return { titulo, texto: 'Con «Contra: sólo los clusters elegidos» hacen falta al menos dos clusters elegidos con remitos en lo que se está mirando. '
+      + (d.nElegidos < 2 ? 'Elegí arriba al menos dos clusters' : 'Elegí más clusters arriba') + ', o compará contra todos los demás clientes.' };
+  }
+  if (d.nUnidades < 2 && d.afuera.length === 1) {
+    const a = d.afuera[0];
+    return { titulo, texto: '«' + a.nombre + '» tiene remitos, pero no se puede comparar: ' + a.motivo + '. Está en la tabla. Probá con «el mismo mes» o con más fechas.' };
+  }
+  return { titulo, texto: 'Hay ' + uN(d, d.afuera.length) + ' con remitos, pero'
+    + (d.afuera.length === 1 ? ' no se puede comparar: en la tabla está con su motivo.' : ' ninguno se puede comparar: en la tabla está cada uno con su motivo.')
+    + ' Probá con «el mismo mes» o con más fechas.' };
 }
 
 // ── La tabla gemela: TODOS los medidos (no sólo los del gráfico) y los de afuera ─────

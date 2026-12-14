@@ -406,7 +406,13 @@ function analizar(ctx, op = {}) {
 
   // ── los que se dibujan resaltados: los elegidos en color (por su lugar en la lista de elegidos,
   //    nunca por puesto) y, en negro, los que hay que llamar que no están elegidos ──
-  const colorDe = new Map(ctx.seguidos.slice(0, MAX_RESALTADOS).map((k, i) => [k, COLOR.serie[i]]));
+  // Con clusters, el color es DEL CLUSTER: su lugar entre todos, también los sacados arriba (V1168).
+  // Así sacar uno no les cambia el color a los que quedan. Si hay más clusters que colores, por su
+  // lugar entre los elegidos, como con clientes.
+  const todasU = ctx.unidad === 'clusters' && ctx.conTodas ? ctx.conTodas().unidades || [] : [];
+  const orden = todasU.length && todasU.length <= MAX_RESALTADOS ? todasU : ctx.seguidos;
+  const elegidosSet = new Set(ctx.seguidos);
+  const colorDe = new Map(orden.slice(0, MAX_RESALTADOS).map((k, i) => [k, COLOR.serie[i]]).filter(([k]) => elegidosSet.has(k)));
   const resaltados = [];
   for (const k of ctx.seguidos) if (colorDe.has(k) && porClave.has(k)) resaltados.push({ clave: k, color: colorDe.get(k), tipo: 'elegido' });
   const llamar = clientes.filter((c) => c.estado === 'llamar');
@@ -463,6 +469,9 @@ function analizar(ctx, op = {}) {
     // remitos (con «Sólo los del cluster X», los clientes del cluster) y los compartidos.
     unidad: porUnidades ? 'clusters' : 'clientes', basePedida: ctx.basePedida || ctx.base, tx,
     nUnidades: pc.size, nElegidosConRemitos: ctx.seguidos.filter((k) => pc.has(k)).length, compartidos,
+    // V1168: cuántos clusters se sacaron arriba. Con clusters entran sólo los elegidos, así que tener
+    // uno solo con remitos ya no quiere decir que haya un solo cluster armado (ver vacioDeClusters).
+    sacados: porUnidades ? (ctx.sacados || []).length : 0,
     casualidad: comp.dispersion || null,
   };
 }
@@ -545,33 +554,59 @@ function recortar(x1, v1, x2, v2, lo, hi) {
 const n1 = (v) => (Math.round(v * 10) / 10).toString();
 
 // ══ EL DIBUJO ═══════════════════════════════════════════════════════════════════════════
+// Con clusters, uno solo (o ninguno) con remitos en lo que se mira. Desde la V1168 entran sólo los
+// clusters elegidos arriba, así que eso ya no quiere decir que haya un solo cluster armado: «Armá
+// otro cluster» queda para cuando de verdad es así (no se sacó ninguno). Si se sacaron: el elegido sin
+// remitos lo dice; con «Contra: sólo los clusters elegidos», que necesita dos, hay que elegir más
+// arriba; con «Contra: todos», el que quedó se compara contra los clientes de afuera de él (también
+// los de los sacados), así que se dice SU motivo, el mismo de la tabla.
+function vacioDeClusters(d, tx) {
+  if (!d.sacados) {
+    return { titulo: 'Hacen falta al menos dos clusters',
+      texto: 'Para comparar clusters hacen falta al menos dos clusters con remitos en lo que se está mirando (los clientes que no están en ningún cluster cuentan como uno más: «Sin cluster»). Armá otro cluster, o poné «Comparar: Clientes».' };
+  }
+  if (!d.nUnidades) {
+    const ea = d.elegidosAfuera, uno = ea.length === 1;
+    return { titulo: uno ? 'El cluster elegido no tiene remitos' : 'Los clusters elegidos no tienen remitos',
+      texto: (uno ? '«' + ea[0].nombre + '», el único cluster elegido arriba, no tiene' : 'Ninguno de los ' + fmtNum(ea.length) + ' clusters elegidos arriba tiene')
+        + ' remitos en lo que se está mirando. Elegí arriba ' + (uno ? 'otro cluster' : 'otros clusters') + ', o probá con otras fechas.' };
+  }
+  if (tx.restringida) {
+    return { titulo: 'Hacen falta al menos dos clusters elegidos',
+      texto: 'Con «Contra: sólo los clusters elegidos», cada cluster se compara contra los clientes de los otros clusters elegidos, así que hacen falta al menos dos elegidos con remitos en lo que se está mirando. '
+        + (d.nElegidos < 2 ? 'Elegí arriba al menos dos clusters' : 'Elegí más clusters arriba') + ', o compará contra todos los demás.' };
+  }
+  const a = d.afuera[0];
+  return { titulo: 'No hay con qué comparar',
+    texto: '«' + a.nombre + '» tiene remitos, pero no se puede comparar semana a semana: ' + a.motivo + '. Probá con más fechas, o agregá arriba otro cluster.' };
+}
+
 function dibujar(d, { ancho = 900 } = {}) {
   const W = Math.max(320, Math.min(1800, Math.round(Number(ancho) || 900)));
   const tabla = tablas(d, W);
   const avisos = avisosDe(d);
   const tx = d.tx || textosDe({ base: d.base });
   if (!d.clientes.length) {
-    const sinElegidos = d.base === 'elegidos' && !d.afuera.length && d.noElegidos > 0;
+    // Con clusters no hay clusters «no elegidos» (V1168: entran sólo los elegidos arriba); el elegido
+    // sin remitos lo dice vacioDeClusters.
+    const sinElegidos = !tx.clusters && d.base === 'elegidos' && !d.afuera.length && d.noElegidos > 0;
     // Con «sólo los elegidos», los de afuera son sólo elegidos: «Hay 1 cliente con remitos» sería
-    // falso si hay 40 (los no elegidos no entran, y lo dice el aviso).
-    const cuales = tx.clusters ? (tx.restringida ? (d.afuera.length === 1 ? ' elegido' : ' elegidos') : '')
+    // falso si hay 40 (los no elegidos no entran, y lo dice el aviso). Con clusters sacados arriba
+    // (V1168), lo mismo: son los elegidos, no todos los clusters con remitos.
+    const cuales = tx.clusters ? (tx.restringida || d.sacados ? (d.afuera.length === 1 ? ' elegido' : ' elegidos') : '')
       : tx.baseCluster ? ' del cluster «' + tx.baseCluster + '»'
         : d.base === 'elegidos' ? (d.afuera.length === 1 ? ' elegido' : ' elegidos') : '';
     return resultado({
       vacio: !d.hayRemitos
         ? { titulo: 'No hay remitos para mirar', texto: 'No hay remitos en lo que se está mirando. Probá con otras fechas u otra familia.' }
         : tx.clusters && d.nUnidades < 2
-          ? { titulo: 'Hacen falta al menos dos clusters',
-            texto: 'Para comparar clusters hacen falta al menos dos clusters con remitos en lo que se está mirando (los clientes que no están en ningún cluster cuentan como uno más: «Sin cluster»). Armá otro cluster, o poné «Comparar: Clientes».' }
+          ? vacioDeClusters(d, tx)
           : tx.baseCluster && d.nElegidosConRemitos < 2
             ? { titulo: 'No hay con quién comparar adentro del cluster',
               texto: 'El cluster «' + tx.baseCluster + '» necesita al menos dos clientes con remitos en lo que se está mirando, para comparar a cada uno contra los otros. Sumale clientes, o poné «Comparar: Clientes».' }
             : sinElegidos
-              ? (tx.clusters
-                ? { titulo: 'No hay clusters elegidos para comparar',
-                  texto: 'Con «Contra: sólo los elegidos» se compara a los clusters elegidos entre ellos, y en lo que se está mirando ninguno elegido tiene remitos. Elegí otros clusters arriba, o compará contra todos los demás.' }
-                : { titulo: 'No hay clientes elegidos para comparar',
-                  texto: 'Con «Contra: sólo los clientes elegidos» se compara a los elegidos entre ellos, y en lo que se está mirando no hay ninguno elegido con remitos. Elegí clientes arriba, o compará contra todos los demás clientes.' })
+              ? { titulo: 'No hay clientes elegidos para comparar',
+                texto: 'Con «Contra: sólo los clientes elegidos» se compara a los elegidos entre ellos, y en lo que se está mirando no hay ninguno elegido con remitos. Elegí clientes arriba, o compará contra todos los demás clientes.' }
               : { titulo: 'No hay con qué comparar',
                 texto: 'Hay ' + unTxt(tx, d.afuera.length) + cuales + ' con remitos, pero'
                   + (d.afuera.length === 1 ? ' no se puede comparar' : ' ninguno se puede comparar')
@@ -778,8 +813,12 @@ function dibujar(d, { ancho = 900 } = {}) {
     ls.forEach((l, i) => { s += texto(4, yEje + 58 + i * 15, l, { tam: 11, color: COLOR.tinta2, clase: 'cpr-pie' }); });
     H = yEje + 58 + (ls.length - 1) * 15 + 10;
   }
+  // Contra quiénes se compara un cluster: los clientes de afuera de él; con «Contra: sólo los clusters
+  // elegidos», los de los otros clusters elegidos que no están en él (V1168: con clusters sacados
+  // arriba eso ya no es lo mismo, y lo avisa el catálogo con ctx.avisoBase).
+  const contraCluster = tx.restringida ? tx.losOtros + ' que no están en él' : 'los clientes de afuera de él';
   const svg = svgDoc({ ancho: W, alto: H, titulo: 'Evolución del precio comparable, semana a semana',
-    desc: tx.clusters ? 'Cada línea es un cluster: lo que pagaron sus clientes cada semana contra lo que pagaron los clientes de afuera de él por lo mismo esa semana. 100 = como los demás.'
+    desc: tx.clusters ? 'Cada línea es un cluster: lo que pagaron sus clientes cada semana contra lo que pagaron ' + contraCluster + ' por lo mismo esa semana. 100 = como los demás.'
       : 'Cada línea es un cliente: lo que pagó cada semana contra lo que pagaron los demás por lo mismo esa semana. 100 = como los demás.',
     cuerpo: s });
 
@@ -811,7 +850,7 @@ function dibujar(d, { ancho = 900 } = {}) {
   const pocas = d.clientes.filter((c) => !c.tendencia).length;
   if (pocas) notas.push('**' + unTxt(tx, pocas) + (pocas === 1 ? ' tiene' : ' tienen') + ' menos de ' + MIN_SEMANAS_TENDENCIA + ' semanas con algo comparable:** no alcanza para ver hacia dónde va' + (pocas === 1 ? '' : 'n') + ' (está' + (pocas === 1 ? '' : 'n') + ' en la tabla).');
   notas.push(tx.clusters
-    ? '**Base:** cada punto compara lo que pagaron los clientes del cluster con lo que pagaron los clientes de afuera de él esa misma semana, por el mismo producto en el mismo envase. Una línea que baja es un cluster que se queda atrás de los demás, no un precio de temporada que baja.'
+    ? '**Base:** cada punto compara lo que pagaron los clientes del cluster con lo que pagaron ' + contraCluster + ' esa misma semana, por el mismo producto en el mismo envase. Una línea que baja es un cluster que se queda atrás de los demás, no un precio de temporada que baja.'
     : '**Base:** cada punto compara al cliente con los demás esa misma semana, por el mismo producto en el mismo envase. Una línea que baja es un cliente que se queda atrás de los demás, no un precio de temporada que baja.');
   if (tx.clusters && d.compartidos > 0) {
     notas.push('**' + clientesTxt(d.compartidos) + (d.compartidos === 1 ? ' está' : ' están') + ' en más de un cluster:** ' + (d.compartidos === 1 ? 'cuenta' : 'cuentan')
@@ -832,17 +871,16 @@ function dibujar(d, { ancho = 900 } = {}) {
 function avisosDe(d) {
   const av = [];
   const tx = d.tx || textosDe({ base: d.base });
-  if (d.base === 'elegidos' && d.noElegidos > 0) {
+  // Con clusters no hay clusters «no elegidos» que contar (V1168: entran sólo los elegidos arriba). La
+  // base restringida con clusters sacados la avisa el catálogo (ctx.avisoBase), igual en todas.
+  if (!tx.clusters && d.base === 'elegidos' && d.noElegidos > 0) {
     const otros = d.noElegidos === 1 ? 'El otro ' + tx.uno + ' no entra' : 'Los otros ' + unTxt(tx, d.noElegidos) + ' no entran';
     const medir = d.noElegidos === 1 ? 'medirlo' : 'medirlos';
-    av.push(tx.clusters
-      ? 'Se compara **sólo entre los clusters elegidos**: cada cluster elegido contra los clientes de los otros clusters elegidos. '
-        + otros + ' en la cuenta (para ' + medir + ', elegí «Contra: todos los demás»).'
-      : tx.baseCluster
-        ? 'Se compara **sólo entre los del cluster «' + tx.baseCluster + '»**: cada uno contra los otros del mismo cluster. '
-          + otros + ' en la cuenta (para ' + medir + ', poné «Comparar: Clientes»).'
-        : 'Se compara **sólo contra los clientes elegidos**: cada elegido contra los otros elegidos. '
-          + otros + ' en la cuenta (para ' + medir + ', elegí «Contra: todos los demás clientes»).');
+    av.push(tx.baseCluster
+      ? 'Se compara **sólo entre los del cluster «' + tx.baseCluster + '»**: cada uno contra los otros del mismo cluster. '
+        + otros + ' en la cuenta (para ' + medir + ', poné «Comparar: Clientes»).'
+      : 'Se compara **sólo contra los clientes elegidos**: cada elegido contra los otros elegidos. '
+        + otros + ' en la cuenta (para ' + medir + ', elegí «Contra: todos los demás clientes»).');
   }
   if (d.elegidosAfuera.length) {
     const ea = d.elegidosAfuera;

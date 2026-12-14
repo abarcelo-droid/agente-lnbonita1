@@ -442,7 +442,13 @@ const pareto = {
     if (!d.nFilas) {
       // Hay remitos, pero no de los que van en la escalera: se dice de quién faltan.
       if (d.nFilasTodo && d.dentro) return sinDatos('El cluster «' + d.dentro + '» no tiene remitos', 'Ninguno de los clientes del cluster «' + d.dentro + '» tiene remitos en lo que se está mirando. Probá con otras fechas, o poné «Comparar: Clientes».');
-      if (d.nFilasTodo && d.unidad === 'clusters') return sinDatos('Los clusters elegidos no tienen remitos', 'Ninguno de los clientes de los clusters elegidos tiene remitos en lo que se está mirando. Elegí otros clusters arriba, o probá con otras fechas.');
+      if (d.nFilasTodo && d.unidad === 'clusters') {
+        // Con uno solo elegido, en singular (V1168: ahora se puede elegir uno solo y que no tenga).
+        const uno = d.nElegidos === 1;
+        return sinDatos(uno ? 'El cluster elegido no tiene remitos' : 'Los clusters elegidos no tienen remitos',
+          'Ninguno de los clientes ' + (uno ? 'del cluster elegido' : 'de los clusters elegidos') + ' tiene remitos en lo que se está mirando. Elegí '
+          + (uno ? 'otro cluster' : 'otros clusters') + ' arriba, o probá con otras fechas.');
+      }
       return sinDatos('No hay remitos para mirar', 'No hay remitos en lo que se está mirando. Probá con otras fechas u otra familia.');
     }
     if (d.pisados && d.pisados.length) return dibujarPisados(d, ancho, E);

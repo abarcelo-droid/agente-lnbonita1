@@ -57,7 +57,7 @@ import {
   comparables, porCliente, valorDeBulto, ventanaDe, ventanaTxt, margenIndice, hashTexto, MIN_CELDAS,
   NIVEL_MARGEN, nivelTxt, COBERTURA_MINIMA, anchoTexto, cortarTexto, renglones,
   fmtNum, fmtPlata, fmtPct, fmtIndice, fmtDia, colorDesvio, COLOR, esc, escTip, texto, svgDoc,
-  tablaHtml, kpi, resultado, sinDatos, tipCliente, corto, sumar,
+  tablaHtml, kpi, resultado, sinDatos, tipCliente, corto,
 } from './sg_precios_analisis.js';
 
 export const MIN_BULTOS_CASILLERO = 10;   // menos bultos que esto para comparar: «poca base»
@@ -178,6 +178,9 @@ function textosDe(ctx) {
     ningunOtro: ctx.ningunOtroTxt || (elegidos ? 'ningún otro elegido' : 'nadie más'),
     // En el globito de «·»: con clientes, como siempre; con clusters o adentro de un cluster, LA razón.
     nadie: cl || ctx.baseCluster ? ctx.ningunOtroTxt : 'nadie más',
+    // Contra quién se compara cada cluster, con la base restringida (V1168): «los clientes de los
+    // otros clusters elegidos», no los de afuera. Con «Contra: todos», null: la nota dice lo de siempre.
+    otros: cl && elegidos ? ctx.otrosTxt || 'los clientes de los otros clusters elegidos' : null,
   };
 }
 
@@ -230,6 +233,11 @@ const calor = {
     //    pesa lo que vale. Los bultos quedan para mostrar, no para ordenar.
     //    Con clusters, cada renglón va a cada cluster de su cliente (lo suyo de cada uno), pero a
     //    la columna UNA sola vez: un cliente de dos clusters no duplica lo remitido de un producto.
+    //    Las columnas y su volumen salen de lo que se MIRA (V1168): de los renglones que suman a
+    //    alguna fila. Con «Contra: todos», el cliente de un cluster sacado arriba sigue en la base
+    //    (es de «los demás» de cada uno, y eso lo pone comparables()), pero lo que llevó sólo él no
+    //    es una columna: sería una columna vacía, con un motivo inventado, de un cluster que no se
+    //    ve. Con clientes, y adentro de un cluster, sumar a una fila es lo mismo que estar en la base.
     const deItem = new Map();
     const colDeFila = modo === 'familias' ? (r) => r.familia : modo === 'productos' ? (r) => r.producto : (r) => ventanaDe(r.fecha, momento);
     const rem = new Map(), cols = new Map();
@@ -237,7 +245,7 @@ const calor = {
       if (!deItem.has(r.item)) deItem.set(r.item, { familia: r.familia, producto: r.producto });
       const enLaBase = enBase(r.clave);
       const us = unidadesDe(r.clave).filter(entra);
-      if (!enLaBase && !us.length) continue;
+      if (!us.length) continue;
       const k = colDeFila(r);
       if (enLaBase) {
         let c = cols.get(k);
@@ -339,6 +347,10 @@ const calor = {
     const enOrden = op.orden === 'indice' ? clientes.slice().sort(porIndice) : porVol;
     for (const cl of enOrden) cl.visible = visibles.has(cl.clave);
     const extra = porVol.filter((cl, i) => tope != null && i >= tope && cl.seguido).length;
+    // Lo que se mira (V1168): con clusters, los renglones de los clientes de los clusters elegidos;
+    // con clientes, todos los renglones.
+    const enUnidad = ctx.enUnidad || (() => true);
+    const mirado = ctx.filas.filter((r) => enUnidad(r.clave));
 
     return {
       modo, momento, base, txt: T, nombres: nombresDe(modo, momento), orden: op.orden === 'indice' ? 'indice' : 'volumen',
@@ -346,10 +358,19 @@ const calor = {
       columnas, todo, clientes: enOrden, tope, extraElegidos: extra,
       medidos: conTodo.length,
       hayFilas: ctx.filas.length > 0,
-      todoSinPrecio: ctx.filas.length > 0 && sumar([...pc.values()], (c) => c.qP) === 0,
+      // «Todo sin precio» es de lo que se mira, sobre sus renglones (V1168). Si los clusters elegidos
+      // no tienen ni un remito no es eso (antes, sumar nada daba 0 y lo decía): es que no tienen
+      // remitos, y lo dice textoVacio. Si lo suyo está todo sin precio, lo está aunque los de afuera
+      // tengan precio. Con clientes son todos los renglones: lo de siempre.
+      todoSinPrecio: mirado.length > 0 && !mirado.some((r) => r.conPrecio),
       faltan: ctx.seguidos.filter((k) => !pc.has(k)).map((k) => ({ clave: k, nombre: ctx.nombre(k) })),
-      // Con «sólo los elegidos», los que no lo son no se comparan ni se muestran: se cuentan.
+      // Con «sólo los elegidos», los que no lo son no se comparan ni se muestran: se cuentan. Con
+      // clusters siempre es 0 (V1168: entran sólo los elegidos), y la base restringida la avisa el
+      // registro para todas las herramientas (ctx.avisoBase).
       noElegidos: base === 'elegidos' ? [...pc.keys()].filter((k) => !ctx.esSeguido(k)).length : 0,
+      // Con clusters, cuántos se sacaron arriba (V1168): con uno solo elegido, el vacío dice que se
+      // elija otro arriba, y no que se arme otro cluster ni que no hay nadie afuera.
+      sacados: T.cl ? (ctx.sacados || []).length : 0,
       // Con clusters: cuántos clientes con remitos están en más de un cluster.
       compartidos: T.cl ? new Set(ctx.filas.map((r) => r.clave).filter((k) => unidadesDe(k).length > 1)).size : 0,
     };
@@ -674,6 +695,9 @@ function kpisCalor(d, filas, colsMedidas) {
 
 function avisosFaltan(d) {
   const T = d.txt;
+  // Con clusters y ningún elegido con remitos, lo dice el vacío con sus nombres (V1168): repetirlo
+  // abajo, uno por uno, es decir dos veces lo mismo.
+  if (T.cl && !d.clientes.length) return [];
   const que = T.cl ? 'cluster' : T.baseCluster ? 'del cluster «' + T.baseCluster + '»' : 'elegido';
   return d.faltan.map((f) => '**' + f.nombre + '** (' + que + ') no tiene remitos en lo que se está mirando.');
 }
@@ -681,6 +705,8 @@ function avisosCalor(d, filas, vis) {
   const avisos = [];
   // El aviso de «el mismo mes» / «todo el período» lo pone el catálogo (AVISO_MOMENTO).
   const T = d.txt;
+  // Con clusters no sale nunca (V1168: entran sólo los elegidos). Contra quién se compara con
+  // «Contra: sólo los clusters elegidos» lo avisa el registro (ctx.avisoBase), y la nota de abajo.
   if (d.noElegidos) {
     const uno = d.noElegidos === 1;
     avisos.push('Comparando **sólo entre ' + T.baseTxt + '**: ' + d.noElegidos + ' ' + (uno ? T.uno : T.varios)
@@ -733,20 +759,43 @@ function notasCalor(d, filas, colsMedidas, vis, nColOcultas, nFilasOcultas) {
       + '; los otros ' + nFilasOcultas + ' están en la tabla.');
   }
   notas.push('Abajo no va un promedio a propósito: cada ' + T.uno + ' se mide contra los demás, así que el promedio de una columna da siempre cerca de 100.');
-  // Con clusters, «los demás» de cada uno son los clientes de afuera: dicho una vez, con números.
-  if (T.cl) notas.push('Cada cluster se compara contra **los clientes que no están en él**: un cliente que está en dos clusters cuenta en los dos, pero nunca contra sí mismo.' + (d.compartidos ? ' Acá hay ' + d.compartidos + (d.compartidos === 1 ? ' cliente que está' : ' clientes que están') + ' en más de un cluster.' : ''));
+  // Con clusters, «los demás» de cada uno son los clientes de afuera (con «Contra: sólo los clusters
+  // elegidos», los de los otros clusters elegidos: V1168): dicho una vez, con números.
+  if (T.cl) notas.push('Cada cluster se compara contra **' + (T.otros || 'los clientes que no están en él') + '**: un cliente que está en dos clusters cuenta en los dos, pero nunca contra sí mismo.' + (d.compartidos ? ' Acá hay ' + d.compartidos + (d.compartidos === 1 ? ' cliente que está' : ' clientes que están') + ' en más de un cluster.' : ''));
   return notas;
 }
 
 function textoVacio(d) {
   const T = d.txt;
-  if (d.base === 'elegidos' && d.clientes.length < 2) {
+  // Con clusters y nada sacado arriba, «sólo los clusters elegidos» es lo mismo que contra todos
+  // (todo cliente con remitos está en alguno): no hay más que elegir, y lo dicen los de abajo.
+  // Con clusters y ningún elegido con remitos, eso es lo que pasa (lo dice el de abajo): comparar
+  // contra todos no lo arregla.
+  if (d.base === 'elegidos' && d.clientes.length < 2 && !(T.cl && (!d.sacados || !d.clientes.length))) {
     if (T.baseCluster) return 'El cluster «' + T.baseCluster + '» necesita al menos dos clientes con remitos en estas fechas para compararlos entre ellos. Elegí otro cluster, o poné «Comparar: Clientes».';
-    if (T.cl) return 'Comparando «sólo entre los clusters elegidos» hacen falta al menos dos clusters elegidos con remitos en estas fechas. Elegí más clusters arriba, o compará contra todos.';
+    // Con otro elegido sin remitos, ya hay dos elegidos: falta uno que tenga remitos.
+    if (T.cl) return 'Comparando «sólo entre los clusters elegidos» hacen falta al menos dos clusters elegidos con remitos en estas fechas. '
+      + (d.faltan.length ? 'Elegí arriba otro cluster que tenga remitos' : 'Elegí arriba al menos dos clusters') + ', o compará contra todos los demás.';
     return 'Comparando «sólo entre los elegidos» hacen falta al menos dos clientes elegidos con remitos en estas fechas. Elegí más clientes arriba, o compará contra todos.';
   }
+  // Con clusters entran sólo los elegidos arriba (V1168). Si ninguno tiene remitos en lo que se mira
+  // (los clientes de afuera sí), es eso lo que pasa: no que esté todo sin precio ni que nadie coincida.
+  if (T.cl && !d.clientes.length) {
+    const uno = d.faltan.length === 1;
+    return (uno ? '«' + d.faltan[0].nombre + '», el único elegido arriba, no tiene' : 'Ninguno de los clusters elegidos arriba tiene')
+      + ' remitos en lo que se está mirando. Elegí arriba ' + (uno ? 'otro cluster' : 'otros clusters') + ', o probá con otras fechas.';
+  }
   if (d.todoSinPrecio) return 'Todo lo que hay en lo que se está mirando está sin precio todavía (consignación sin liquidar): cuenta en el volumen, pero no hay precio para comparar.';
-  if (d.clientes.length === 1 && T.cl) return 'Hay un solo cluster con remitos en lo que se está mirando, y nadie afuera de él: hacen falta al menos dos clusters. Armá otro cluster, o dejá algún cliente afuera (va a aparecer «Sin cluster»).';
+  if (d.clientes.length === 1 && T.cl) {
+    // Con clusters sacados arriba hay clientes afuera: no es «nadie afuera de él» ni hay que armar
+    // otro cluster. Es que ninguno de ellos llevó lo mismo en el mismo momento (lo suyo tiene precio:
+    // si no, era «todo sin precio»). Sólo con contra todos: con la base restringida salió arriba.
+    if (d.sacados) {
+      return '«' + d.clientes[0].nombre + '» es el único cluster elegido con remitos en lo que se está mirando, y ' + T.ningunOtro
+        + ' llevó lo mismo en el mismo momento: no hay con quién compararlo. Elegí arriba otro cluster, o probá con «el mismo mes» o con más fechas.';
+    }
+    return 'Hay un solo cluster con remitos en lo que se está mirando, y nadie afuera de él: hacen falta al menos dos clusters. Armá otro cluster, o dejá algún cliente afuera (va a aparecer «Sin cluster»).';
+  }
   if (d.clientes.length === 1) return 'Hay un solo cliente en lo que se está mirando: no hay con quién compararlo. Probá con más fechas o con todas las familias.';
   return 'Ningún ' + T.uno + ' llevó lo mismo en el mismo momento que otro. Probá con «el mismo mes» o con más fechas.';
 }

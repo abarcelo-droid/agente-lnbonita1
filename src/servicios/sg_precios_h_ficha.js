@@ -61,7 +61,8 @@
 // «nadie más llevó lo mismo» es falso, y «probá con otras fechas» no lo arregla: hay que esperar
 // que se liquide). Con «al menos N clientes más», lo que faltó son N con PRECIO.
 // Con «Contra: sólo los elegidos», un cliente que no está elegido NO se compara: se dice eso y
-// nada más (decir «nadie más llevó lo mismo» sería mentir).
+// nada más (decir «nadie más llevó lo mismo» sería mentir). Con clusters, lo mismo un cluster que
+// no está elegido arriba, aunque la base lo sume para abrir su ficha (V1168: ctx.esElegido).
 //
 // QUIÉNES ENTRAN EN EL DIBUJO. Con muchos productos no se lee ninguno: van con barra los
 // TOPE_BARRAS de más plata en juego, ordenados por índice (arriba el que más paga), y abajo la
@@ -287,17 +288,25 @@ const ficha = {
       familia: (ctx.opc && ctx.opc.familia) || '', nElegidos: 0, txt: textosDe(ctx) };
     if (!clave) return { ...d, estado: 'sinCliente' };
     const pc = porCliente(ctx);
+    // ELEGIDO DE VERDAD (V1168). La ficha de un cluster se abre aunque arriba no esté elegido: la
+    // base lo suma a las unidades para poder mirarlo (opc.incluir), y entonces ctx.seguidos y
+    // ctx.esSeguido lo cuentan. ctx.esElegido, no. Con «Contra: sólo los clusters elegidos», al que
+    // no está elegido no se lo compara (como en la V1167), ni cuenta entre «los otros elegidos». Con
+    // clientes, esElegido es esSeguido.
+    const esElegido = ctx.esElegido || ctx.esSeguido;
     // Los elegidos que cuentan son los que tienen remitos en lo que se mira: uno elegido que no
     // compró en estas fechas (o en esta familia) no es «otro cliente elegido» contra quien comparar.
-    d.nElegidos = ctx.seguidos.filter((k) => pc.has(k)).length;
+    d.nElegidos = ctx.seguidos.filter((k) => pc.has(k) && esElegido(k)).length;
     const c = pc.get(clave);
     if (!c) return { ...d, estado: 'sinRemitos' };
+    d.nombre = ctx.nombre(clave);
+    d.elegido = esElegido(clave);
+    d.seCompara = ctx.base !== 'elegidos' || d.elegido;
     const comp = comparables(ctx);
     const C = celdas(ctx);
-    const o = comp.get(clave) || null;
-    d.nombre = ctx.nombre(clave);
-    d.elegido = ctx.esSeguido(clave);
-    d.seCompara = ctx.base !== 'elegidos' || d.elegido;
+    // Al que no se compara no se le toma el índice: comparables() mira esSeguido, y con clusters ahí
+    // está también el incluido para su ficha. Con clientes, el no elegido ya no tiene ninguno.
+    const o = d.seCompara ? comp.get(clave) || null : null;
     // Con clusters, lo suyo son los renglones de SUS clientes (ctx.miembros), no los de una clave.
     const esCluster = ctx.unidad === 'clusters';
     const suyos = esCluster ? ctx.miembros(clave) : new Set([clave]);
@@ -387,8 +396,13 @@ const ficha = {
     // Con clusters, el piso de la casualidad es la MAYOR entre la de los clusters y la de los
     // clientes (pisoDeClientes de la base): un cluster no queda más firme que lo que permite el
     // vaivén de sus clientes, que no negocian juntos.
+    // V1168: con «Contra: todos los demás clientes» y clusters sacados arriba, la de los clusters se
+    // mide con TODOS (ctx.conTodas()), como en la base: sacar otro cluster no le cambia el margen a
+    // éste.
+    const compVaiven = esCluster && !ctx.baseRestringida && (ctx.sacados || []).length && ctx.conTodas
+      ? comparables(ctx.conTodas()) : comp;
     const disp = esCluster
-      ? pisoDeClientes(dispersionPorProducto(comp), dispersionPorProducto(comparables(ctx.comoClientes())))
+      ? pisoDeClientes(dispersionPorProducto(compVaiven), dispersionPorProducto(comparables(ctx.comoClientes())))
       : dispersionPorProducto(comp);
     const productos = [...prods.values()].map((p) => {
       const envase = [...p._envases.entries()].sort((a, b) => (b[1] - a[1]) || cmpTxt(a[0], b[0]))[0][0];
@@ -576,7 +590,7 @@ function notasDe(d) {
     if (d.base === 'elegidos') {
       const otros = Math.max(0, d.nElegidos - 1);
       if (d.txt.cl) {
-        notas.push('**Contra sólo los clusters elegidos:** se lo compara con los clientes de ' + (otros === 1 ? 'el otro cluster elegido' : 'los otros ' + fmtNum(otros) + ' clusters elegidos') + ' que no están en él; los demás no cuentan.');
+        notas.push('**Contra sólo los clusters elegidos:** se lo compara con los clientes ' + (otros === 1 ? 'del otro cluster elegido' : 'de los otros ' + fmtNum(otros) + ' clusters elegidos') + ' que no están en él; los demás no cuentan.');
       } else if (d.txt.bc) {
         notas.push('**Adentro del cluster «' + d.txt.bc + '»:** se lo compara con ' + (otros === 1 ? 'el otro cliente del cluster' : 'los otros ' + fmtNum(otros) + ' clientes del cluster') + '; los de afuera no cuentan.');
       } else {

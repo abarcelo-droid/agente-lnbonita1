@@ -349,13 +349,56 @@ export function armarContexto(filasCrudas, opc = {}) {
     deCliente.get(k).push(c.clave);
   }
   const sinCluster = new Set([...nombres.keys()].filter((k) => !deCliente.has(k)));
-  const SOLO_SIN = [SIN_CLUSTER];
-  const unidades = unidad === 'clusters'
-    ? clusters.map((c) => c.clave).concat(sinCluster.size ? [SIN_CLUSTER] : []) : null;
+  // CON CLUSTERS ENTRAN SÓLO LOS ELEGIDOS (V1168). Pablo, 13/12/2026: «saqué unos cluster arriba pero
+  // no me los saca del gráfico de abajo». Hasta la V1167 entraban todos y los elegidos iban con su
+  // nombre, como con los clientes; ahora el que se saca no es una unidad: no se dibuja ni se cuenta.
+  // Sus clientes SIGUEN en la base (enBase mira al cliente, no a la unidad): con «Contra: todos los
+  // demás», cada cluster se compara contra todos los clientes de afuera de él, también los de un
+  // cluster sacado o sin cluster; así lo de los que quedan no cambia por sacar a otro. Sin ninguno
+  // válido, todos (lo de oficio). opc.incluir: una unidad que entra aunque no esté elegida (la ficha
+  // de un cluster, que se abre por su clave).
+  // sel: las unidades que se miran. selBase: los clusters ELEGIDOS, cuyos clientes son la base de
+  // «Contra: sólo los clusters elegidos»; el incluido para su ficha no la agranda (lo de los demás
+  // es lo mismo, pero el total de la base no tiene por qué cambiar por abrir una ficha).
+  // «Sin cluster» pedido vale aunque en lo que se mira no haya clientes sueltos: entonces es una
+  // unidad sin remitos, como un cluster elegido sin remitos en estas fechas. Si se validara contra
+  // los renglones, pedir sólo «Sin cluster» caería en «ninguno válido» y volverían todos los
+  // clusters sacados. La caída a todos queda para cuando no llega ningún id que exista (un cluster
+  // borrado por otro, o la pantalla vieja).
+  let sel = null, selBase = null, todas = null;
+  if (unidad === 'clusters') {
+    const pedidos = Array.isArray(opc.clustersSel) ? opc.clustersSel.map((x) => String(x).trim()) : [];
+    const validos = new Set(pedidos.map((x) => (x === 'sin' || x === SIN_CLUSTER ? SIN_CLUSTER : clusterPorId.has(x) ? claveCluster(x) : null))
+      .filter(Boolean));
+    todas = clusters.map((c) => c.clave).concat(sinCluster.size || validos.has(SIN_CLUSTER) ? [SIN_CLUSTER] : []);
+    selBase = validos.size ? validos : new Set(todas);
+    sel = new Set(selBase);
+    const incluir = String(opc.incluir == null ? '' : opc.incluir);
+    if (incluir && (todas.includes(incluir) || incluir === SIN_CLUSTER)) {
+      if (!todas.includes(incluir)) todas.push(incluir);
+      sel.add(incluir);
+    }
+  }
+  const unidades = unidad === 'clusters' ? todas.filter((u) => sel.has(u)) : null;
+  // Lo que se sacó arriba (V1168): las unidades que podían mirarse y no se eligieron. «Sin cluster»
+  // cuenta si tiene clientes en lo que se mira. Las herramientas lo usan para decir «elegí más
+  // arriba» en vez de «armá otro cluster», y para la frase de la base restringida (avisoBase).
+  const sacados = unidad === 'clusters' ? todas.filter((u) => !sel.has(u) && (u !== SIN_CLUSTER || sinCluster.size)) : [];
   const miembrosDe = new Map(clusters.map((c) => [c.clave, new Set(c.claves)]));
   miembrosDe.set(SIN_CLUSTER, sinCluster);
   const miembros = (u) => miembrosDe.get(u) || new Set([u]);
-  const unidadesDe = unidad === 'clusters' ? (k) => deCliente.get(k) || SOLO_SIN : (k) => [k];
+  // A qué unidades suma un renglón: sus clusters ELEGIDOS. El de un cliente que sólo está en clusters
+  // sacados no suma a ninguna ([]), y tampoco es «Sin cluster»: tiene cluster, pero no se mira.
+  const deClienteSel = new Map();
+  if (unidad === 'clusters') for (const [k, us] of deCliente) deClienteSel.set(k, us.filter((u) => sel.has(u)));
+  const SOLO_SIN = unidad === 'clusters' && sel.has(SIN_CLUSTER) ? [SIN_CLUSTER] : [];
+  const unidadesDe = unidad === 'clusters' ? (k) => deClienteSel.get(k) || SOLO_SIN : (k) => [k];
+  // ¿El cliente es parte de LO QUE SE MIRA (suma a alguna unidad)? Con clientes, siempre. Con
+  // clusters, no el que sólo está en clusters sacados: sigue en la base (con «Contra: todos» es de
+  // los de afuera de cada uno), pero no es de lo que se mira. Para los totales que describen lo
+  // mirado («bultos comparados, el X% de lo remitido», las columnas de una tabla, los lotes):
+  // contarlo ahí haría parecer que lo mirado tiene bultos que no encontraron con quién compararse.
+  const enUnidad = unidad === 'clusters' ? (k) => unidadesDe(k).length > 0 : () => true;
   const nombre = (u) => {
     if (u === SIN_CLUSTER) return SIN_CLUSTER_TXT;
     const m = /^cl:(\d+)$/.exec(String(u));
@@ -365,20 +408,21 @@ export function armarContexto(filasCrudas, opc = {}) {
 
   // ── LOS ELEGIDOS Y LA BASE ────────────────────────────────────────────────────────
   // Con clientes: los elegidos son los de la pantalla, o los del cluster de «Sólo los del cluster X».
-  // Con clusters: los clusters elegidos (por defecto todos, «Sin cluster» incluido), y la base
-  // restringida son los clientes de esos clusters.
+  // Con clusters: los clusters elegidos (por defecto todos, «Sin cluster» incluido), que son las
+  // unidades (V1168: el resto no entra), y la base restringida son los clientes de esos clusters.
   let seguidos, esSeguido, enElegidos;
+  let esElegido;
   if (unidad === 'clusters') {
-    const pedidos = Array.isArray(opc.clustersSel) ? opc.clustersSel.map((x) => String(x).trim()) : [];
-    const validos = new Set(pedidos.map((x) => (x === 'sin' ? SIN_CLUSTER : clusterPorId.has(x) ? claveCluster(x) : null))
-      .filter((u) => u && unidades.includes(u)));
-    const sel = validos.size ? validos : new Set(unidades);
-    seguidos = unidades.filter((u) => sel.has(u));
+    seguidos = unidades;
     esSeguido = (u) => sel.has(u);
-    enElegidos = (k) => unidadesDe(k).some((u) => sel.has(u));
+    // Elegido de verdad (arriba): el incluido para su ficha se mira, pero no está elegido. Es lo que
+    // decide si se lo compara con «Contra: sólo los clusters elegidos».
+    esElegido = (u) => selBase.has(u);
+    enElegidos = (k) => (deCliente.get(k) || [SIN_CLUSTER]).some((u) => selBase.has(u));
   } else {
     seguidos = seguidos0;
     esSeguido = (k) => segSet.has(k);
+    esElegido = esSeguido;
     enElegidos = esSeguido;
   }
   const enBase = base === 'todos' ? () => true : enElegidos;
@@ -394,6 +438,12 @@ export function armarContexto(filasCrudas, opc = {}) {
     return new Set([...a].filter((k) => b.has(k)));
   };
   const basePedida = baseCluster ? baseDeCluster(baseCluster.id) : base;
+  // La base restringida con clusters sacados (V1168). Antes la decía cada herramienta al contar
+  // «N clusters no elegidos»; ahora no quedan unidades sin elegir, así que la frase sale de acá y la
+  // herramienta la pone en sus avisos. Sin clusters sacados, o con «Contra: todos», vacía.
+  const avisoBase = unidad === 'clusters' && base !== 'todos' && sacados.length
+    ? 'Se compara **sólo entre los clusters elegidos**: cada uno contra los clientes de los otros clusters elegidos. Un cliente que no está en ninguno de los elegidos no entra en la comparación.'
+    : '';
   // «Los otros» de la base, para un texto como «… que los otros elegidos» (el pedido de evolución y
   // corredor, que se lo armaban cada una).
   const otrosTxt = unidad === 'clusters'
@@ -409,11 +459,12 @@ export function armarContexto(filasCrudas, opc = {}) {
     }
     return new Set([...veces].filter(([, n]) => n > 1).map(([k]) => k));
   };
-  // Con clusters: cuántos clientes con renglones están en más de un cluster (para la nota «N clientes
-  // están en más de un cluster»). Con clientes, 0.
-  const compartidos = unidad === 'clusters' ? [...conFilas].filter((k) => (deCliente.get(k) || []).length > 1).length : 0;
-  // Con clusters, ¿están elegidos todos (lo de oficio)? Entonces «elegido» no distingue a nadie: no
-  // se marca ninguno en negrita ni entra «por elegido». Con clientes, false.
+  // Con clusters: cuántos clientes con renglones están en más de uno de los clusters que se miran (para
+  // la nota «N clientes están en más de un cluster»). Con clientes, 0.
+  const compartidos = unidad === 'clusters' ? [...conFilas].filter((k) => unidadesDe(k).length > 1).length : 0;
+  // Con clusters, ¿están elegidos todos los que se miran? Desde la V1168 siempre: las unidades SON los
+  // elegidos, así que «elegido» no distingue a nadie: no se marca ninguno en negrita ni entra «por
+  // elegido». Con clientes, false.
   const todosElegidos = unidad === 'clusters' && seguidos.length === unidades.length;
 
   const ctx = {
@@ -433,6 +484,9 @@ export function armarContexto(filasCrudas, opc = {}) {
     unidad, unidades, clusters, baseCluster, basePedida,
     baseRestringida: base !== 'todos',
     unidadesDe, miembros, enBase, comparten, compartidosEntre, compartidos, todosElegidos,
+    // V1168: lo que se sacó arriba, si un cliente es de lo que se mira, y si una unidad está elegida
+    // de verdad (la ficha suma la suya sin elegirla). Ver arriba.
+    sacados, enUnidad, esElegido, avisoBase,
     baseTxt, ningunOtroTxt, otrosTxt, unidadTxt,
     // El grupo de «Artículos de interés» que se mira (V1167; ver arriba).
     articulo, articuloNoExiste: artPedido !== '' && !artSel,
@@ -449,6 +503,7 @@ export function armarContexto(filasCrudas, opc = {}) {
       unidad: 'clientes', unidades: null,
       seguidos: [...nombres.keys()].filter(enElegidos),
       esSeguido: enElegidos,
+      esElegido: enElegidos,
       nombre: nombreCliente,
       unidadesDe: (k) => [k],
       miembros: (k) => new Set([k]),
@@ -463,6 +518,35 @@ export function armarContexto(filasCrudas, opc = {}) {
     };
     cc.comoClientes = () => cc;
     return cc;
+  }));
+  // La misma mirada con TODOS los clusters como unidades, los elegidos y los sacados arriba (V1168):
+  // lo que era la mirada hasta la V1167, con todos elegidos. Es para medir la casualidad de la
+  // cartera con «Contra: todos los demás clientes»: sacar un cluster no cambia contra quién se
+  // compara cada uno de los que quedan, y tampoco tiene que cambiarles el margen de error (ver
+  // comparables()). Cada cliente suma a todos sus clusters, y el que no está en ninguno, a «Sin
+  // cluster». La base y lo elegido de verdad (esSeguido, para «Contra: sólo los clusters elegidos»)
+  // son los mismos. Con su propio _cache: lo guardado en ctx es de las unidades elegidas. Con
+  // clientes, o sin nada sacado, el mismo ctx.
+  ctx.conTodas = () => (unidad !== 'clusters' || !sacados.length ? ctx : memo(ctx, 'conTodas', () => {
+    const us = clusters.map((c) => c.clave).concat(sinCluster.size ? [SIN_CLUSTER] : []);
+    const deTodos = (k) => deCliente.get(k) || [SIN_CLUSTER];
+    const ct = {
+      ...ctx,
+      opc: { ...ctx.opc, seguidos: us.filter((u) => selBase.has(u)) },
+      unidades: us,
+      seguidos: us.filter((u) => selBase.has(u)),
+      esSeguido: (u) => selBase.has(u),
+      esElegido: (u) => selBase.has(u),
+      unidadesDe: deTodos,
+      enUnidad: () => true,
+      sacados: [],
+      avisoBase: '',
+      compartidos: [...conFilas].filter((k) => deTodos(k).length > 1).length,
+      _cache: new Map(),
+    };
+    ct.todosElegidos = ct.seguidos.length === us.length;
+    ct.conTodas = () => ct;
+    return ct;
   }));
   return ctx;
 }
@@ -749,11 +833,22 @@ export function comparables(ctx, momento = ctx.momento, base = ctx.base, minOtro
           precio: x.imp / x.qP, ref: ref.precio, aRef: ref.precio * x.qP, nOtros: ref.nOtros });
       }
     }
-    let disp = dispersion([...out.values()].map((o) => o.celdas));
-    // Con clusters, la casualidad de la cartera tiene como PISO la de los clientes (ver «LA
-    // CASUALIDAD CON CLUSTERS», en pisoDeClientes).
-    if (ctx.unidad === 'clusters' && ctx.comoClientes) {
-      disp = pisoDeClientes(disp, comparables(ctx.comoClientes(), momento, base, minOtros).dispersion);
+    let disp;
+    if (ctx.unidad === 'clusters' && base === 'todos' && (ctx.sacados || []).length && ctx.conTodas) {
+      // V1168: con «Contra: todos los demás clientes», la casualidad de la cartera es la de TODOS los
+      // clusters, también los sacados arriba (ctx.conTodas(), que ya trae el piso de los clientes).
+      // Medida sólo con los elegidos, sacar un cluster le cambiaba el margen de error (y lo «firme»)
+      // a los que quedan, aunque cada uno se siga comparando contra los mismos clientes. Con «Contra:
+      // sólo los clusters elegidos», sacar uno sí cambia contra quién se compara: ahí se mide con los
+      // elegidos.
+      disp = comparables(ctx.conTodas(), momento, base, minOtros).dispersion;
+    } else {
+      disp = dispersion([...out.values()].map((o) => o.celdas));
+      // Con clusters, la casualidad de la cartera tiene como PISO la de los clientes (ver «LA
+      // CASUALIDAD CON CLUSTERS», en pisoDeClientes).
+      if (ctx.unidad === 'clusters' && ctx.comoClientes) {
+        disp = pisoDeClientes(disp, comparables(ctx.comoClientes(), momento, base, minOtros).dispersion);
+      }
     }
     for (const o of out.values()) {
       const s = pc.get(o.clave) || { qP: 0, q: 0, qSin: 0, qRaro: 0 };

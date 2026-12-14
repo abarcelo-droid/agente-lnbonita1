@@ -28485,6 +28485,7 @@ SG_MANUAL.precios = { titulo: 'Comparador de precios', html:
   + '<li>Un cluster se borra con <b>🗑️ Borrar cluster</b>, y antes pregunta. Los clientes no se tocan: sólo se deshace el grupo.</li>'
   + '<li>Con <b>Comparar: Clusters</b>, arriba, cada cluster se compara <b>como si fuera un cliente</b>: lo suyo son los remitos de todos sus clientes juntos. Vale para el Mapa de precios y para el Análisis de clientes, y la pantalla se acuerda de lo último que elegiste.</li>'
   + '<li>Arriba, donde iban los clientes, van los <b>clusters a comparar</b>. De entrada van todos; los que sacás quedan afuera también la próxima vez.</li>'
+  + '<li><span class="ver">V1168</span> En el <b>Análisis de clientes</b> también: el cluster que sacás de arriba <b>no entra</b>, ni en el gráfico ni en la tabla. Con <b>Contra: todos los demás clientes</b>, sacarlo no cambia contra quién se compara cada uno de los que quedan, ni su margen de error: sus clientes siguen contando entre los de afuera de cada uno. Con <b>Contra: sólo los clusters elegidos</b>, en cambio, los clientes que no están en ningún elegido dejan de entrar en la comparación, y la herramienta lo avisa. Antes entraban todos, y los elegidos iban con su nombre.</li>'
   + '<li>Un cluster se compara <b>contra los clientes que no están en él</b>. Si un cliente está en dos clusters, cuenta en lo suyo de los dos; en lo de los demás cuenta una sola vez, y ningún cluster se compara contra sí mismo.</li>'
   + '<li><b>Sin cluster</b> junta a los clientes que no están en ningún cluster, si hay alguno, y se compara como uno más. Así, «Supermercados contra el resto» sale armando un solo cluster.</li>'
   + '<li>Con <b>Contra: sólo los clusters elegidos</b>, los demás son sólo los clientes de los clusters elegidos.</li>'
@@ -28545,6 +28546,10 @@ SG_MANUAL.precios = { titulo: 'Comparador de precios', html:
   + '<li>Con clusters, la línea del volumen parte a los clusters que se ven en el dibujo. Un cluster que no se puede comparar no la mueve.</li>'
   + '<li>Si un cliente está en dos clusters, su volumen cuenta en los dos y la pantalla lo avisa. En el precio, ningún cluster se compara contra sí mismo, y el «% del volumen» cuenta a cada cliente una sola vez.</li>'
   + '<li><span class="ver">V1167</span> Con «Comparar: Adentro de un cluster», cada cliente del cluster se compara con los otros del mismo cluster. Los demás clientes no entran en la cuenta.</li>'
+  + '<li><span class="ver">V1168</span> Con «Contra: sólo los clusters elegidos», cada cluster se compara contra los clientes de los otros clusters elegidos que no están en él, y la nota de abajo lo dice así.</li>'
+  + '<li><span class="ver">V1168</span> Si arriba queda un solo cluster con remitos y no se puede ubicar, la pantalla dice cómo seguir: con «Contra: sólo los clusters elegidos», elegir arriba otro cluster que tenga remitos, o comparar contra todos los demás; con «Contra: todos los demás clientes», la razón de ese cluster. «Armá otro cluster» aparece sólo si de verdad hay uno solo.</li>'
+  + '<li><span class="ver">V1168</span> Con «Comparar: Clusters» no está «Clientes: Todos | Sólo los elegidos»: entran sólo los clusters elegidos arriba.</li>'
+  + '<li><span class="ver">V1168</span> Con «Contra: todos los demás clientes», sacar un cluster de arriba no les cambia el margen de error ni lo «Firme» a los que quedan. La línea del volumen sí se puede mover, porque parte a los clusters que se ven.</li>'
   + '</ul>'
   + '<h3>Embudo de confianza <span class="ver">V1165</span></h3>'
   + '<p><i>¿Qué diferencias de precio son de verdad y cuáles pueden ser casualidad, según cuánta base hay detrás?</i></p>'
@@ -28566,6 +28571,9 @@ SG_MANUAL.precios = { titulo: 'Comparador de precios', html:
   + '<li><span class="ver">V1166</span> Con clusters, el embudo nunca es más angosto que la casualidad de los clientes: aunque haya pocos clusters, se mide en los clientes si los productos de una misma semana suben y bajan juntos.</li>'
   + '<li><span class="ver">V1167</span> Con «Comparar: Adentro de un cluster», cada cliente del cluster se mide contra los otros del cluster. Si el cluster tiene un solo cliente con remitos, la pantalla dice que hacen falta al menos dos.</li>'
   + '<li><span class="ver">V1166</span> Sin ningún cluster armado, la pantalla lo dice. Con un solo cluster que tiene a todos los clientes, avisa que para comparar hacen falta al menos dos clusters.</li>'
+  + '<li><span class="ver">V1168</span> Con «Contra: sólo los clusters elegidos», cada cluster se compara contra los clientes de los otros clusters elegidos que no están en él, y la nota de abajo lo dice así.</li>'
+  + '<li><span class="ver">V1168</span> Si arriba queda un solo cluster con remitos y no se puede poner en el embudo, la pantalla dice cómo seguir: con «Contra: sólo los clusters elegidos», elegir arriba otro cluster que tenga remitos, o comparar contra todos los demás; con «Contra: todos los demás clientes», la razón de ese cluster. «Armá otro cluster» aparece sólo si de verdad hay uno solo.</li>'
+  + '<li><span class="ver">V1168</span> Con «Contra: todos los demás clientes», sacar un cluster de arriba no les cambia a los que quedan ni el lugar en el embudo ni el veredicto, con «Ajustado», «Sin ajustar» o «Contra lo común»: la casualidad, el ajuste y lo común se siguen midiendo entre todos los clusters, también los sacados.</li>'
   + '</ul>'
   + '<h3>Mapa de calor cliente × producto <span class="ver">V1165</span></h3>'
   + '<p><i>Producto por producto, ¿cuánto paga cada cliente contra los demás? El que paga menos, ¿paga menos en todo o en un producto?</i></p>'
@@ -28587,6 +28595,9 @@ SG_MANUAL.precios = { titulo: 'Comparador de precios', html:
   + '<li><span class="ver">V1166</span> Un cliente que está en dos clusters cuenta en los dos, pero nunca se compara contra sí mismo, y en lo remitido de cada producto cuenta una sola vez.</li>'
   + '<li><span class="ver">V1167</span> Con «Comparar: Adentro de un cluster» se ven sólo los clientes de ese cluster, cada uno contra los otros del mismo cluster. Los de afuera no entran, y un aviso dice cuántos son.</li>'
   + '<li><span class="ver">V1166</span> Si todavía no armaste ningún cluster, te lo dice. Si armaste uno solo con todos los clientes, te pide otro, o que dejes algún cliente afuera: ése aparece como «Sin cluster».</li>'
+  + '<li><span class="ver">V1168</span> Con «Comparar: Clusters», lo que llevaron sólo los clusters que sacaste arriba no es una columna. Con «Contra: todos los demás clientes», cada casillero se sigue comparando contra los mismos clientes, también los de los clusters sacados.</li>'
+  + '<li><span class="ver">V1168</span> Con «Contra: sólo los clusters elegidos», la nota dice que cada cluster se compara contra los clientes de los otros clusters elegidos.</li>'
+  + '<li><span class="ver">V1168</span> Si ningún cluster elegido tiene remitos, o queda uno solo y no se lo puede comparar, la pantalla dice por qué y pide elegir otro arriba (uno que tenga remitos, si ya hay dos elegidos), sin repetirlo abajo.</li>'
   + '</ul>'
   + '<h3>Ranking de precio comparable <span class="ver">V1165</span></h3>'
   + '<p><i>¿Quién paga más y quién menos por lo mismo, y cuánta plata es eso?</i></p>'
@@ -28608,6 +28619,9 @@ SG_MANUAL.precios = { titulo: 'Comparador de precios', html:
   + '<li><span class="ver">V1166</span> Si un cliente está en dos clusters, su plata cuenta en los dos: la plata de más y de menos de los clusters no se suma como si fueran clientes distintos, y la pantalla lo avisa.</li>'
   + '<li><span class="ver">V1166</span> El margen de error de un cluster nunca es más angosto que lo que permite la casualidad de sus clientes: un cluster que paga parejo pero que está armado con clientes que suben y bajan va hueco.</li>'
   + '<li><span class="ver">V1167</span> Con «Comparar: Adentro de un cluster», los clientes del cluster se ordenan comparándose sólo entre ellos, y la nota dice cuántos quedaron sin medir.</li>'
+  + '<li><span class="ver">V1168</span> Con «Comparar: Clusters» entran sólo los clusters elegidos arriba. La nota «Base» —cuántos bultos se compararon y qué parte de los que tienen precio— y lo que está sin precio todavía cuentan sólo a los clientes de esos clusters: sacar uno con «Contra: todos los demás clientes» no baja la cobertura ni cambia el índice de los que quedan.</li>'
+  + '<li><span class="ver">V1168</span> Con «Contra: todos los demás clientes», sacar un cluster de arriba tampoco les cambia el margen de error a los que quedan, con ninguna de las fórmulas. El puesto sí, porque se cuenta entre los que se ven.</li>'
+  + '<li><span class="ver">V1168</span> Con un solo cluster elegido arriba, si no se lo puede ordenar la pantalla dice por qué: con «Contra: sólo los clusters elegidos» hay que elegir más arriba, o comparar contra todos los demás clientes; con «Contra: todos», el motivo de ese cluster; y si no tiene remitos, eso. «Armá otro cluster» lo dice sólo cuando no se sacó ninguno.</li>'
   + '</ul>'
   + '<h3>Por qué paga distinto: mezcla, momento y precio <span class="ver">V1165</span></h3>'
   + '<p><i>Cuando un cliente «paga más por bulto», ¿es porque lleva otros productos, porque compra en otro momento de la temporada, o porque de verdad paga más?</i></p>'
@@ -28628,6 +28642,7 @@ SG_MANUAL.precios = { titulo: 'Comparador de precios', html:
   + '<li><span class="ver">V1166</span> Con clusters, cada renglón es un cluster: lo que pagaron sus clientes por bulto contra lo que pagaron los clientes de afuera, partido en mezcla, momento y precio, que suman exacto la diferencia.</li>'
   + '<li><span class="ver">V1166</span> Un cliente que está en dos clusters suma en lo de los dos, pero en «los demás» cuenta una sola vez y nunca contra su propio cluster.</li>'
   + '<li><span class="ver">V1167</span> «Mezcla, momento y precio» compara siempre contra todos: por eso, con «Comparar: Adentro de un cluster», queda en gris.</li>'
+  + '<li><span class="ver">V1168</span> Con un solo cluster elegido arriba, se lo explica contra todos los clientes de afuera de él, también los de los clusters que sacaste. Si no se puede, la pantalla dice por qué: que no tiene remitos en esas fechas, que está todo sin precio, o que nadie de afuera llevó lo mismo.</li>'
   + '</ul>'
   + '<h3>Cara a cara entre clientes <span class="ver">V1165</span></h3>'
   + '<p><i>Elegidos de a dos: cuando los dos llevaron lo mismo en el mismo momento, ¿quién pagó más y por cuánto?</i></p>'
@@ -28648,6 +28663,7 @@ SG_MANUAL.precios = { titulo: 'Comparador de precios', html:
   + '<li><span class="ver">V1166</span> Si un cliente está en los dos clusters, queda afuera de las dos puntas: se compara lo que queda de cada uno, y el globito y la tabla dicen cuántos clientes quedaron afuera.</li>'
   + '<li><span class="ver">V1166</span> Si dos clusters tienen los mismos clientes, no queda nada que comparar: el casillero lleva un «=» y se dice.</li>'
   + '<li><span class="ver">V1167</span> Con «Comparar: Adentro de un cluster», van cara a cara los clientes de ese cluster y nadie de afuera. Si el cluster tiene menos de dos clientes con remitos, se dice.</li>'
+  + '<li><span class="ver">V1168</span> Con «Comparar: Clusters» van cara a cara sólo los clusters elegidos arriba (hasta 12), sin completar con los de más volumen. Con uno solo no hay cara a cara, y la pantalla dice que elijas otro arriba. Sacar un cluster no le cambia el margen de error a los pares que quedan.</li>'
   + '</ul>'
   + '<h3>Mismo lote, distinto cliente <span class="ver">V1165</span></h3>'
   + '<p><i>La misma partida, vendida a clientes distintos: ¿cuánto pagó cada uno?</i></p>'
@@ -28668,6 +28684,12 @@ SG_MANUAL.precios = { titulo: 'Comparador de precios', html:
   + '<li><span class="ver">V1166</span> Con «Comparar: Clusters», cada punto es un cluster, contra lo que pagaron por el mismo lote los clientes que no están en él.</li>'
   + '<li><span class="ver">V1166</span> Un cliente que está en dos clusters cuenta una sola vez en el lote. Un lote que llevó un solo cliente no se compara, aunque ese cliente esté en dos clusters.</li>'
   + '<li><span class="ver">V1167</span> Con «Comparar: Adentro de un cluster», se comparan los clientes de ese cluster entre ellos. Los demás no entran en la cuenta, y se dice cuántos son.</li>'
+  + '<li><span class="ver">V1168</span> Con «Comparar: Clusters» y «Contra: todos los demás clientes», alcanza con un solo cluster elegido arriba: va contra lo que pagaron por el mismo lote los clientes de afuera, también los de los clusters que sacaste. Si de los clusters que se miran uno solo llevó un lote, ese lote va sin mínimo, máximo ni diferencia.</li>'
+  + '<li><span class="ver">V1168</span> Si con «Contra: todos los demás clientes» queda un solo cluster y nadie de afuera llevó lo mismo, la pantalla dice eso, y no que hace falta más de un cluster.</li>'
+  + '<li><span class="ver">V1168</span> Con «Contra: todos los demás clientes», sacar un cluster no cambia el índice, la plata ni el margen de los que quedan.</li>'
+  + '<li><span class="ver">V1168</span> Un lote que llevaron sólo clientes de clusters sacados no cuenta entre los lotes con precio, y los bultos comparados son los de los clusters que se miran.</li>'
+  + '<li><span class="ver">V1168</span> La nota de los bultos sin número de partida cuenta sólo los de los clusters que se miran.</li>'
+  + '<li><span class="ver">V1168</span> Con «Contra: sólo los clusters elegidos» hacen falta al menos dos clusters elegidos con precio. Si no los hay, la pantalla pide elegir más arriba, y comparar contra todos los demás si hay uno con precio, o probar otras fechas si no hay ninguno.</li>'
   + '</ul>'
   + '<h3>Evolución del precio comparable <span class="ver">V1165</span></h3>'
   + '<p><i>¿El precio comparable de cada cliente mejora o empeora semana a semana? ¿Hay alguien que se viene quedando atrás?</i></p>'
@@ -28688,6 +28710,9 @@ SG_MANUAL.precios = { titulo: 'Comparador de precios', html:
   + '<li><span class="ver">V1166</span> Un cluster junta los remitos y lo sin liquidar de todos sus clientes: dos clientes con el mismo número de remito son dos remitos, y una semana va hueca si al cluster entero le falta liquidar más de la mitad.</li>'
   + '<li><span class="ver">V1166</span> La línea de un cluster puede verse lisa porque sus clientes se compensan, pero para decir si viene bajando se usa el vaivén de los clientes: así no se llama a un cluster por casualidad.</li>'
   + '<li><span class="ver">V1167</span> Con «Comparar: Adentro de un cluster», cada cliente del cluster se compara contra los otros del mismo cluster; los de afuera no entran en la cuenta y se dice cuántos son.</li>'
+  + '<li><span class="ver">V1168</span> Con un solo cluster elegido arriba y «Contra: todos los demás clientes», su línea se compara contra los clientes de afuera de él, también los de los clusters que sacaste. Si no se puede, la pantalla dice por qué; con «Contra: sólo los clusters elegidos» hacen falta dos elegidos, y pide elegir más arriba.</li>'
+  + '<li><span class="ver">V1168</span> Con «Contra: sólo los clusters elegidos», la nota y el dibujo dicen que cada cluster se compara contra los clientes de los otros clusters elegidos.</li>'
+  + '<li><span class="ver">V1168</span> Con «Comparar: Clusters», cada cluster tiene siempre su color: sacar uno de arriba no les cambia el color a los que quedan.</li>'
   + '</ul>'
   + '<h3>Corredor de precios: piso, objetivo y techo <span class="ver">V1165</span></h3>'
   + '<p><i>Para cada producto y semana, ¿qué precio es bajo, cuál es el normal y cuál es bueno, según lo que pagaron los demás? ¿A quién se le vendió debajo del piso, y cuánta plata faltó para llegar?</i></p>'
@@ -28708,6 +28733,12 @@ SG_MANUAL.precios = { titulo: 'Comparador de precios', html:
   + '<li><span class="ver">V1166</span> Con «Comparar: Clusters», a cada cluster se lo juzga con el corredor de los clientes de afuera de él. Un cliente que está en dos clusters nunca entra en el corredor de un cluster suyo, y en el de los otros cuenta una sola vez.</li>'
   + '<li><span class="ver">V1166</span> En las fichas de arriba cada bulto cuenta una sola vez: lo de un cliente que está en dos clusters se reparte mitad y mitad. En la barra de cada cluster va entero.</li>'
   + '<li><span class="ver">V1167</span> Con «Comparar: Adentro de un cluster», el corredor se arma sólo con lo que pagaron los clientes de ese cluster, y hacen falta 5 o más que lleven lo mismo la misma semana.</li>'
+  + '<li><span class="ver">V1168</span> Con «Comparar: Clusters», el cluster que sacás de arriba no se juzga ni aparece. Con «Contra: todos los demás clientes», sus clientes siguen armando el corredor de los que quedan, que se juzgan igual que antes. La ficha «Bultos juzgados» y lo sin precio cuentan sólo lo de los clusters elegidos, cada bulto una vez; el aviso de lo sin precio que puede mover el corredor habla de todos los clientes que lo arman.</li>'
+  + '<li><span class="ver">V1168</span> Con «Contra: todos los demás clientes», sacar un cluster de arriba no le cambia el margen de error a los que quedan.</li>'
+  + '<li><span class="ver">V1168</span> Con «Contra: todos los demás clientes», en «Productos» van los productos que llevaron los clusters elegidos, primero los que más valen para ellos, y la franja de cada semana la siguen armando todos los clientes.</li>'
+  + '<li><span class="ver">V1168</span> Si queda un solo cluster elegido con remitos y no hay con qué juzgarlo, la pantalla dice que elijas otro arriba (o que compares contra todos los demás), o el motivo de verdad. «Armá otro cluster» queda para cuando hay uno solo armado.</li>'
+  + '<li><span class="ver">V1168</span> Con «Contra: sólo los clusters elegidos», la franja es la de los clientes de los clusters elegidos, y a cada cluster se lo juzga contra los clientes de los otros elegidos.</li>'
+  + '<li><span class="ver">V1168</span> Con «Comparar: Clusters», el punto de cada cluster tiene siempre su color: sacar uno de arriba no les cambia el color a los que quedan.</li>'
   + '</ul>'
   + '<h3>Contra el Mercado Central <span class="ver">V1165</span></h3>'
   + '<p><i>Frente al Mercado Central, ¿cada cliente paga más o menos que el resto de la cartera por la misma fruta? ¿Y a cuánto de la moda del mercado vende la cartera?</i></p>'
@@ -28729,6 +28760,10 @@ SG_MANUAL.precios = { titulo: 'Comparador de precios', html:
   + '<li><span class="ver">V1166</span> Si un cliente está en dos clusters, suma en los dos, pero nunca entra en «el resto» de ninguno de ellos: un cluster nunca se compara contra sí mismo, y en la cartera ese cliente cuenta una sola vez.</li>'
   + '<li><span class="ver">V1166</span> Los clientes de un cluster no negocian juntos: por eso el margen de error de un cluster nunca es más angosto que el que tendrían sus clientes de a uno.</li>'
   + '<li><span class="ver">V1167</span> Con «Comparar: Adentro de un cluster», la cartera son los clientes de ese cluster: cada uno se compara contra los otros del mismo cluster, y los demás clientes no entran en ninguna cuenta.</li>'
+  + '<li><span class="ver">V1168</span> Con «Comparar: Clusters» y «Contra: todos los demás clientes», la cartera son todos los clientes, también los de los clusters que sacaste arriba: sacar uno no cambia su nivel ni «La cartera semana a semana», y la pantalla lo dice.</li>'
+  + '<li><span class="ver">V1168</span> Con «Contra: todos los demás clientes», sacar un cluster de arriba tampoco les cambia el margen de error ni lo firme a los que quedan.</li>'
+  + '<li><span class="ver">V1168</span> Con «Contra: sólo los clusters elegidos», la cartera son los clientes de los clusters elegidos, y cada cluster se compara contra los clientes de los otros clusters elegidos. La pantalla lo avisa.</li>'
+  + '<li><span class="ver">V1168</span> Si queda un solo cluster elegido con remitos y no se lo puede comparar, la pantalla dice por qué: que nadie de afuera llevó lo mismo, que no tiene remitos en esas fechas, o que hay que elegir arriba otro cluster.</li>'
   + '</ul>'
   + '<h3>Los precios del Mercado Central <span class="ver">V1165</span></h3>'
   + '<ul>'
@@ -28765,6 +28800,7 @@ SG_MANUAL.precios = { titulo: 'Comparador de precios', html:
   + '<li><span class="ver">V1166</span> Si los clusters elegidos comparten algún cliente, la escalera pasaría del 100% y no se dibuja: la pantalla te dice qué clusters se pisan y cuántos clientes comparten, y muestra cada cluster por su lado. Para verlo como Pareto, elegí clusters que no compartan clientes.</li>'
   + '<li><span class="ver">V1167</span> Con «Comparar: Adentro de un cluster», la escalera es la de los clientes de ese cluster: el 100% es lo del cluster, y cada uno se compara contra los otros del mismo cluster.</li>'
   + '<li><span class="ver">V1166</span> Si todavía no armaste ningún cluster, la pantalla te avisa que no hay clusters y que mientras tanto compares por clientes.</li>'
+  + '<li><span class="ver">V1168</span> Con «Comparar: Clusters», si los clusters elegidos arriba no tienen remitos en lo que se mira, la pantalla lo dice (en singular si es uno solo) y pide elegir otros arriba, o probar otras fechas.</li>'
   + '</ul>'
   + '<h3>Ficha del cliente <span class="ver">V1165</span></h3>'
   + '<p><i>¿Cómo paga este cliente, producto por producto, contra los demás?</i></p>'
@@ -28785,6 +28821,8 @@ SG_MANUAL.precios = { titulo: 'Comparador de precios', html:
   + '<li><span class="ver">V1166</span> En «Sus clientes» ves cuánto pesa cada uno en el volumen del cluster y cuánta plata pone de más o de menos. La de todos suma la del cluster.</li>'
   + '<li><span class="ver">V1166</span> Que sus clientes se compensen entre ellos no hace más firme a un cluster: su margen de error nunca es más chico que lo que permite el vaivén de cada cliente.</li>'
   + '<li><span class="ver">V1167</span> Con «Comparar: Adentro de un cluster», la ficha de un cliente lo compara con los otros del mismo cluster. Si el cliente no está en ese cluster, dice «No se lo compara».</li>'
+  + '<li><span class="ver">V1168</span> Con «Comparar: Clusters» y «Contra: sólo los clusters elegidos», la ficha de un cluster que no está elegido arriba dice «No se lo compara».</li>'
+  + '<li><span class="ver">V1168</span> Con «Contra: todos los demás clientes», la ficha de un cluster da lo mismo esté elegido arriba o no, y sacar otros clusters no le cambia el margen de error.</li>'
   + '</ul>'
 };
 
@@ -85318,7 +85356,11 @@ function cprAnCabeza(){
   // Adentro de un cluster no hay «Contra»: siempre es contra los otros del mismo cluster (V1167).
   eid('cpr-an-f-base').style.display = usa.indexOf('base') >= 0 && CPR.unidad !== 'dentro' ? '' : 'none';
   var op = CPRA.ops[h.id] || {};
-  eid('cpr-an-ctl').innerHTML = (h.controles || []).filter(function(c){ return c.tipo !== 'texto'; }).map(function(c){
+  // Un control con `unidades` (V1168) se muestra sólo comparando eso; «Adentro de un cluster» compara clientes.
+  var un = CPR.unidad === 'clusters' ? 'clusters' : 'clientes';
+  eid('cpr-an-ctl').innerHTML = (h.controles || []).filter(function(c){
+    return c.tipo !== 'texto' && (!c.unidades || c.unidades.indexOf(un) >= 0);
+  }).map(function(c){
     var lbl = '<label>' + escH(cprAnTxtU(c.t, h)) + '</label>';
     if (c.tipo === 'seg') {
       return '<div>' + lbl + '<div class="cpr-seg">' + (c.opciones || []).map(function(o){
@@ -85816,8 +85858,11 @@ function cprMcbaAbrirEstado(){
 // Las claves de las unidades son 'cl:<id>' y 'cl:sin', las mismas del servidor. No chocan con la de
 // un cliente, que es todo mayúsculas, números y espacios.
 var CPR_SIN = 'cl:sin';
-var CPR_LEE_CL = '**Comparando clusters:** cada punto, barra o fila es un cluster y no un cliente. Junta los remitos de todos sus clientes y se compara contra clientes que no están en él. Donde abajo dice «cliente», leé «cluster».';
-var CPR_LBL_CL = '<span class="cpr-solo-mapa">Clusters a comparar</span><span class="cpr-solo-an">Clusters elegidos: en el análisis entran todos, y éstos van con su nombre</span>';
+// V1168: en el Análisis, como en el Mapa, entran SÓLO los clusters elegidos arriba. Pablo, 13/12/2026: «saqué unos
+// cluster arriba pero no me los saca del gráfico de abajo» (hasta la V1167 entraban todos, y los elegidos iban con su
+// nombre). El que se saca no entra; lo de los demás no cambia (lo decide el servidor, armarContexto).
+var CPR_LEE_CL = '**Comparando clusters:** cada punto, barra o fila es un cluster y no un cliente, y entran sólo los elegidos arriba. Junta los remitos de todos sus clientes y se compara contra clientes que no están en él. Donde abajo dice «cliente», leé «cluster» (salvo cuando nombra «Comparar: Clientes»).';
+var CPR_LBL_CL = '<span class="cpr-solo-mapa">Clusters a comparar</span><span class="cpr-solo-an">Clusters a comparar: el que sacás no entra en el análisis</span>';
 // «ADENTRO DE UN CLUSTER» (V1167). Pablo, 12/12/2026: «TAMBIÉN DEBO PODER COMPARAR ADENTRO DE UN CLUSTER...
 // PUEDO COMPARAR VARIOS CLUSTERS O LAS COSAS QUE ESTÁN ADENTRO DEL CLUSTER, QUIERO ESAS OPCIONES».
 // Con «Comparar: Adentro de un cluster» (CPR.unidad 'dentro') se mira UN cluster (CPR.dentro, su id; guardado

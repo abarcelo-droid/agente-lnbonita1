@@ -84,13 +84,28 @@
 //   · «Sólo los del cluster X» (base 'c:<id>', comparando clientes): la base lo pasa como «sólo los
 //     elegidos» con los clientes del cluster: la cartera son ellos y cada uno va contra los otros del
 //     cluster. Cambian los textos, no las cuentas.
+//
+// CON CLUSTERS SACADOS ARRIBA (V1168). Pablo, 13/12/2026: «saqué unos cluster arriba pero no me los
+// saca del gráfico de abajo». Las filas son sólo los clusters elegidos; los clientes de los sacados
+// siguen en la base (ctx.enBase mira al cliente), así que:
+//   · con «Contra: todos los demás clientes», la rayita de cada uno sigue siendo lo de TODOS los de
+//     afuera, también los de un cluster sacado, y LA CARTERA es la base entera: su nivel, sus frutas y
+//     «La cartera semana a semana» no cambian al sacar uno. Se dice donde se habla de ella («todos los
+//     clientes, también los de los clusters que sacaste arriba»): si no, parece que sacarlo no hizo nada;
+//   · con «Contra: sólo los clusters elegidos» y alguno sacado, la cartera son los clientes de los
+//     elegidos y cada uno va contra los de los otros elegidos. Se avisa aunque ya no haya «N no
+//     elegidos» que contar, y «el resto» se nombra así (ctx.otrosTxt) en las notas, la leyenda y los
+//     globitos;
+//   · un solo cluster elegido no quiere decir que no haya nadie afuera: si no se lo puede comparar, se
+//     dice su motivo. «Hacen falta al menos dos clusters» queda para cuando de verdad hay uno solo con
+//     remitos, y «elegí más arriba» para cuando se sacó alguno que los tiene (volver a elegirlo sirve).
 
 import {
   porCliente, kgDeFila, valorDeBulto, ventanaDe, ventanaTxt, itemTxt, referenciaEnCelda, dispersion, pisoDeClientes, margenIndice, hashTexto,
   mediana, sumar, MIN_BULTOS_COMPARABLES, MIN_CELDAS, COBERTURA_MINIMA, NIVEL_MARGEN, nivelTxt,
   fmtNum, fmtPlata, fmtPlataCorta, fmtPct, fmtIndice, fmtDia, fmtFecha, esc, escTip, COLOR,
   escalaLineal, ejeX, ejeY, lineaRef, punto, texto, anchoTexto, cortarTexto, renglones, svgDoc, tablaHtml,
-  TABLA_ANGOSTA, kpi, resultado, sinDatos, tipCliente, corto,
+  TABLA_ANGOSTA, kpi, resultado, sinDatos, tipCliente, corto, SIN_CLUSTER,
 } from './sg_precios_analisis.js';
 
 export const DEBAJO_MUCHO = 0.25;   // más de esto de los kilos debajo de lo más barato: se nombra
@@ -209,8 +224,10 @@ const clientesTxt = (n) => fmtNum(n) + (n === 1 ? ' cliente' : ' clientes');
 // «3 clientes» o «3 clusters», según lo que se compara (d.u1 / d.uN; sin eso, clientes).
 const unidadesTxt = (d, n) => fmtNum(n) + ' ' + (n === 1 ? (d.u1 || 'cliente') : (d.uN || 'clientes'));
 const mayus = (s) => s.charAt(0).toUpperCase() + s.slice(1);
-// Lo que es «el resto» de una fila: el resto de la cartera, o los clientes de afuera del cluster.
-const restoTxt = (d) => (d.unidad === 'clusters' ? 'los clientes de afuera del cluster' : 'el resto de la cartera');
+// Lo que es «el resto» de una fila: el resto de la cartera, o, con clusters, los otros de la base
+// (ctx.otrosTxt): los clientes de afuera del cluster, o con «Contra: sólo los clusters elegidos», los
+// de los otros clusters elegidos (V1168: con alguno sacado, «de afuera» es falso: ésos no cuentan).
+const restoTxt = (d) => (d.unidad === 'clusters' ? d.otrosTxt || 'los clientes de afuera del cluster' : 'el resto de la cartera');
 
 function motivoAfuera(c, s, ctx) {
   if (!(c.qP > 0)) {
@@ -233,6 +250,38 @@ function motivoAfuera(c, s, ctx) {
 
 // Las mismas cuentas, de a un cliente: cada cliente de la base contra los otros clientes de la base
 // en su producto-semana (el total de la celda menos él). Para el piso de la casualidad con clusters.
+// Lo de cada unidad en una celda: la suma de sus clientes, y cuánto de lo suyo está en la base
+// (qPB, impB, nPB: todo, porque a la celda sólo entra lo de la base). unidadesDe: a qué unidades
+// suma cada cliente.
+function aUnidades(clientes, unidadesDe) {
+  const uni = new Map();
+  for (const [k, x] of clientes) {
+    for (const u of unidadesDe(k)) {
+      let y = uni.get(u);
+      if (!y) { y = { q: 0, qP: 0, imp: 0, kg: 0, bultos: 0, qPB: 0, impB: 0, nPB: 0, n: 0 }; uni.set(u, y); }
+      y.q += x.q; y.qP += x.qP; y.imp += x.imp; y.kg += x.kg; y.bultos += x.bultos;
+      y.qPB += x.qP; y.impB += x.imp; y.nPB += x.qP > 0 ? 1 : 0; y.n++;
+    }
+  }
+  return uni;
+}
+// Las celdas de cada unidad contra el resto, con otro reparto de los clientes en unidades (V1168:
+// el de todos los clusters, para la casualidad con «Contra: todos»). Lo mismo que el paso 2 de
+// analizar, sin lo que no usa dispersion().
+function celdasDeUnidades(C, unidadesDe, opRef) {
+  const por = new Map();
+  for (const c of C.values()) {
+    const cc = { cli: aUnidades(c.clientes, unidadesDe), tot: c.tot };
+    for (const [u, x] of cc.cli) {
+      if (!(x.qP > 0)) continue;
+      const ref = referenciaEnCelda(cc, u, opRef);
+      if (!ref) continue;
+      if (!por.has(u)) por.set(u, []);
+      por.get(u).push({ ventana: c.ventana, imp: x.imp, aRef: x.qP * ref.precio });
+    }
+  }
+  return [...por.values()];
+}
 function celdasDeClientes(C, minOtros) {
   const por = new Map();
   for (const c of C.values()) {
@@ -305,6 +354,10 @@ const mcba = {
     // 1) Cada renglón con precio: sus kilos, la moda de su fruta esa semana, su celda y su serie.
     const cartera = cuenta();
     const fams = new Map(), clis = new Map(), C = new Map(), series = new Map(), saltos = new Map(), sinKg = new Map();
+    // Los clientes de la cartera que no están en ninguno de los clusters que se miran (V1168: los de un
+    // cluster sacado arriba, o los sueltos si se sacó «Sin cluster»). Sólo con «Contra: todos»: con
+    // «sólo los elegidos», los de la base son justamente los de los elegidos.
+    const fuera = new Set();
     for (const r of ctx.filas) {
       if (!entra(r.clave)) continue;
       let fa = fams.get(r.familia);
@@ -316,6 +369,7 @@ const mcba = {
         if (!cl) { cl = { clave: u, ...cuenta() }; clis.set(u, cl); }
         return cl;
       });
+      if (porClusters && !cls.length) fuera.add(r.clave);
       if (!r.conPrecio) continue;
       const todas = [cartera, fa, ...cls];
       const vv = r.q * (valor(r) || 0);
@@ -366,18 +420,7 @@ const mcba = {
       // de lo suyo está en la base (qPB, impB, nPB: todo, porque acá sólo entró lo de la base). El
       // total cuenta cada cliente una vez: «los demás» = total − lo del cluster.
       c.clientes = c.cli;
-      if (porClusters) {
-        const uni = new Map();
-        for (const [k, x] of c.clientes) {
-          for (const u of ctx.unidadesDe(k)) {
-            let y = uni.get(u);
-            if (!y) { y = { q: 0, qP: 0, imp: 0, kg: 0, bultos: 0, qPB: 0, impB: 0, nPB: 0, n: 0 }; uni.set(u, y); }
-            y.q += x.q; y.qP += x.qP; y.imp += x.imp; y.kg += x.kg; y.bultos += x.bultos;
-            y.qPB += x.qP; y.impB += x.imp; y.nPB += x.qP > 0 ? 1 : 0; y.n++;
-          }
-        }
-        c.cli = uni;
-      }
+      if (porClusters) c.cli = aUnidades(c.clientes, ctx.unidadesDe);
     }
 
     // 2) Cada cliente contra el resto, celda por celda.
@@ -393,7 +436,13 @@ const mcba = {
           imp: x.imp, aRef: x.qP * ref.precio, V: x.qP, kg: x.kg, qP: x.bultos, nOtros: ref.nOtros });
       }
     }
-    let disp = dispersion([...conCeldas.values()]);
+    // V1168: con «Contra: todos los demás clientes» y clusters sacados arriba, la casualidad de los
+    // clusters se mide con TODOS (ctx.conTodas(): los sacados también son unidad), como en la base:
+    // cada uno que queda se compara contra los mismos clientes de siempre, y sacar a otro no le puede
+    // cambiar el margen de error. Con «sólo los clusters elegidos», con los elegidos.
+    const deTodos = porClusters && base === 'todos' && (ctx.sacados || []).length && ctx.conTodas
+      ? ctx.conTodas().unidadesDe : null;
+    let disp = dispersion(deTodos ? celdasDeUnidades(C, deTodos, opRef) : [...conCeldas.values()]);
     // Con clusters, la casualidad tiene de piso la de los CLIENTES (cada uno contra los otros de la
     // base, en estas mismas cuentas), como en la base: un cluster nunca queda más firme de lo que
     // permite el vaivén de sus clientes.
@@ -502,8 +551,20 @@ const mcba = {
     // Sólo cuentan los clusters que se COMPARAN (con «sólo los elegidos», un cliente que está en un
     // elegido y en uno que no, no está «en dos» de los que se miran).
     const compartidos = porClusters ? [...new Set(ctx.filas.map((r) => r.clave))].filter((k) => entra(k) && ctx.unidadesDe(k).filter(entraU).length > 1).length : 0;
+    // Con clusters (V1168): cuántos se sacaron arriba (de ésos, cuántos son clusters de verdad y no
+    // «Sin cluster», y cuántos tienen remitos en lo que se mira: elegirlos de nuevo serviría), los
+    // elegidos, «el resto» con las palabras de la base, y si la cartera tiene clientes de afuera de
+    // los elegidos (de clusters sacados o sueltos) para decirlo.
+    const sacados = porClusters ? ctx.sacados || [] : [];
+    const sueltos = porClusters ? ctx.miembros(SIN_CLUSTER) : new Set();
+    const conRemitos = new Set(ctx.filas.map((r) => r.clave));
     return {
       unidad: ctx.unidad, u1: ctx.unidadTxt(1), uN: ctx.unidadTxt(2), compartidos,
+      sacados: sacados.length, sacadosClusters: sacados.filter((u) => u !== SIN_CLUSTER).length,
+      sacadosConRemitos: sacados.filter((u) => [...ctx.miembros(u)].some((k) => conRemitos.has(k))).length,
+      elegidos: porClusters ? (ctx.unidades || []).map((u) => ctx.nombre(u)) : [],
+      otrosTxt: ctx.otrosTxt,
+      carteraFuera: fuera.size ? { deClusters: [...fuera].some((k) => !sueltos.has(k)), sueltos: [...fuera].some((k) => sueltos.has(k)) } : null,
       dentro: ctx.baseCluster ? ctx.baseCluster.nombre : null,
       ver, momento, base, minOtros: ctx.minOtros, estimada: !!ESTIMADA[momento], tope: Number.isFinite(tope) ? tope : null,
       desde: ctx.desde, hasta: ctx.hasta,
@@ -528,14 +589,17 @@ const mcba = {
     // Con «sólo los elegidos» y ningún elegido con remitos, no hay cartera: se dice ESO (y no que
     // todo está sin precio, que sería un motivo falso).
     if (d.base === 'elegidos' && !d.enCuenta) {
+      // Con clusters (V1168) entran sólo los elegidos: «compará contra todos los demás» ya no trae a
+      // otros clusters (los elegidos seguirían sin remitos), y no hay «no elegidos» que contar.
       const vacio = d.dentro ? { titulo: 'El cluster «' + d.dentro + '» no tiene clientes con remitos',
         texto: 'Adentro del cluster «' + d.dentro + '» se compara a sus clientes entre ellos, y en lo que se está mirando ninguno tiene remitos. Probá con otras fechas, o poné «Comparar: Clientes».' }
         : d.unidad === 'clusters' ? { titulo: 'No hay clusters elegidos para comparar',
-          texto: 'Con «Contra: sólo los elegidos» se compara a los clusters elegidos entre ellos, y en lo que se está mirando ninguno tiene remitos. Elegí otros clusters arriba, o compará contra «Todos los demás».' }
+          texto: 'Con «Contra: sólo los elegidos» se compara a los clusters elegidos entre ellos, y en lo que se está mirando ninguno tiene remitos. Elegí otros clusters arriba, o probá con otras fechas.' }
           : { titulo: 'No hay clientes elegidos para comparar',
             texto: 'Con «Contra: sólo los clientes elegidos» se compara a los elegidos entre ellos, y en lo que se está mirando no hay ningún elegido con remitos. Elegí clientes arriba, o compará contra «Todos los demás clientes».' };
       return resultado({ vacio,
-      kpis: [kpi(mayus(d.uN || 'clientes') + ' medidos', '0', fmtNum(d.noElegidos) + (d.dentro ? ' de afuera del cluster' : d.noElegidos === 1 ? ' no elegido' : ' no elegidos') + ', sin medir')] });
+        kpis: [kpi(mayus(d.uN || 'clientes') + ' medidos', '0', d.unidad === 'clusters' ? 'ninguno de los elegidos tiene remitos'
+          : fmtNum(d.noElegidos) + (d.dentro ? ' de afuera del cluster' : d.noElegidos === 1 ? ' no elegido' : ' no elegidos') + ', sin medir')] });
     }
     const kpis = kpisDe(d);
     if (!(d.cartera.kg > 0)) {
@@ -544,7 +608,12 @@ const mcba = {
     }
     if (d.ver === 'semanas') return dibujarSemanas(d, W, kpis);
     if (!d.medidos.length) {
-      return resultado({ vacio: { titulo: 'No hay con quién comparar', texto: textoSinComparar(d) },
+      // Con clusters y «Contra: todos», los elegidos pueden no tener remitos aunque la cartera sí (los
+      // de los sacados): se dice eso, no que no hubo con quién compararlos.
+      const sinRemitos = d.unidad === 'clusters' && !d.enCuenta;
+      const titulo = !sinRemitos ? 'No hay con quién comparar'
+        : d.elegidos.length === 1 ? 'El cluster elegido no tiene remitos' : 'Los clusters elegidos no tienen remitos';
+      return resultado({ vacio: { titulo, texto: textoSinComparar(d) },
         kpis, tabla: tablaClientes(d, W), avisos: avisosClientes(d), notas: notasNivel(d) });
     }
     return dibujarClientes(d, W, kpis);
@@ -577,6 +646,15 @@ const confianzaTxt = (m) => (m.pocaBase ? 'Poca base' : m.provisorio ? 'Provisor
 // De quién es la cartera con una base restringida: «los clientes elegidos», «los clientes del
 // cluster «X»», «los clientes de los clusters elegidos».
 const baseClientesTxt = (d) => (d.dentro ? 'los clientes del cluster «' + d.dentro + '»' : d.unidad === 'clusters' ? 'los clientes de los clusters elegidos' : 'los clientes elegidos');
+// De quién es la cartera cuando tiene clientes de afuera de los clusters que se miran (V1168: con
+// «Contra: todos», los de un cluster sacado arriba o los sueltos): «todos los clientes, también los
+// del cluster que sacaste arriba». Sin nombrar a ninguno: lo sacado no aparece. Sin eso, ''.
+function carteraTxt(d) {
+  const f = d.carteraFuera;
+  if (!f) return '';
+  return 'todos los clientes, también ' + (!f.deClusters ? 'los que no están en ningún cluster'
+    : d.sacadosClusters === 1 && !f.sueltos ? 'los del cluster que sacaste arriba' : 'los de los clusters que sacaste arriba');
+}
 const periodoTxt = (d) => (d.desde && d.hasta ? 'del ' + fmtFecha(d.desde) + ' al ' + fmtFecha(d.hasta) : 'el que estás mirando');
 
 // ══ CUANDO NO HAY CON QUÉ ════════════════════════════════════════════════════════════
@@ -610,16 +688,43 @@ function textoSinCruce(d) {
 function textoSinComparar(d) {
   const nivel = d.cartera.nivel != null ? ' Contra el Mercado Central, ' + (d.afuera.length === 1 ? 'vendió' : 'la cartera vendió') + ' al '
     + fmtPct(d.cartera.nivel) + ' de la moda.' : '';
-  if (d.base === 'elegidos' && d.afuera.length < 2) {
+  const cl = d.unidad === 'clusters';
+  // Con clusters entran sólo los elegidos arriba (V1168): con uno solo, puede que se hayan sacado
+  // otros. «Elegí más arriba» sólo si se sacó alguno con remitos en lo que se mira (elegirlo de nuevo
+  // sirve); si no, de verdad hay un solo cluster con remitos y no hay nada más que elegir.
+  if (d.base === 'elegidos' && d.afuera.length < 2 && (!cl || d.sacadosConRemitos > 0)) {
     if (d.dentro) return 'El cluster «' + d.dentro + '» necesita al menos dos clientes con remitos en estas fechas para comparar a uno contra otro. Probá con más fechas, o poné «Comparar: Clientes».' + nivel;
-    if (d.unidad === 'clusters') return 'Comparando contra «Sólo los elegidos» hacen falta al menos dos clusters elegidos con remitos en estas fechas. Elegí más clusters arriba, o compará contra «Todos los demás».' + nivel;
+    if (cl) return 'Comparando contra «Sólo los elegidos» hacen falta al menos dos clusters elegidos con remitos en estas fechas. Elegí más clusters arriba, o compará contra «Todos los demás».' + nivel;
     return 'Comparando contra «Sólo los clientes elegidos» hacen falta al menos dos clientes elegidos con remitos en estas fechas. Elegí más clientes arriba, o compará contra «Todos los demás clientes».' + nivel;
   }
+  // Ningún cluster elegido tiene remitos (con «Contra: todos»; con «sólo los elegidos» lo dice
+  // dibujar): la cartera, si hay, es de los clientes de afuera de ellos.
+  if (cl && !d.enCuenta) {
+    const n = d.elegidos.length;
+    return (n === 1 ? '«' + d.elegidos[0] + '», el único cluster elegido arriba, no tiene' : 'Ninguno de los ' + fmtNum(n) + ' clusters elegidos arriba tiene')
+      + ' remitos en lo que se está mirando. Probá con otras fechas, o elegí arriba otros clusters.';
+  }
   if (d.afuera.length === 1) {
-    if (d.unidad === 'clusters') return 'Hay un solo cluster en lo que se está mirando, y ningún cliente afuera de él: hacen falta al menos dos clusters para comparar.' + nivel;
+    if (cl) {
+      // Uno solo y con clientes afuera (los de los clusters sacados): no es que no haya con quién, es
+      // que no se lo pudo comparar con ellos. Su motivo, y su nivel (el de la cartera es de todos).
+      const a = d.afuera[0];
+      if (d.carteraFuera) {
+        return 'No se puede comparar a «' + a.nombre + '», ' + (d.elegidos.length === 1 ? 'el único cluster elegido' : 'el único de los clusters elegidos con remitos') + ': ' + a.motivo + '.'
+          + (a.kg > 0 ? (d.estimada ? ' Probá con más fechas.' : ' Probá con «el mismo mes» o con más fechas.') : '')
+          + (a.nivel != null ? ' Contra el Mercado Central, sus clientes pagaron el ' + fmtPct(a.nivel) + ' de la moda.' : '');
+      }
+      // Nadie afuera, pero se sacó un cluster con remitos (sus clientes están también en éste): elegido
+      // de nuevo, se lo compara contra los otros clientes de éste.
+      if (d.sacadosConRemitos > 0) {
+        return 'Hay un solo cluster elegido con remitos, «' + a.nombre + '», y ningún cliente afuera de él: no hay con quién compararlo. '
+          + (d.elegidos.length < 2 ? 'Elegí arriba al menos dos clusters.' : 'Elegí arriba otro cluster que tenga remitos.') + nivel;
+      }
+      return 'Hay un solo cluster con remitos en lo que se está mirando, y ningún cliente afuera de él: hacen falta al menos dos clusters para comparar.' + nivel;
+    }
     return 'Hay un solo cliente en lo que se está mirando: no hay con quién compararlo.' + nivel;
   }
-  if (d.unidad === 'clusters') return 'Ningún cluster llevó lo mismo en el mismo momento que algún cliente de afuera, con precio, kilos y mercado. Probá con «el mismo mes» o con más fechas.' + nivel;
+  if (cl) return 'Ningún cluster llevó lo mismo en el mismo momento que algún cliente ' + (d.base === 'elegidos' ? 'de los otros clusters elegidos' : 'de afuera') + ', con precio, kilos y mercado. Probá con «el mismo mes» o con más fechas.' + nivel;
   return 'Ningún cliente llevó lo mismo en el mismo momento que otro, con precio, kilos y mercado. Probá con «el mismo mes» o con más fechas.' + nivel;
 }
 
@@ -627,9 +732,11 @@ function textoSinComparar(d) {
 function kpisDe(d) {
   const c = d.cartera;
   const out = [];
+  // Con clusters sacados y «Contra: todos», la cartera sigue siendo de todos los clientes: se dice.
+  const deQuien = carteraTxt(d);
   out.push(kpi('La cartera, contra el Mercado Central', c.nivel != null ? fmtPct(c.nivel) + ' de la moda' : '—',
-    c.nivel != null ? 'por kilo, la misma fruta la misma semana; aproximado: contra toda esa fruta del mercado, sin separar variedad ni calidad'
-      : 'ningún renglón con precio tiene kilos y mercado'));
+    (deQuien ? deQuien + '; ' : '') + (c.nivel != null ? 'por kilo, la misma fruta la misma semana; aproximado: contra toda esa fruta del mercado, sin separar variedad ni calidad'
+      : 'ningún renglón con precio tiene kilos y mercado')));
   if (d.ver === 'semanas') {
     const conDato = d.semanas.filter((l) => d.series.some((s) => s.puntos[d.semanas.indexOf(l)]));
     out.push(kpi('Semanas con mercado', fmtNum(conDato.length), conDato.length ? 'del ' + fmtDia(conDato[0]) + ' al ' + fmtDia(conDato[conDato.length - 1]) + ' (cada una desde el lunes)' : 'ninguna'));
@@ -664,13 +771,16 @@ function kpisDe(d) {
 function avisosComunes(d) {
   const av = [];
   const c = d.cartera;
-  if (d.base === 'elegidos' && d.noElegidos) {
+  // La base restringida. Con clientes (y adentro de un cluster), con cuántos no entran. Con clusters
+  // (V1168) no hay «no elegidos» que contar —entran sólo los elegidos—, pero si se sacó alguno arriba
+  // la cartera y el resto de cada uno son sólo los de los elegidos: se dice igual. (Con «sólo a los
+  // clusters elegidos» el catálogo no le suma su ctx.avisoBase: sería decirlo dos veces.)
+  if (d.base === 'elegidos' && (d.unidad === 'clusters' ? d.sacados > 0 : d.noElegidos)) {
     if (d.dentro) {
       av.push('Se mira **sólo el cluster «' + d.dentro + '»**: la cartera son sus clientes, y cada uno se compara contra los otros del cluster. '
         + (d.noElegidos === 1 ? 'El otro cliente no entra' : 'Los otros ' + clientesTxt(d.noElegidos) + ' no entran') + ' en ninguna cuenta.');
     } else if (d.unidad === 'clusters') {
-      av.push('Se mira **sólo a los clusters elegidos**: la cartera son sus clientes, y cada cluster se compara contra los clientes de los otros clusters elegidos. '
-        + (d.noElegidos === 1 ? 'El otro cluster no se compara.' : 'Los otros ' + unidadesTxt(d, d.noElegidos) + ' no se comparan.'));
+      av.push('Se mira **sólo a los clusters elegidos**: la cartera son sus clientes, y cada cluster se compara contra los clientes de los otros clusters elegidos.');
     } else {
       av.push('Se mira **sólo a los clientes elegidos**: la cartera son ellos, y cada uno se compara contra los otros elegidos. '
         + (d.noElegidos === 1 ? 'El otro cliente no entra' : 'Los otros ' + clientesTxt(d.noElegidos) + ' no entran') + ' en ninguna cuenta.');
@@ -722,7 +832,9 @@ function notasNivel(d) {
   const notas = [];
   const fs = d.familias.filter((f) => f.nivel != null);
   if (d.cartera.nivel != null) {
-    notas.push('**La cartera** vendió al ' + fmtPct(d.cartera.nivel) + ' de la moda del Mercado Central (por kilo, la misma fruta la misma semana).'
+    // Con clusters sacados y «Contra: todos», también sus frutas: se dice de quién es (V1168).
+    const deQuien = carteraTxt(d);
+    notas.push('**La cartera**' + (deQuien ? ', que son ' + deQuien + ',' : '') + ' vendió al ' + fmtPct(d.cartera.nivel) + ' de la moda del Mercado Central (por kilo, la misma fruta la misma semana).'
       + (fs.length > 1 ? ' Por fruta: ' + fs.slice(0, 6).map((f) => f.familia + ' ' + fmtPct(f.nivel)).join(', ') + (fs.length > 6 ? ' y ' + (fs.length - 6) + ' más (en la tabla de «semana a semana»)' : '') + '.' : ''));
   }
   // La de nivel más bajo (no «la más lejos»: con todas arriba de la moda, la más baja es la más
@@ -745,7 +857,9 @@ function notasClientes(d) {
   if (firmesMas.length) notas.push('**Pagan más que el resto, y es firme:** ' + lista(firmesMas) + ': sostener el precio.');
   if (!firmesMenos.length && !firmesMas.length) notas.push('**Ninguna diferencia contra el resto es firme todavía:** todas pueden ser casualidad. Con más fechas se afirman.');
   if (d.unidad === 'clusters') {
-    notas.push('**Con clusters, el resto de cada uno son los clientes de afuera del cluster.**'
+    // Con «Contra: sólo los clusters elegidos», los de los otros elegidos (V1168: con alguno sacado,
+    // «de afuera del cluster» sería falso).
+    notas.push('**Con clusters, el resto de cada uno son ' + restoTxt(d) + '.**'
       + (d.compartidos ? ' ' + (d.compartidos === 1 ? '1 cliente está' : fmtNum(d.compartidos) + ' clientes están') + ' en más de un cluster: cuenta' + (d.compartidos === 1 ? '' : 'n')
         + ' en lo de cada uno de sus clusters y nunca en el resto de ellos, así que esos clusters se parecen más entre sí.' : ''));
   }
@@ -892,15 +1006,15 @@ function dibujarClientes(d, W, kpis) {
   }
   const svg = svgDoc({ ancho: W, alto: H, titulo: 'Contra el Mercado Central: ' + unidadesTxt(d, n),
     desc: d.unidad === 'clusters'
-      ? 'Cada fila es un cluster: el punto es lo que pagaron sus clientes como porcentaje de la moda del Mercado Central; la rayita gris, lo que cobraron los clientes de afuera del cluster por lo mismo.'
+      ? 'Cada fila es un cluster: el punto es lo que pagaron sus clientes como porcentaje de la moda del Mercado Central; la rayita gris, lo que cobraron ' + restoTxt(d) + ' por lo mismo.'
       : 'Cada fila es un cliente: el punto es lo que pagó como porcentaje de la moda del Mercado Central; la rayita gris, lo que cobró el resto de la cartera por lo mismo.',
     cuerpo: s });
 
   const leyenda = [
-    { color: COLOR.mas, t: d.unidad === 'clusters' ? 'Paga más que los clientes de afuera del cluster por lo mismo' : 'Paga más que el resto de la cartera por lo mismo' },
+    { color: COLOR.mas, t: d.unidad === 'clusters' ? 'Paga más que ' + restoTxt(d) + ' por lo mismo' : 'Paga más que el resto de la cartera por lo mismo' },
     { color: COLOR.menos, t: 'Paga menos' },
     { color: COLOR.tinta2, hueco: true, t: 'Hueco: no decidir con él todavía' },
-    { color: COLOR.tinta2, rayita: true, t: d.unidad === 'clusters' ? 'Rayita gris: lo que cobraron los clientes de afuera del cluster por lo mismo' : 'Rayita gris: lo que cobró el resto por lo mismo' },
+    { color: COLOR.tinta2, rayita: true, t: d.unidad === 'clusters' ? 'Rayita gris: lo que cobraron ' + restoTxt(d) + ' por lo mismo' : 'Rayita gris: lo que cobró el resto por lo mismo' },
     { color: COLOR.tinta, linea: true, t: 'Margen de error del ' + fmtPct(NIVEL_MARGEN * 100) },
   ];
   return resultado({ svg, alto: H, kpis, tabla: tablaClientes(d, W), notas: notasClientes(d), avisos: avisosClientes(d), leyenda,
@@ -1035,6 +1149,12 @@ function dibujarSemanas(d, W, kpis) {
   const leyenda = enG.map((se) => ({ color: se.color, linea: true, t: se.nombre }))
     .concat([{ color: COLOR.tinta2, hueco: true, t: 'Hueco y punteado: semana con poco dato (menos de ' + MIN_BULTOS_COMPARABLES + ' bultos con precio)' }]);
   const notas = [];
+  // Con clusters sacados y «Contra: todos», esta vista es de toda la cartera y no cambia al sacar uno
+  // (V1168: «no me los saca del gráfico de abajo»): se dice, y cómo ver sólo la de los elegidos.
+  const deQuien = carteraTxt(d);
+  if (deQuien) {
+    notas.push('**La cartera son ' + deQuien + ':** con «Contra: todos los demás clientes», sacar un cluster no cambia esta vista. Para ver sólo la de los clusters elegidos, poné «Contra: sólo los clusters elegidos».');
+  }
   for (const se of d.series.filter((x) => x.primeras != null).slice(0, 4)) {
     notas.push('**' + se.nombre + ':** ' + fmtPct(se.primeras) + ' de la moda en las primeras ' + SEMANAS_PUNTA + ' semanas con dato y ' + fmtPct(se.ultimas) + ' en las últimas ' + SEMANAS_PUNTA + '.');
   }
