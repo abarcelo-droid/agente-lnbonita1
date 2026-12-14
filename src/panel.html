@@ -92895,7 +92895,11 @@ function spAccionAbrir(id, accion, destino) {
 
   if (pideFecha) {
     html += '<div class="fl ff"><label>Fecha de pago *</label>'
-      + '<input id="sp-acc-fecha" type="date" class="sp-inp" onchange="spPagoRender()"></div>'
+      + '<input id="sp-acc-fecha" type="date" class="sp-inp" onchange="spPagoRender()"'
+        // V1169: si ya se había confirmado una fecha (vuelve devuelta desde
+        // confección), arranca con ésa. Se puede cambiar como siempre.
+        + ' value="' + spEsc(/^\d{4}-\d{2}-\d{2}$/.test(String(s.fecha_pago_confirmada || ''))
+            ? s.fecha_pago_confirmada : '') + '"></div>'
       + '<div style="margin-top:12px">'
         + '<div style="font-size:12px;font-weight:700;margin-bottom:4px">¿Cómo se paga?</div>'
         + '<div class="sp-chica" style="margin-bottom:8px">Podés combinar los tres medios. '
@@ -92913,6 +92917,7 @@ function spAccionAbrir(id, accion, destino) {
           + '<button type="button" class="btn bo bs" style="font-size:11px" onclick="spPagoRepartirTodo()"'
             + ' title="Vuelve a partir el saldo en partes iguales entre todos los cheques propios">⟲ repartir en partes iguales</button>'
         + '</div>'
+        + '<div id="sp-pago-previo"></div>'
         + '<div id="sp-pago-lineas"></div>'
         + '<div id="sp-pago-total" style="margin-top:8px;font-size:13px;font-weight:600"></div>'
       + '</div>';
@@ -92949,12 +92954,81 @@ function spAccionAbrir(id, accion, destino) {
   document.getElementById('sp-acc-cuerpo').innerHTML = html;
   document.getElementById('sp-mb-accion').classList.add('on');
   if (pideFecha) {
-    // Arranca con una transferencia por el total: es el caso más común y evita
-    // empezar de cero cuando no hay cheques. Queda en 'auto', así que apenas se
-    // agrega el primer cheque propio cede el saldo y se saca sola.
-    SP.pagos = [{ tipo: 'transferencia', importe: s.monto, fecha: '', codigo: '', canal: '', auto: true }];
-    spPagoRender();
+    // ── LO QUE YA ESTABA CARGADO (V1169) ───────────────────────────────
+    //
+    // Pablo, 14/12/2026: «el que confeccionó no endosó bien unos cheques en el
+    // banco, entonces se los devolví, pero la forma de pago sigue siendo la
+    // misma. Cuando voy a confirmar la OP me trae todo de vuelta de cero».
+    //
+    // Una solicitud que VUELVE a fechas ya tiene su composición guardada, y casi
+    // siempre la devolvieron por otra cosa (un endoso, un adjunto). Arrancar con
+    // una transferencia por el total obligaba a tipear de nuevo nueve cheques con
+    // su importe, vencimiento, código y canal. Ahora arranca con lo que estaba, y
+    // se corrige sólo lo que cambió.
+    //
+    // La ficha ya trae los pagos; abierto desde la lista no, y se piden. Mientras
+    // llegan, los botones de agregar esperan: si no, lo que llega pisaría lo que
+    // el operador alcanzó a cargar.
+    var det = SP.det && SP.det.solicitud && SP.det.solicitud.id === id ? SP.det : null;
+    if (det) {
+      spPagoArrancar(s, det.pagos);
+    } else {
+      SP.pagoCargando = id;
+      spPagoRender();
+      spApi('/solicitudes/' + id).then(function(r) {
+        // Si en el medio se cerró o se abrió otra, esto ya no es de nadie.
+        if (SP.pagoCargando !== id || !SP.accion || SP.accion.id !== id) return;
+        SP.pagoCargando = null;
+        spPagoArrancar(s, r && r.ok && r.data ? r.data.pagos : null);
+      });
+    }
   }
+}
+
+// Las líneas guardadas, tal como se pueden volver a mandar. Quedan TODAS fijas
+// (auto=false): son números que alguien ya decidió, y no se tienen que mover
+// solos porque se agregue otro cheque. «Repartir en partes iguales» las vuelve
+// al reparto si eso es lo que se quiere.
+//
+// La transferencia vuelve SIN fecha: el servidor le guarda la de pago, y acá
+// sigue a la fecha general; con la fecha copiada, cambiar la de pago dejaría la
+// transferencia clavada en la vieja.
+function spPagosDeLoCargado(pagos) {
+  return (pagos || []).filter(function(p) {
+    return p && SP_PAGO_ETQ[p.tipo] && Number(p.importe) > 0;
+  }).map(function(p) {
+    return {
+      tipo: p.tipo,
+      importe: Math.round(Number(p.importe) * 100) / 100,
+      fecha: p.tipo === 'transferencia' ? '' : String(p.fecha || ''),
+      codigo: String(p.codigo || ''),
+      canal: SP_CANAL_ETQ[p.canal] ? p.canal : '',
+      notas: p.notas || null,
+      auto: false
+    };
+  });
+}
+
+function spPagoArrancar(s, pagosGuardados) {
+  SP.pagoCargando = null;
+  var previos = spPagosDeLoCargado(pagosGuardados);
+  var aviso = document.getElementById('sp-pago-previo');
+  if (previos.length) {
+    SP.pagos = previos;
+    if (aviso) {
+      aviso.innerHTML = '<div style="background:rgba(59,130,246,.12);border-radius:8px;padding:7px 10px;'
+        + 'font-size:12px;margin-bottom:8px">↺ Trae <strong>lo que ya estaba cargado</strong> ('
+        + previos.length + (previos.length === 1 ? ' medio' : ' medios') + '). '
+        + 'Cambiá sólo lo que haga falta.</div>';
+    }
+  } else {
+    // Primera vez: una transferencia por el total, que es el caso más común y
+    // evita empezar de cero cuando no hay cheques. Queda en 'auto', así que
+    // apenas se agrega el primer cheque propio cede el saldo y se saca sola.
+    SP.pagos = [{ tipo: 'transferencia', importe: s.monto, fecha: '', codigo: '', canal: '', auto: true }];
+    if (aviso) aviso.innerHTML = '';
+  }
+  spPagoRender();
 }
 
 // ── Composición del pago (paso de fechas) ─────────────────────────────────
@@ -93076,6 +93150,7 @@ function spCanalRadios(i, p) {
 }
 
 function spPagoAgregar(tipo) {
+  if (SP.pagoCargando) return toast('Esperá: está trayendo lo que ya estaba cargado', 'er');
   SP.pagos = SP.pagos || [];
   if (SP.pagos.filter(function(p) { return p.tipo === tipo; }).length >= 20) {
     return toast('Máximo 20 ' + SP_PAGO_ETQ[tipo].toLowerCase() + '(s)', 'er');
@@ -93096,6 +93171,7 @@ function spPagoAgregar(tipo) {
 // Vuelve a poner TODOS los cheques propios en el reparto, para deshacer los
 // importes escritos a mano sin tener que borrarlos uno por uno.
 function spPagoRepartirTodo() {
+  if (SP.pagoCargando) return;
   (SP.pagos || []).forEach(function(p) { if (p.tipo === 'cheque_propio') p.auto = true; });
   spPagoRepartir();
   spPagoRender();
@@ -93130,6 +93206,10 @@ function spPagoRender() {
   var cont = document.getElementById('sp-pago-lineas');
   if (!cont) return;
   var fechaGral = (document.getElementById('sp-acc-fecha') || {}).value || '';
+  if (SP.pagoCargando) {
+    cont.innerHTML = '<div class="emp" style="padding:12px">Trayendo lo que ya estaba cargado…</div>';
+    return;
+  }
   if (!SP.pagos.length) {
     cont.innerHTML = '<div class="emp" style="padding:12px">Agregá al menos un medio de pago.</div>';
     spPagoTotalRender();
@@ -93234,6 +93314,7 @@ function spAccionConfirmar() {
   if (f) {
     body.fecha_pago = f.value || null;
     if (!body.fecha_pago) return toast('Falta la fecha de pago', 'er');
+    if (SP.pagoCargando) return toast('Esperá: está trayendo lo que ya estaba cargado', 'er');
     if (!(SP.pagos || []).length) return toast('Cargá cómo se va a pagar', 'er');
     var dif = Math.round(((Number(SP.pagoMonto) || 0) - spPagoSuma()) * 100) / 100;
     if (Math.abs(dif) >= 0.01) {
@@ -93263,7 +93344,8 @@ function spAccionConfirmar() {
       // se manda sin él, y el error es mudo. La transferencia manda null: ya es
       // electrónica por definición y decirlo sería inventar un dato.
       return { tipo: p.tipo, importe: p.importe, fecha: p.fecha || null, codigo: p.codigo || null,
-               canal: (p.tipo === 'transferencia' ? null : (p.canal || null)) };
+               canal: (p.tipo === 'transferencia' ? null : (p.canal || null)),
+               notas: p.notas || null };
     });
   }
   var om = document.getElementById('sp-acc-otromedio');
@@ -93432,6 +93514,11 @@ function spAyudaHtml(d) {
       + 'Son dos trabajos distintos y el que lo hace tiene que saber cuál le toca.</li>'
     + '<li><strong>La suma tiene que dar el monto autorizado.</strong> Abajo se ve en vivo: en verde si cierra, '
       + 'en rojo con la diferencia exacta si no. No se puede confirmar hasta que cierre.</li>'
+    + '<li><span class="sp-chica">V1169</span> <strong>Si la solicitud vuelve a fechas</strong> (por ejemplo, '
+      + 'la devolvieron desde confección por un endoso), la pantalla <strong>trae lo que ya estaba cargado</strong>: '
+      + 'la fecha de pago y cada medio con su importe, vencimiento, código y si es físico o e-cheq. Cambiá sólo lo '
+      + 'que haga falta. Los importes que trae quedan fijos; <em>repartir en partes iguales</em> vuelve a partir '
+      + 'los cheques propios.</li>'
     + '<li>Si todavía no hay fondos, usá <strong>Todavía sin fecha</strong> y dejá el motivo. La solicitud queda '
       + 'esperando ahí sin trabarse.</li>'
     + '</ol>';
