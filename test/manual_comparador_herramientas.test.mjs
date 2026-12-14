@@ -52,6 +52,29 @@ const AFIRMACIONES = {
         "frase": "Con «Comparar: Adentro de un cluster», cada cliente del cluster se compara con los otros del mismo cluster. Los demás clientes no entran en la cuenta.",
         "test": "«Sólo los del cluster X»: sus clientes se comparan entre ellos, y los de afuera no entran en la cuenta",
         "ver": "V1167"
+      },
+      {
+        "frase": "Con «Contra: sólo los clusters elegidos», cada cluster se compara contra los clientes de los otros clusters elegidos que no están en él, y la nota de abajo lo dice así.",
+        "test": "con «Contra: sólo los clusters elegidos» y un cluster sacado, la nota y el aviso del compartido dicen contra quién se compara: los otros clusters elegidos, no «los de afuera» (V1168)",
+        "ver": "V1168"
+      },
+      {
+        "frase": "Si arriba queda un solo cluster con remitos y no se puede ubicar, la pantalla dice cómo seguir: con «Contra: sólo los clusters elegidos», elegir arriba otro cluster que tenga remitos, o comparar contra todos los demás; con «Contra: todos los demás clientes», la razón de ese cluster. «Armá otro cluster» aparece sólo si de verdad hay uno solo.",
+        "test": [
+          "con un solo cluster elegido arriba, el vacío dice cómo salir: elegir más arriba, o la razón de ese cluster; «Armá otro cluster» sólo si de verdad hay uno solo (V1168)",
+          "con dos clusters elegidos y uno sin remitos, el vacío pide otro que tenga remitos, no «al menos dos»; y sin ninguno con remitos, no pide comparar contra todos (V1168)"
+        ],
+        "ver": "V1168"
+      },
+      {
+        "frase": "Con «Comparar: Clusters» no está «Clientes: Todos | Sólo los elegidos»: entran sólo los clusters elegidos arriba.",
+        "test": "con clusters, el control «Clientes: Todos | Sólo los elegidos» no corre: el catálogo lo deja en «todos» y la matriz da lo mismo (V1168)",
+        "ver": "V1168"
+      },
+      {
+        "frase": "Con «Contra: todos los demás clientes», sacar un cluster de arriba no les cambia el margen de error ni lo «Firme» a los que quedan. La línea del volumen sí se puede mover, porque parte a los clusters que se ven.",
+        "test": "con «Contra: todos», sacar un cluster de arriba no le cambia el margen ni lo firme a los que quedan; la línea del volumen sí, porque es de los que se ven (V1168)",
+        "ver": "V1168"
       }
     ]
   },
@@ -136,6 +159,28 @@ const AFIRMACIONES = {
         "frase": "Sin ningún cluster armado, la pantalla lo dice. Con un solo cluster que tiene a todos los clientes, avisa que para comparar hacen falta al menos dos clusters.",
         "test": "sin clusters armados, o con uno solo que tiene a todos: se dice, y no se inventan números",
         "ver": "V1166"
+      },
+      {
+        "frase": "Con «Contra: sólo los clusters elegidos», cada cluster se compara contra los clientes de los otros clusters elegidos que no están en él, y la nota de abajo lo dice así.",
+        "test": "con «Contra: sólo los clusters elegidos» y un cluster sacado, la nota y los avisos dicen contra quién se compara cada cluster: los otros clusters elegidos, no «los de afuera» (V1168)",
+        "ver": "V1168"
+      },
+      {
+        "frase": "Si arriba queda un solo cluster con remitos y no se puede poner en el embudo, la pantalla dice cómo seguir: con «Contra: sólo los clusters elegidos», elegir arriba otro cluster que tenga remitos, o comparar contra todos los demás; con «Contra: todos los demás clientes», la razón de ese cluster. «Armá otro cluster» aparece sólo si de verdad hay uno solo.",
+        "test": [
+          "con un solo cluster elegido arriba, el vacío dice cómo salir: primero lo de «sólo los clusters elegidos», después la razón de ese cluster; «Armá otro cluster» sólo si de verdad hay uno solo (V1168)",
+          "con dos clusters elegidos y uno sin remitos, el vacío pide otro que tenga remitos, no «al menos dos»; y sin ninguno con remitos, no pide comparar contra todos (V1168)"
+        ],
+        "ver": "V1168"
+      },
+      {
+        "frase": "Con «Contra: todos los demás clientes», sacar un cluster de arriba no les cambia a los que quedan ni el lugar en el embudo ni el veredicto, con «Ajustado», «Sin ajustar» o «Contra lo común»: la casualidad, el ajuste y lo común se siguen midiendo entre todos los clusters, también los sacados.",
+        "test": [
+          "con «Contra: todos», sacar un cluster de arriba no les cambia el lugar ni el veredicto a los que quedan (V1168)",
+          "con «Contra: todos», sacar un cluster de arriba no les cambia el ajuste por semanas parecidas ni el veredicto a los que quedan, aunque queden menos de cinco (V1168)",
+          "con «Contra: todos», en «Contra lo común» sacar un cluster de arriba no les cambia el embudo ni el veredicto a los que quedan: lo común se mide entre todos los clusters (V1168)"
+        ],
+        "ver": "V1168"
       }
     ]
   },
@@ -214,6 +259,21 @@ const AFIRMACIONES = {
         "frase": "Si todavía no armaste ningún cluster, te lo dice. Si armaste uno solo con todos los clientes, te pide otro, o que dejes algún cliente afuera: ése aparece como «Sin cluster».",
         "test": "clusters: sin clusters armados lo dice, y con un solo cluster que junta a todos pide otro",
         "ver": "V1166"
+      },
+      {
+        "frase": "Con «Comparar: Clusters», lo que llevaron sólo los clusters que sacaste arriba no es una columna. Con «Contra: todos los demás clientes», cada casillero se sigue comparando contra los mismos clientes, también los de los clusters sacados.",
+        "test": "clusters (V1168): lo que llevaron sólo los clusters sacados arriba no es una columna, y cada casillero se sigue comparando contra la base",
+        "ver": "V1168"
+      },
+      {
+        "frase": "Con «Contra: sólo los clusters elegidos», la nota dice que cada cluster se compara contra los clientes de los otros clusters elegidos.",
+        "test": "clusters (V1168): con «Contra: sólo los clusters elegidos» y un cluster sacado, la nota dice contra quién se compara cada uno, y el aviso de la base sale una vez",
+        "ver": "V1168"
+      },
+      {
+        "frase": "Si ningún cluster elegido tiene remitos, o queda uno solo y no se lo puede comparar, la pantalla dice por qué y pide elegir otro arriba (uno que tenga remitos, si ya hay dos elegidos), sin repetirlo abajo.",
+        "test": "clusters (V1168): con un solo cluster elegido, el vacío dice la causa de verdad y pide elegir otro arriba, no «armá otro cluster»",
+        "ver": "V1168"
       }
     ]
   },
@@ -292,6 +352,21 @@ const AFIRMACIONES = {
         "frase": "Con «Comparar: Adentro de un cluster», los clientes del cluster se ordenan comparándose sólo entre ellos, y la nota dice cuántos quedaron sin medir.",
         "test": "«Sólo los del cluster X»: sus clientes se comparan entre ellos, y los de afuera no entran en la cuenta",
         "ver": "V1167"
+      },
+      {
+        "frase": "Con «Comparar: Clusters» entran sólo los clusters elegidos arriba. La nota «Base» —cuántos bultos se compararon y qué parte de los que tienen precio— y lo que está sin precio todavía cuentan sólo a los clientes de esos clusters: sacar uno con «Contra: todos los demás clientes» no baja la cobertura ni cambia el índice de los que quedan.",
+        "test": "con clusters sacados arriba y «Contra: todos», la cobertura y lo sin precio son de los clusters que se miran: sacar uno no la baja ni avisa «Sólo el X%» (V1168)",
+        "ver": "V1168"
+      },
+      {
+        "frase": "Con «Contra: todos los demás clientes», sacar un cluster de arriba tampoco les cambia el margen de error a los que quedan, con ninguna de las fórmulas. El puesto sí, porque se cuenta entre los que se ven.",
+        "test": "con «Contra: todos», sacar un cluster de arriba no les cambia el margen a los que quedan, en ninguna fórmula; el puesto sí, porque es entre los que se ven (V1168)",
+        "ver": "V1168"
+      },
+      {
+        "frase": "Con un solo cluster elegido arriba, si no se lo puede ordenar la pantalla dice por qué: con «Contra: sólo los clusters elegidos» hay que elegir más arriba, o comparar contra todos los demás clientes; con «Contra: todos», el motivo de ese cluster; y si no tiene remitos, eso. «Armá otro cluster» lo dice sólo cuando no se sacó ninguno.",
+        "test": "con un solo cluster elegido arriba, el vacío dice qué falta: elegir más arriba, el motivo de ese cluster, o que no tiene remitos; «Armá otro cluster», sólo si no se sacó ninguno (V1168)",
+        "ver": "V1168"
       }
     ]
   },
@@ -380,6 +455,14 @@ const AFIRMACIONES = {
         "frase": "«Mezcla, momento y precio» compara siempre contra todos: por eso, con «Comparar: Adentro de un cluster», queda en gris.",
         "test": "«Sólo los del cluster X» no cambia esta herramienta: compara siempre contra todos",
         "ver": "V1167"
+      },
+      {
+        "frase": "Con un solo cluster elegido arriba, se lo explica contra todos los clientes de afuera de él, también los de los clusters que sacaste. Si no se puede, la pantalla dice por qué: que no tiene remitos en esas fechas, que está todo sin precio, o que nadie de afuera llevó lo mismo.",
+        "test": [
+          "clusters, V1168: con un solo cluster elegido arriba, el vacío dice lo que pasa (su motivo, o que no tiene remitos), no «nadie afuera» ni «Armá otro cluster»",
+          "clusters, V1168: con clusters sacados y nada que explicar, se habla de los clusters elegidos"
+        ],
+        "ver": "V1168"
       }
     ]
   },
@@ -454,6 +537,15 @@ const AFIRMACIONES = {
         "frase": "Con «Comparar: Adentro de un cluster», van cara a cara los clientes de ese cluster y nadie de afuera. Si el cluster tiene menos de dos clientes con remitos, se dice.",
         "test": "«sólo los del cluster X»: van cara a cara los clientes de ese cluster, y nadie de afuera",
         "ver": "V1167"
+      },
+      {
+        "frase": "Con «Comparar: Clusters» van cara a cara sólo los clusters elegidos arriba (hasta 12), sin completar con los de más volumen. Con uno solo no hay cara a cara, y la pantalla dice que elijas otro arriba. Sacar un cluster no le cambia el margen de error a los pares que quedan.",
+        "test": [
+          "V1168: con un solo cluster elegido no hay cara a cara, y el vacío dice que hay que elegir otro arriba, con «Contra» que sea",
+          "V1168: con clusters van sólo los elegidos arriba, hasta 12 y sin completar con los de más volumen («Cómo se lee» 8)",
+          "V1168: sacar un cluster de arriba no le cambia el margen a los pares que quedan: la casualidad es la de todos los clusters"
+        ],
+        "ver": "V1168"
       }
     ]
   },
@@ -527,6 +619,39 @@ const AFIRMACIONES = {
         "frase": "Con «Comparar: Adentro de un cluster», se comparan los clientes de ese cluster entre ellos. Los demás no entran en la cuenta, y se dice cuántos son.",
         "test": "«sólo los del cluster X»: los clientes de ese cluster entre ellos; los demás no entran en la cuenta, y se dice",
         "ver": "V1167"
+      },
+      {
+        "frase": "Con «Comparar: Clusters» y «Contra: todos los demás clientes», alcanza con un solo cluster elegido arriba: va contra lo que pagaron por el mismo lote los clientes de afuera, también los de los clusters que sacaste. Si de los clusters que se miran uno solo llevó un lote, ese lote va sin mínimo, máximo ni diferencia.",
+        "test": "V1168: con «Contra: todos», un solo cluster elegido se compara contra los clientes de afuera, en las dos vistas y con los mismos números que con todos",
+        "ver": "V1168"
+      },
+      {
+        "frase": "Si con «Contra: todos los demás clientes» queda un solo cluster y nadie de afuera llevó lo mismo, la pantalla dice eso, y no que hace falta más de un cluster.",
+        "test": "V1168: con «Contra: todos» y un cluster solo sin con quién compararlo, el cartel dice la causa de verdad y no «hace falta más de un cluster»",
+        "ver": "V1168"
+      },
+      {
+        "frase": "Con «Contra: todos los demás clientes», sacar un cluster no cambia el índice, la plata ni el margen de los que quedan.",
+        "test": "V1168: con «Contra: todos», sacar clusters no mueve el margen de los que quedan: la casualidad se mide con todos",
+        "ver": "V1168"
+      },
+      {
+        "frase": "Un lote que llevaron sólo clientes de clusters sacados no cuenta entre los lotes con precio, y los bultos comparados son los de los clusters que se miran.",
+        "test": "V1168: un lote que llevaron sólo clientes de clusters sacados no cuenta como lote con precio, y la cobertura es la de los clusters que se miran",
+        "ver": "V1168"
+      },
+      {
+        "frase": "La nota de los bultos sin número de partida cuenta sólo los de los clusters que se miran.",
+        "test": "V1168: los renglones sin partida que se cuentan son los de los clusters que se miran, no los de un cluster sacado",
+        "ver": "V1168"
+      },
+      {
+        "frase": "Con «Contra: sólo los clusters elegidos» hacen falta al menos dos clusters elegidos con precio. Si no los hay, la pantalla pide elegir más arriba, y comparar contra todos los demás si hay uno con precio, o probar otras fechas si no hay ninguno.",
+        "test": [
+          "V1168: con «Contra: sólo los clusters elegidos» y un solo cluster con precio, el cartel dice de dónde salir: elegir más arriba o comparar contra todos",
+          "V1168: con «Contra: sólo los clusters elegidos» y menos de dos con precio, el vacío dice qué hacer: elegir otro, comparar contra todos, u otras fechas si ninguno tiene precio"
+        ],
+        "ver": "V1168"
       }
     ]
   },
@@ -601,6 +726,24 @@ const AFIRMACIONES = {
         "frase": "Con «Comparar: Adentro de un cluster», cada cliente del cluster se compara contra los otros del mismo cluster; los de afuera no entran en la cuenta y se dice cuántos son.",
         "test": "«Sólo los del cluster X»: cada cliente del cluster contra los otros del mismo cluster, y los de afuera no entran en la cuenta",
         "ver": "V1167"
+      },
+      {
+        "frase": "Con un solo cluster elegido arriba y «Contra: todos los demás clientes», su línea se compara contra los clientes de afuera de él, también los de los clusters que sacaste. Si no se puede, la pantalla dice por qué; con «Contra: sólo los clusters elegidos» hacen falta dos elegidos, y pide elegir más arriba.",
+        "test": [
+          "V1168: un solo cluster elegido con «Contra: todos»: se compara contra los de afuera, y si no se puede se dice el motivo",
+          "V1168: un solo cluster elegido con «Contra: sólo los clusters elegidos»: el vacío pide elegir más arriba, no armar otro"
+        ],
+        "ver": "V1168"
+      },
+      {
+        "frase": "Con «Contra: sólo los clusters elegidos», la nota y el dibujo dicen que cada cluster se compara contra los clientes de los otros clusters elegidos.",
+        "test": "V1168: con clusters sacados y «Contra: sólo los clusters elegidos», la nota y el dibujo dicen contra quién se compara, y la base se avisa una vez",
+        "ver": "V1168"
+      },
+      {
+        "frase": "Con «Comparar: Clusters», cada cluster tiene siempre su color: sacar uno de arriba no les cambia el color a los que quedan.",
+        "test": "V1168: con clusters, cada uno tiene su color: sacar uno de arriba no les cambia el color a los que quedan",
+        "ver": "V1168"
       }
     ]
   },
@@ -674,6 +817,39 @@ const AFIRMACIONES = {
         "frase": "Con «Comparar: Adentro de un cluster», el corredor se arma sólo con lo que pagaron los clientes de ese cluster, y hacen falta 5 o más que lleven lo mismo la misma semana.",
         "test": "«Sólo los del cluster X»: cada cliente del cluster con el corredor de los otros del mismo cluster, y los de afuera no entran",
         "ver": "V1167"
+      },
+      {
+        "frase": "Con «Comparar: Clusters», el cluster que sacás de arriba no se juzga ni aparece. Con «Contra: todos los demás clientes», sus clientes siguen armando el corredor de los que quedan, que se juzgan igual que antes. La ficha «Bultos juzgados» y lo sin precio cuentan sólo lo de los clusters elegidos, cada bulto una vez; el aviso de lo sin precio que puede mover el corredor habla de todos los clientes que lo arman.",
+        "test": "con clusters sacados y «Contra: todos los demás clientes», «Bultos juzgados» cuenta sólo lo de los clusters elegidos, cada renglón una vez, y el aviso de lo sin precio habla de todos los que arman el corredor",
+        "ver": "V1168"
+      },
+      {
+        "frase": "Con «Contra: todos los demás clientes», sacar un cluster de arriba no le cambia el margen de error a los que quedan.",
+        "test": "con «Contra: todos los demás clientes», sacar clusters arriba no le cambia el margen de error a los que quedan: la casualidad de los clusters se mide con todos",
+        "ver": "V1168"
+      },
+      {
+        "frase": "Con «Contra: todos los demás clientes», en «Productos» van los productos que llevaron los clusters elegidos, primero los que más valen para ellos, y la franja de cada semana la siguen armando todos los clientes.",
+        "test": "con clusters sacados, en «Productos» van los productos que llevaron los clusters elegidos, por lo que valen para ellos; la franja la siguen armando todos",
+        "ver": "V1168"
+      },
+      {
+        "frase": "Si queda un solo cluster elegido con remitos y no hay con qué juzgarlo, la pantalla dice que elijas otro arriba (o que compares contra todos los demás), o el motivo de verdad. «Armá otro cluster» queda para cuando hay uno solo armado.",
+        "test": [
+          "con un solo cluster elegido arriba, el vacío dice elegir otros arriba o el motivo de verdad, y no «Armá otro cluster»",
+          "V1168: con «Contra: sólo los clusters elegidos» y dos elegidos, uno sin remitos, el vacío pide otro que tenga remitos, no «al menos dos»"
+        ],
+        "ver": "V1168"
+      },
+      {
+        "frase": "Con «Contra: sólo los clusters elegidos», la franja es la de los clientes de los clusters elegidos, y a cada cluster se lo juzga contra los clientes de los otros elegidos.",
+        "test": "con «Contra: sólo los clusters elegidos», el globito de cada cluster y la nota de «Productos» hablan de los otros clusters elegidos, como el aviso de la base",
+        "ver": "V1168"
+      },
+      {
+        "frase": "Con «Comparar: Clusters», el punto de cada cluster tiene siempre su color: sacar uno de arriba no les cambia el color a los que quedan.",
+        "test": "V1168: con clusters, el punto de cada uno tiene su color: sacar uno de arriba no les cambia el color a los que quedan",
+        "ver": "V1168"
       }
     ]
   },
@@ -752,6 +928,29 @@ const AFIRMACIONES = {
         "frase": "Con «Comparar: Adentro de un cluster», la cartera son los clientes de ese cluster: cada uno se compara contra los otros del mismo cluster, y los demás clientes no entran en ninguna cuenta.",
         "test": "con «Sólo los del cluster X»: la cartera son sus clientes y cada uno va contra los otros del cluster",
         "ver": "V1167"
+      },
+      {
+        "frase": "Con «Comparar: Clusters» y «Contra: todos los demás clientes», la cartera son todos los clientes, también los de los clusters que sacaste arriba: sacar uno no cambia su nivel ni «La cartera semana a semana», y la pantalla lo dice.",
+        "test": "V1168: con «Contra: todos», la cartera sigue siendo de todos los clientes, también los de los clusters sacados, y se dice",
+        "ver": "V1168"
+      },
+      {
+        "frase": "Con «Contra: todos los demás clientes», sacar un cluster de arriba tampoco les cambia el margen de error ni lo firme a los que quedan.",
+        "test": "V1168: con «Contra: todos», sacar un cluster de arriba no les cambia el margen ni lo firme a los que quedan",
+        "ver": "V1168"
+      },
+      {
+        "frase": "Con «Contra: sólo los clusters elegidos», la cartera son los clientes de los clusters elegidos, y cada cluster se compara contra los clientes de los otros clusters elegidos. La pantalla lo avisa.",
+        "test": "V1168: con «Contra: sólo los clusters elegidos» y alguno sacado, se avisa que la cartera son los de los elegidos, y «el resto» se nombra así",
+        "ver": "V1168"
+      },
+      {
+        "frase": "Si queda un solo cluster elegido con remitos y no se lo puede comparar, la pantalla dice por qué: que nadie de afuera llevó lo mismo, que no tiene remitos en esas fechas, o que hay que elegir arriba otro cluster.",
+        "test": [
+          "V1168: con un solo cluster elegido que no se puede comparar, se dice su motivo y no que no hay nadie afuera",
+          "V1168: con dos clusters elegidos y uno sin remitos, el vacío pide otro que tenga remitos, no «al menos dos»"
+        ],
+        "ver": "V1168"
       }
     ]
   },
@@ -884,6 +1083,11 @@ const AFIRMACIONES = {
         "frase": "Si todavía no armaste ningún cluster, la pantalla te avisa que no hay clusters y que mientras tanto compares por clientes.",
         "test": "con clusters y ninguno armado, se dice que todavía no hay clusters; con clusters armados, la herramienta los sabe comparar",
         "ver": "V1166"
+      },
+      {
+        "frase": "Con «Comparar: Clusters», si los clusters elegidos arriba no tienen remitos en lo que se mira, la pantalla lo dice (en singular si es uno solo) y pide elegir otros arriba, o probar otras fechas.",
+        "test": "V1168: con clusters, si el único elegido no tiene remitos, el título va en singular y pide elegir otro",
+        "ver": "V1168"
       }
     ]
   },
@@ -970,6 +1174,16 @@ const AFIRMACIONES = {
         "frase": "Con «Comparar: Adentro de un cluster», la ficha de un cliente lo compara con los otros del mismo cluster. Si el cliente no está en ese cluster, dice «No se lo compara».",
         "test": "ficha adentro de un cluster («Sólo los del cluster X»): cada cliente contra los otros del mismo cluster",
         "ver": "V1167"
+      },
+      {
+        "frase": "Con «Comparar: Clusters» y «Contra: sólo los clusters elegidos», la ficha de un cluster que no está elegido arriba dice «No se lo compara».",
+        "test": "V1168: la ficha de un cluster que no está elegido arriba, con «Contra: sólo los clusters elegidos», dice «No se lo compara»",
+        "ver": "V1168"
+      },
+      {
+        "frase": "Con «Contra: todos los demás clientes», la ficha de un cluster da lo mismo esté elegido arriba o no, y sacar otros clusters no le cambia el margen de error.",
+        "test": "V1168: con «Contra: todos», la ficha de un cluster da lo mismo con o sin los otros elegidos arriba, margen incluido",
+        "ver": "V1168"
       }
     ]
   }

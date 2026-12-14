@@ -21,7 +21,9 @@
 //   · el globito de cada cliente es contra todos aunque arriba diga «contra los elegidos»;
 //   · con clusters (V1166): dos clusters cara a cara, los clientes que comparten afuera de las dos
 //     puntas (y se dice cuántos), «=» si tienen los mismos clientes, «sólo los del cluster X» y el piso
-//     de la casualidad de los clientes (20 mutaciones en AN/cl-cara-lote/mutar.mjs, todas rojas).
+//     de la casualidad de los clientes (20 mutaciones en AN/cl-cara-lote/mutar.mjs, todas rojas);
+//   · con clusters (V1168): entran sólo los elegidos arriba, sin completar (con uno solo, el vacío dice
+//     que hay que elegir otro arriba), y sacar uno no le cambia el margen a los pares que quedan.
 // Cada frase de «Cómo se lee» que se puede chequear tiene su assert (se cita al lado). Se probó
 // mutando el módulo (69 cambios: AN/rev-cara/mutaciones-cara.json y mutaciones2/3/4.mjs): todos rojos.
 import { test } from 'node:test';
@@ -1121,4 +1123,99 @@ test('clusters con clientes sin remitos: lo compartido se cuenta con los que tie
   const r4 = CARA.dibujar(d4, { ancho: 900 });
   assert.ok(r4.avisos.some((a) => a.startsWith('**2 clientes están en más de un cluster** de la matriz')));
   assert.match(r4.svg, /Todos los clientes de Tres están también en Cuatro: 2 clientes están en los dos/);
+});
+
+// ── V1168: CON CLUSTERS ENTRAN SÓLO LOS ELEGIDOS ARRIBA ─────────────────────────────
+// Pablo, 13/12/2026: «saqué unos cluster arriba pero no me los saca del gráfico de abajo». Desde la
+// V1168 el cluster que se saca de arriba no entra, y el cara a cara no completa con nadie: con un
+// solo cluster elegido no hay cara a cara. La salida es elegir otro arriba, con el «Contra» que sea:
+// el cara a cara nunca es contra los de afuera, así que «Contra: todos» no lo arregla.
+//   cuatroCl() de arriba: Uno = {A, B}, Dos = {B, C}, D sin cluster; los cuatro con remitos.
+//   Arriba sólo Uno: en la matriz queda Uno solo (1). Sacados con remitos: Dos (B y C) y «Sin
+//   cluster» (D): 1 + 2 = 3, alcanza con elegir otro arriba.
+//   Arriba Uno y Tres = {ZZZ}, que no tiene remitos: en la matriz queda Uno solo; falta otro que tenga.
+//   Sólo los renglones de A: Uno tiene remitos, Dos (B y C) no, y no hay nadie sin cluster: elegir
+//   a Dos no daría dos (1 + 0 = 1), así que no se lo ofrece.
+test('V1168: con un solo cluster elegido no hay cara a cara, y el vacío dice que hay que elegir otro arriba, con «Contra» que sea', () => {
+  const TXT = 'Hacen falta al menos dos clusters con remitos en lo que se está mirando para ponerlos cara a cara';
+  for (const base of ['todos', 'elegidos']) {
+    const d = analizar(cuatroCl(), conCl({ clustersSel: ['1'], base }));
+    assert.deepEqual(d.clientes.map((c) => c.clave), ['cl:1'], base + ': no se completa con los de más volumen');
+    const r = CARA.dibujar(d, { ancho: 900 });
+    assert.equal(r.vacio.titulo, 'Hace falta más de un cluster');
+    assert.equal(r.vacio.texto, TXT + ': elegí arriba al menos dos.', base);
+  }
+  // Por donde la corre la ruta: lo sacado no aparece en ningún lado.
+  const rr = CAT.correrHerramienta('cara', cuatroCl(), { unidad: 'clusters', clustersSel: ['1'] }, { ancho: 900, clusters: CL });
+  assert.equal(rr.vacio.texto, TXT + ': elegí arriba al menos dos.');
+  const todo = JSON.stringify([rr.svg, rr.tabla, rr.kpis, rr.avisos, rr.notas, rr.leyenda, rr.vacio]);
+  assert.ok(!/Dos|Sin cluster|cl:2|cl:sin/.test(todo), todo);
+  // Dos elegidos, pero Tres sin remitos en lo que se mira: falta otro que tenga.
+  const CL3 = CL.concat({ id: 3, nombre: 'Tres', claves: ['ZZZ'] });
+  const r3 = CARA.dibujar(analizar(cuatroCl(), { unidad: 'clusters', clusters: CL3, clustersSel: ['1', '3'] }), { ancho: 900 });
+  assert.equal(r3.vacio.texto, TXT + ': elegí arriba otro que tenga remitos.');
+  assert.ok(r3.avisos.includes('Tres no tiene remitos en lo que se está mirando: no entra en la matriz (en la tabla).'), r3.avisos.join(' | '));
+  // Lo sacado sin remitos en lo que se mira no arregla nada: no se ofrece elegirlo.
+  const soloA = cuatroCl().filter((x) => x.cliente === 'A');
+  const ra = CARA.dibujar(analizar(soloA, conCl({ clustersSel: ['1'] })), { ancho: 900 });
+  assert.equal(ra.vacio.titulo, 'Hace falta más de un cluster');
+  assert.equal(ra.vacio.texto, TXT + '.');
+});
+
+// «Cómo se lee» 8 con clusters: completar con los de más volumen es sólo comparando clientes; con
+// clusters van los elegidos arriba, hasta 12. Trece clusters de un cliente cada uno (muchos(13): C01
+// lleva 190 bultos, C02 180… C13 70, todos la misma semana y a 101…113): con los trece elegidos
+// entran los 12 de más volumen y K13 queda afuera, con su motivo; con uno solo elegido no se
+// completa con nadie (con clientes iría con los 7 de más volumen).
+test('V1168: con clusters van sólo los elegidos arriba, hasta 12 y sin completar con los de más volumen («Cómo se lee» 8)', () => {
+  const lee = CARA.comoSeLee.find((t) => t.includes('de más volumen**'));
+  assert.ok(lee.startsWith('Con **Comparar: Clientes**, si no hay dos elegidos se muestran **los 8 de más volumen**'), lee);
+  assert.ok(lee.endsWith('Con **Comparar: Clusters** van sólo los clusters elegidos arriba, sin completar con otros (con más de 12, los 12 de más volumen): con uno solo no hay cara a cara.'), lee);
+  const TRECE = Array.from({ length: 13 }, (_, i) => ({ id: i + 1, nombre: 'K' + (i + 1), claves: ['C' + String(i + 1).padStart(2, '0')] }));
+  const d = analizar(muchos(13), { unidad: 'clusters', clusters: TRECE });
+  assert.equal(d.clientes.length, 12);
+  assert.deepEqual(d.afuera.map((a) => [a.clave, a.motivo]), [['cl:13', 'Elegido, pero la matriz muestra hasta 12: entran los de más volumen']]);
+  const r = CARA.dibujar(d, { ancho: 900 });
+  assert.ok(r.avisos.includes('Hay 13 clusters elegidos y la matriz muestra hasta 12: entran los 12 de más volumen y **1 queda afuera** (en la tabla).'), r.avisos.join(' | '));
+  const uno = analizar(muchos(13), { unidad: 'clusters', clusters: TRECE, clustersSel: ['13'] });
+  assert.deepEqual(uno.clientes.map((c) => c.clave), ['cl:13']);
+});
+
+// Sacar un cluster de arriba no le cambia el margen a ningún par de los que quedan (V1168): la
+// casualidad de la cartera se mide sobre los pares de TODOS los clusters, como hasta la V1167.
+//   Seis clientes, seis semanas, 10 bultos cada uno. X = {A, B}, Y = {C, D}, Z = {E, F}; los dos de
+//   cada cluster pagan lo mismo: X 100, 130, 95, 125, 100, 128; Y 100 siempre; Z 130, 95, 125, 100,
+//   130, 96. X contra Y: 678 / 600 × 100 = 113, con 20 bultos de cada lado por semana.
+//   El piso del margen es la mayor de dos casualidades: la de los pares de clusters (X-Y, X-Z, Y-Z) y
+//   la de los pares de clientes (A-B, …, E-F). Adentro de cada cluster los dos pagan igual: esos
+//   pares no saltan, y la de los clientes (0,189) queda más chica que la de los clusters (0,211).
+//   Medida sólo con X-Y (sin Z, el sacado) daría 0,145 y manda la de los clientes: el margen de X
+//   contra Y pasaría de 98,0 a 130,3 a 98,9 a 129,1 por sacar a Z.
+test('V1168: sacar un cluster de arriba no le cambia el margen a los pares que quedan: la casualidad es la de todos los clusters', () => {
+  const P = { X: [100, 130, 95, 125, 100, 128], Y: [100, 100, 100, 100, 100, 100], Z: [130, 95, 125, 100, 130, 96] };
+  const G = { A: 'X', B: 'X', C: 'Y', D: 'Y', E: 'Z', F: 'Z' };
+  const f = [];
+  for (let s = 0; s < 6; s++) for (const k of 'ABCDEF') f.push(R({ cliente: k, fecha: lunes(s), precio: P[G[k]][s], remito: k + s }));
+  const XYZ = [{ id: 1, nombre: 'X', claves: ['A', 'B'] }, { id: 2, nombre: 'Y', claves: ['C', 'D'] }, { id: 3, nombre: 'Z', claves: ['E', 'F'] }];
+  const S = [0, 1, 2, 3, 4, 5];
+  const v = (s) => A.ventanaDe(lunes(s), 'semana');
+  const parCl = (a, b) => S.map((s) => ({ imp: 20 * P[a][s], aRef: 20 * P[b][s], ventana: v(s) }));
+  const ks = Object.keys(G), parK = [];
+  for (let i = 0; i < 6; i++) for (let j = i + 1; j < 6; j++) parK.push(S.map((s) => ({ imp: 10 * P[G[ks[i]]][s], aRef: 10 * P[G[ks[j]]][s], ventana: v(s) })));
+  const dCl = A.dispersion([parCl('X', 'Y'), parCl('X', 'Z'), parCl('Y', 'Z')]), dK = A.dispersion(parK);
+  assert.ok(dCl.ventanas > dK.ventanas && A.dispersion([parCl('X', 'Y')]).ventanas < dK.ventanas, 'manda la de los clusters, y sin Z mandaría la de los clientes');
+  const esperado = A.margenIndice(parCl('X', 'Y'), { semilla: A.hashTexto('cl:1|cl:2'), sigma: A.pisoDeClientes(dCl, dK) });
+  for (const opc of [{}, { clustersSel: ['1', '2'] }, { clustersSel: ['1', '2'], base: 'elegidos' }]) {
+    const d = analizar(f, { unidad: 'clusters', clusters: XYZ, ...opc });
+    assert.deepEqual(d.clientes.map((c) => c.clave).sort(), opc.clustersSel ? ['cl:1', 'cl:2'] : ['cl:1', 'cl:2', 'cl:3']);
+    const p = par(d, 'cl:1', 'cl:2');
+    cerca(p.rel, 113);
+    cerca(p.ic.lo, esperado.lo, 1e-9);
+    cerca(p.ic.hi, esperado.hi, 1e-9);
+  }
+  // Z entra en la casualidad, pero no se dibuja ni se nombra en ningún lado.
+  const rr = CAT.correrHerramienta('cara', f, { unidad: 'clusters', clustersSel: ['1', '2'] }, { ancho: 900, clusters: XYZ });
+  assert.match(rr.svg, /<title>Cara a cara entre 2 clusters<\/title>/);
+  const todo = JSON.stringify([rr.svg, rr.tabla, rr.kpis, rr.avisos, rr.notas, rr.leyenda, rr.vacio]);
+  assert.ok(!/cl:3|>Z<|\bZ (?:pagó|y )/.test(todo), todo.slice(0, 300));
 });

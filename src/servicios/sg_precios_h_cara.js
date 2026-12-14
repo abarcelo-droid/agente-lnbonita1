@@ -61,6 +61,9 @@
 // porque lo quiere ver). El volumen es el VALORIZADO de la base (porCliente().vv: cada bulto
 // a lo que valía esa semana): un bin de sandía y una caja de damasco no se suman como dos
 // bultos. Nada desaparece: lo que no entra va a la tabla con su motivo.
+// Con clusters (V1168) entran sólo los clusters elegidos arriba, también hasta 12, y no se
+// completa con nadie: porCliente ya no trae a los que se sacaron. Con uno solo no hay cara a cara,
+// y el vacío dice que hay que elegir otro arriba (si queda alguno sacado con remitos).
 //
 // LO SIN PRECIO TODAVÍA (consignación sin liquidar) cuenta en el volumen del cliente y nunca
 // en la comparación: un bulto en $0 no es un precio. Los precios raros que aparta la base
@@ -77,10 +80,13 @@
 // La casualidad de la cartera (el piso del margen) se mide sobre los pares de clusters Y sobre
 // los pares de clientes, y vale la mayor de las dos (pisoDeClientes de la base): con dos o tres
 // clusters hay muy pocos pares para medirla, y un cluster junta clientes que no negocian juntos.
+// Los pares de clusters son los de TODOS, también los que se sacaron arriba (V1168, conTodos):
+// sacar uno no le cambia el margen a ningún par de los que quedan.
 // «Contra» elige QUIÉNES van en la matriz (el cara a cara nunca es contra «los demás»):
 //   · todos los demás (lo de siempre): los elegidos, o los de más volumen si no hay dos;
 //   · sólo los elegidos: sólo los elegidos, sin completar con nadie;
 //   · sólo los del cluster X: los clientes de ese cluster, cara a cara entre ellos.
+// Con clusters, desde la V1168 «Contra» no cambia quiénes van: los elegidos arriba, siempre.
 
 import {
   celdas, comparables, porCliente, ventanaDe, margenIndice, dispersion, pisoDeClientes, hashTexto,
@@ -205,6 +211,25 @@ function cruzar(C, ctx) {
   return pares;
 }
 
+// Con clusters, para cruzar entre TODOS los clusters (V1168): ctx.unidadesDe reparte un renglón sólo
+// entre los elegidos arriba, y la casualidad de la cartera tiene que ser la misma elija quien elija
+// (si no, sacar un cluster le cambia el margen a un par que queda). Reparte como hasta la V1167:
+// cada cliente en todos sus clusters, y el que no está en ninguno en «Sin cluster». Cada par se
+// cuenta igual que con ctx (sólo depende de sus dos clusters); sólo se suman los pares de los
+// sacados. Sin nada sacado, ctx tal cual.
+function conTodos(ctx) {
+  if (!ctx || ctx.unidad !== 'clusters' || !(ctx.sacados && ctx.sacados.length)) return ctx;
+  const de = new Map();
+  for (const c of ctx.clusters || []) {
+    for (const k of c.claves) {
+      if (!de.has(k)) de.set(k, []);
+      de.get(k).push(c.clave);
+    }
+  }
+  const sin = ['cl:sin'];
+  return { unidad: ctx.unidad, comparten: ctx.comparten, unidadesDe: (k) => de.get(k) || sin };
+}
+
 // Un par, cerrado: las sumas, producto por producto, su margen y cuánto creerle.
 function cerrar(o, disp, provisorio) {
   let sA = 0, sB = 0, w = 0;
@@ -294,8 +319,11 @@ const cara = {
       + MIN_CELDAS + ' productos-semana en común o menos de ' + MIN_BULTOS_COMPARABLES + ' bultos de cada lado). Un **punto** solo: no llevaron nada en común.',
     'El **margen de error** de cada casillero (en el globito y en la tabla) acierta ' + nivelTxt() + ': si va de un menos a un más, la diferencia puede ser casualidad.',
     'La última columna dice **a cuántos les pagó más** el de la fila, entre los que tiene base suficiente. Arriba quedan los que más pagan.',
-    'Si no hay dos clientes elegidos, se muestran **los ' + CLIENTES_SOLOS + ' de más volumen** (valorizado: cada bulto a lo que valía esa semana). Con más de '
-      + MAX_CLIENTES + ' elegidos, entran los ' + MAX_CLIENTES + ' de más volumen.',
+    // V1168: completar con los de más volumen es sólo con clientes; con clusters van los elegidos arriba.
+    // Nombra los dos valores de «Comparar»: con clusters, el panel antepone «donde dice cliente, leé cluster».
+    'Con **Comparar: Clientes**, si no hay dos elegidos se muestran **los ' + CLIENTES_SOLOS + ' de más volumen** (valorizado: cada bulto a lo que valía esa semana), y con más de '
+      + MAX_CLIENTES + ' elegidos entran los ' + MAX_CLIENTES + ' de más volumen. Con **Comparar: Clusters** van sólo los clusters elegidos arriba, sin completar con otros (con más de '
+      + MAX_CLIENTES + ', los ' + MAX_CLIENTES + ' de más volumen): con uno solo no hay cara a cara.',
     '**Emparejar por partida** es más estricto: sólo compara la misma partida (la misma fruta), en el mismo envase y en el mismo momento.',
     'Un clic en un nombre abre la ficha del cliente.',
     'Con **Comparar: Clusters**, cada casillero pone cara a cara a dos clusters. Los clientes que están en los dos quedan **afuera de las dos puntas** (el globito y la tabla dicen cuántos); si dos clusters tienen los mismos clientes, no hay nada que comparar y el casillero lleva un **=**.',
@@ -316,7 +344,9 @@ const cara = {
     const sel = elegir(ctx, pc);
     const claves = sel.lista.map((c) => c.clave);
     const C = emparejar === 'partida' ? celdasPorPartida(ctx) : celdas(ctx, ctx.momento, 'todos');
-    const todos = cruzar(C, ctx);
+    // Con clusters, los pares de TODOS los clusters (V1168): los de la matriz se cuentan igual, y los
+    // de los sacados sólo suman a la casualidad de la cartera.
+    const todos = cruzar(C, conTodos(ctx));
     // La casualidad de la cartera, para el piso del margen: cuánto salta la relación de cada par
     // alrededor de su propio nivel, juntando todos los pares (por semanas y por celdas). Con
     // clusters, la de los pares de clusters con el piso de la de los pares de clientes.
@@ -447,6 +477,10 @@ const cara = {
 
     let conPrecio = 0;
     for (const c of pc.values()) if (c.qP > 0) conPrecio++;
+    // Los clusters sacados arriba que tienen remitos en lo que se mira (V1168): con alguno de ésos,
+    // si en la matriz no quedan dos, la salida es elegir más arriba. Uno sin remitos no la da.
+    const sacados = porUnidades
+      ? (ctx.sacados || []).filter((u) => [...ctx.miembros(u)].some((k) => conRemitos.has(k))).length : 0;
     // Los clientes que están en más de un cluster de la matriz (para el aviso).
     let enVarios = 0;
     if (porUnidades) {
@@ -460,7 +494,7 @@ const cara = {
       modo: sel.modo, nElegidos: (ctx.seguidos || []).length,
       hayFilas: ctx.filas.length > 0, nClientes: pc.size, conPrecio,
       clientes: lista, pares, afuera, desparejo, circulo, sinPartida,
-      quien: quienDe(ctx, sel), enVarios,
+      quien: quienDe(ctx, sel, sacados), enVarios,
     };
   },
 
@@ -490,8 +524,16 @@ const cara = {
       if (N < 2 && (q.cluster || q.clusters || q.restringida)) titulo = 'Hace falta más de un ' + q.uno;
       if (q.cluster && N < 2) textoVacio = 'El cluster «' + q.cluster + '» necesita al menos dos clientes con remitos en lo que se está mirando para ponerlos cara a cara.';
       else if (q.cluster && conP > 0) textoVacio = 'El cluster «' + q.cluster + '» necesita al menos dos clientes con remitos con precio en lo que se está mirando para ponerlos cara a cara.';
-      else if (q.clusters && N < 2) textoVacio = 'Hacen falta al menos dos clusters con remitos en lo que se está mirando para ponerlos cara a cara' + (q.restringida ? ': elegí arriba al menos dos.' : '.');
-      else if (q.restringida && N < 2) textoVacio = 'Con «Contra: sólo los elegidos» van cara a cara sólo los ' + q.varios + ' elegidos, y hacen falta al menos dos con remitos en lo que se está mirando: elegí arriba al menos dos.';
+      else if (q.clusters && N < 2) {
+        // Con clusters van sólo los elegidos arriba (V1168), con cualquier «Contra»: el cara a cara
+        // nunca es contra los de afuera, así que «Contra: todos» no lo arregla. Si arriba se sacó
+        // alguno con remitos que alcance para dos, la salida es elegir más; si no, de verdad no hay
+        // dos con remitos en lo que se mira.
+        const salida = N + (q.sacados || 0) < 2 ? '.'
+          : (d.nElegidos || 0) < 2 ? ': elegí arriba al menos dos.'
+            : N === 1 ? ': elegí arriba otro que tenga remitos.' : ': elegí arriba dos que tengan remitos.';
+        textoVacio = 'Hacen falta al menos dos clusters con remitos en lo que se está mirando para ponerlos cara a cara' + salida;
+      } else if (q.restringida && N < 2) textoVacio = 'Con «Contra: sólo los elegidos» van cara a cara sólo los ' + q.varios + ' elegidos, y hacen falta al menos dos con remitos en lo que se está mirando: elegí arriba al menos dos.';
       return resultado({ vacio: { titulo, texto: textoVacio }, tabla, avisos });
     }
     if (!d.pares.some((p) => p.comun)) {
@@ -806,13 +848,14 @@ function compartenTxt(n) {
 }
 // Quiénes se ponen cara a cara: clientes o clusters, y qué se eligió en «Contra».
 const may = (s) => s.charAt(0).toUpperCase() + s.slice(1);
-function quienDe(ctx, sel) {
+// sacados: cuántos clusters sacados arriba tienen remitos en lo que se mira (V1168; con clientes, 0).
+function quienDe(ctx, sel, sacados = 0) {
   const uno = ctx.unidadTxt ? ctx.unidadTxt(1) : 'cliente', varios = ctx.unidadTxt ? ctx.unidadTxt(2) : 'clientes';
   return { uno, varios, Uno: may(uno), Varios: may(varios), clusters: ctx.unidad === 'clusters',
     cluster: ctx.baseCluster ? ctx.baseCluster.nombre : null, restringida: !!ctx.baseRestringida,
-    conFilas: sel.lista.length + sel.recortados.length };
+    conFilas: sel.lista.length + sel.recortados.length, sacados };
 }
-const QUIEN_CLIENTES = { uno: 'cliente', varios: 'clientes', Uno: 'Cliente', Varios: 'Clientes', clusters: false, cluster: null, restringida: false, conFilas: 0 };
+const QUIEN_CLIENTES = { uno: 'cliente', varios: 'clientes', Uno: 'Cliente', Varios: 'Clientes', clusters: false, cluster: null, restringida: false, conFilas: 0, sacados: 0 };
 // «el 62% de lo de A y el 55% de lo de B todavía no tienen precio».
 function faltaPrecio(cs) {
   const ps = cs.filter((c) => c.provisorio);

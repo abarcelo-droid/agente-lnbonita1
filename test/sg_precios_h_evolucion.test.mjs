@@ -992,3 +992,144 @@ test('con clusters y «sólo los elegidos», los compartidos son los de los clus
   assert.equal(dos.d.compartidos, 1);
   assert.ok(dos.r.notas.some((n) => n.startsWith('**1 cliente está en más de un cluster:**')));
 });
+
+// ══ V1168: CON CLUSTERS ENTRAN SÓLO LOS ELEGIDOS ARRIBA ═══════════════════════════
+// Pablo, 13/12/2026: «saqué unos cluster arriba pero no me los saca del gráfico de abajo». El cluster
+// que se saca no entra; sus clientes siguen en la base con «Contra: todos los demás».
+// Súper = {A, B}, Verdu = {B, C}, Mayor = {D}; E en ninguno. Cada uno lleva X e Y, 10 bultos de cada
+// uno por semana, dos semanas: A a 120, B a 110, C a 80, D a 100 y E a 90.
+const SVM = [{ id: 1, nombre: 'Súper', claves: ['A', 'B'] }, { id: 2, nombre: 'Verdu', claves: ['B', 'C'] }, { id: 3, nombre: 'Mayor', claves: ['D'] }];
+const cinco = () => cuatro({ A: 120, B: 110, C: 80, D: 100, E: 90 }, 2);
+const PIDE = (o) => ({ unidad: 'clusters', puntos: '1', ...o });
+const BASE_ACOTADA = /sólo entre los clusters elegidos/;
+
+// Súper y Verdu arriba (Mayor y «Sin cluster» sacados) con «Contra: sólo los clusters elegidos»: los
+// de afuera de cada uno son los clientes de los otros elegidos que no están en él (D y E no cuentan).
+//   Súper: lo suyo, A y B: (120 + 110) / 2 = 115; contra C (de Verdu): 80     → 100 × 115 / 80  = 143,75
+//   Verdu: lo suyo, B y C: (110 + 80) / 2 = 95; contra A (de Súper): 120      → 100 × 95 / 120  =  79,17
+// La nota decía «contra los clientes de afuera de él», que con la base acotada es falso: con todos los
+// de afuera (C, D y E: 90), Súper daría 127,78. Con «Contra: todos» es eso, lo mismo que con todos arriba.
+test('V1168: con clusters sacados y «Contra: sólo los clusters elegidos», la nota y el dibujo dicen contra quién se compara, y la base se avisa una vez', async () => {
+  const CAT = await catalogo();
+  const opc = { unidad: 'clusters', clusters: SVM, base: 'elegidos', clustersSel: ['1', '2'] };
+  const { ctx, d } = correr(cinco(), opc, { puntos: '1' });
+  assert.deepEqual(d.clientes.map((c) => c.clave).sort(), ['cl:1', 'cl:2']);
+  for (const s of por(d, 'cl:1').semanas) { cerca(s.indice, 100 * 115 / 80); assert.equal(s.nRef, 1); }
+  for (const s of por(d, 'cl:2').semanas) { cerca(s.indice, 100 * 95 / 120); assert.equal(s.nRef, 1); }
+  const r = CAT.correrHerramienta('evolucion', cinco(), PIDE({ base: 'elegidos', clustersSel: ['1', '2'] }), { clusters: SVM });
+  assert.ok(r.notas.includes('**Base:** cada punto compara lo que pagaron los clientes del cluster con lo que pagaron los clientes de los otros clusters elegidos que no están en él esa misma semana, por el mismo producto en el mismo envase. Una línea que baja es un cluster que se queda atrás de los demás, no un precio de temporada que baja.'), r.notas.join(' | '));
+  assert.match(r.svg, /<desc>Cada línea es un cluster: lo que pagaron sus clientes cada semana contra lo que pagaron los clientes de los otros clusters elegidos que no están en él por lo mismo esa semana\./);
+  assert.ok(!/afuera de él/.test(r.svg + r.notas.join('\n')));
+  // El aviso de la base lo pone el catálogo (ctx.avisoBase), una sola vez: la herramienta ya no cuenta
+  // «clusters no elegidos», que con la V1168 no hay.
+  assert.equal(r.avisos.filter((a) => BASE_ACOTADA.test(a)).length, 1, r.avisos.join(' | '));
+  assert.ok(r.avisos.includes(ctx.avisoBase));
+  // Lo sacado no aparece en ningún lado.
+  assert.ok(!/Mayor|Sin cluster/.test(JSON.stringify(r)), 'se nombra a un cluster sacado');
+  // Con «Contra: todos», contra todos los de afuera (también D y E), lo mismo que con los tres arriba.
+  const t = correr(cinco(), { ...opc, base: 'todos' }, { puntos: '1' });
+  for (const s of por(t.d, 'cl:1').semanas) { cerca(s.indice, 100 * 115 / 90); assert.equal(s.nRef, 3); }
+  assert.deepEqual(por(t.d, 'cl:1').semanas, por(correr(cinco(), { unidad: 'clusters', clusters: SVM }, { puntos: '1' }).d, 'cl:1').semanas);
+  assert.ok(t.r.notas.some((n) => n.startsWith('**Base:** cada punto compara lo que pagaron los clientes del cluster con lo que pagaron los clientes de afuera de él esa misma semana,')));
+  const rt = CAT.correrHerramienta('evolucion', cinco(), PIDE({ clustersSel: ['1', '2'] }), { clusters: SVM });
+  assert.ok(!rt.avisos.some((a) => BASE_ACOTADA.test(a)));
+});
+
+// Un solo cluster arriba con «Contra: sólo los clusters elegidos»: no tiene contra quién compararse. Lo
+// que falta es elegir otro arriba (Verdu y Mayor están armados, se sacaron), no «armar otro cluster».
+test('V1168: un solo cluster elegido con «Contra: sólo los clusters elegidos»: el vacío pide elegir más arriba, no armar otro', async () => {
+  const CAT = await catalogo();
+  const r = CAT.correrHerramienta('evolucion', cinco(), PIDE({ base: 'elegidos', clustersSel: ['1'] }), { clusters: SVM });
+  assert.equal(r.vacio.titulo, 'Hacen falta al menos dos clusters elegidos');
+  assert.equal(r.vacio.texto, 'Con «Contra: sólo los clusters elegidos», cada cluster se compara contra los clientes de los otros clusters elegidos, así que hacen falta al menos dos elegidos con remitos en lo que se está mirando. Elegí arriba al menos dos clusters, o compará contra todos los demás.');
+  assert.equal(r.avisos.filter((a) => BASE_ACOTADA.test(a)).length, 1, r.avisos.join(' | '));
+  // Súper y Mayor arriba, pero Mayor (D) no tiene remitos en estas fechas: ya hay dos elegidos, falta
+  // otro que tenga remitos.
+  const sinD = CAT.correrHerramienta('evolucion', cinco().filter((x) => x.cliente !== 'D'), PIDE({ base: 'elegidos', clustersSel: ['1', '3'] }), { clusters: SVM });
+  assert.match(sinD.vacio.texto, /hacen falta al menos dos elegidos con remitos en lo que se está mirando\. Elegí más clusters arriba, o compará contra todos los demás\.$/);
+  for (const x of [r, sinD]) assert.ok(!/Armá otro cluster|Sin cluster|Verdu/.test(JSON.stringify(x)), JSON.stringify(x.vacio));
+});
+
+// Con «Contra: todos», un cluster solo SÍ se compara: contra los clientes de afuera de él, también los
+// de los clusters sacados. Si no se puede, el vacío dice por qué (lo mismo que la tabla y el aviso), y
+// no «Armá otro cluster»: los otros están armados, se sacaron arriba.
+//   Súper solo arriba: contra C, D y E (90) → 100 × 115 / 90 = 127,78, contra 3 clientes, como con todos.
+test('V1168: un solo cluster elegido con «Contra: todos»: se compara contra los de afuera, y si no se puede se dice el motivo', async () => {
+  const CAT = await catalogo();
+  const corre = (f, sel) => CAT.correrHerramienta('evolucion', f, PIDE({ clustersSel: sel }), { clusters: SVM });
+  const { d } = correr(cinco(), { unidad: 'clusters', clusters: SVM, clustersSel: ['1'] }, { puntos: '1' });
+  assert.deepEqual(d.clientes.map((c) => c.clave), ['cl:1']);
+  for (const s of por(d, 'cl:1').semanas) { cerca(s.indice, 100 * 115 / 90); assert.equal(s.nRef, 3); }
+  assert.equal(corre(cinco(), ['1']).vacio, null);
+  // Súper lleva CEREZA, que nadie de afuera lleva.
+  const cereza = cinco().map((x) => (x.cliente === 'A' || x.cliente === 'B' ? { ...x, producto: 'CEREZA' } : x));
+  const c = corre(cereza, ['1']);
+  assert.equal(c.vacio.titulo, 'No hay con qué comparar');
+  assert.equal(c.vacio.texto, '«Súper» tiene remitos, pero no se puede comparar semana a semana: nadie de afuera del cluster llevó lo mismo la misma semana. Probá con más fechas, o agregá arriba otro cluster.');
+  // Súper sin remitos en estas fechas (los demás sí): no es que no haya remitos.
+  const sinSuper = cinco().filter((x) => x.cliente !== 'A' && x.cliente !== 'B');
+  const s1 = corre(sinSuper, ['1']);
+  assert.equal(s1.vacio.titulo, 'El cluster elegido no tiene remitos');
+  assert.equal(s1.vacio.texto, '«Súper», el único cluster elegido arriba, no tiene remitos en lo que se está mirando. Elegí arriba otro cluster, o probá con otras fechas.');
+  const s2 = corre(sinSuper.filter((x) => x.cliente !== 'C'), ['1', '2']);
+  assert.equal(s2.vacio.titulo, 'Los clusters elegidos no tienen remitos');
+  assert.equal(s2.vacio.texto, 'Ninguno de los 2 clusters elegidos arriba tiene remitos en lo que se está mirando. Elegí arriba otros clusters, o probá con otras fechas.');
+  // Súper y Verdu con remitos y ninguno comparable (A, B y C llevan cada uno algo que nadie más lleva):
+  // son los 2 elegidos, no «2 clusters con remitos» (Mayor también tiene, y se sacó).
+  const propio = { A: 'CEREZA', B: 'MANGO', C: 'KIWI' };
+  const g = corre(cinco().map((x) => (propio[x.cliente] ? { ...x, producto: propio[x.cliente] } : x)), ['1', '2']);
+  assert.equal(g.vacio.texto, 'Hay 2 clusters elegidos con remitos, pero ninguno se puede comparar semana a semana: en la tabla está cada uno con su motivo. Probá con más fechas.');
+  for (const x of [c, s1, s2, g]) assert.ok(!/Armá otro cluster|nadie afuera|Mayor|Sin cluster/.test(JSON.stringify(x)), JSON.stringify(x.vacio));
+});
+
+// Con clusters, el color de cada línea es DEL CLUSTER: su lugar entre TODOS los clusters, también los
+// sacados arriba, en el orden de los clusters y con «Sin cluster» al final (ctx.conTodas().unidades), si
+// son 8 o menos (los colores que hay). Antes iba por su lugar entre los elegidos: al sacar el primero de
+// arriba, el segundo se quedaba con su color, y la línea que se venía mirando cambiaba de color sin que
+// cambiara nada de ella.
+//   Súper, Verdu, Mayor y Sin cluster (E) son el 1º, el 2º, el 3º y el 4º: azul, naranja, verde y amarillo
+//   (COLOR.serie[0] a [3]), en la línea, en sus puntos y en su escalera de plata.
+//   Sacando a Súper: Verdu sigue naranja, Mayor verde y Sin cluster amarillo (antes: azul, naranja y verde).
+//   Con Súper y Mayor (sacando a Verdu): Mayor sigue verde (antes, naranja). Mayor solo: verde (antes, azul).
+//   Con más clusters que colores, por su lugar entre los elegidos, como antes: con 9 clusters (K1 a K9, uno
+//   cada uno) y todos arriba menos el 1º, el 2º toma el azul; con 8, sigue naranja.
+// Con clientes no cambia nada: por su lugar en la lista de elegidos. C y A: C azul y A naranja; A solo, azul.
+test('V1168: con clusters, cada uno tiene su color: sacar uno de arriba no les cambia el color a los que quedan', () => {
+  const S = A.COLOR.serie;
+  const colores = (x) => Object.fromEntries(x.d.resaltados.map((r) => [r.clave, r.color]));
+  // Los colores con que se dibuja una línea en el svg: sus tramos, sus puntos y su escalera de plata.
+  const enElDibujo = (svg, clave) => {
+    const l = linea(svg, clave);
+    assert.ok(l && l.tramos.length, 'no se dibujó la línea de ' + clave);
+    const cs = new Set(l.tramos.map((t) => /stroke="([^"]+)"/.exec(t)[1]));
+    for (const m of svg.matchAll(new RegExp('<g class="cpr-m" data-tip="[^"]*" data-clave="' + clave + '"><circle [^>]*/><circle [^>]* stroke="([^"]+)"', 'g'))) cs.add(m[1]);
+    const plata = new RegExp('<g class="cpr-m cpr-evo-plata" data-tip="[^"]*" data-clave="' + clave + '"><path d="[^"]*" fill="none" stroke="([^"]+)"').exec(svg);
+    if (plata) cs.add(plata[1]);
+    return [...cs];
+  };
+  const SUYO = { 'cl:1': S[0], 'cl:2': S[1], 'cl:3': S[2], 'cl:sin': S[3] };
+  const todos = correr(cinco(), { unidad: 'clusters', clusters: SVM }, { puntos: '1' });
+  assert.deepEqual(colores(todos), SUYO);
+  for (const k of Object.keys(SUYO)) assert.deepEqual(enElDibujo(todos.r.svg, k), [SUYO[k]], k);
+  for (const [sel, quedan] of [[['2', '3', 'sin'], ['cl:2', 'cl:3', 'cl:sin']], [['1', '3'], ['cl:1', 'cl:3']], [['3'], ['cl:3']]]) {
+    const x = correr(cinco(), { unidad: 'clusters', clusters: SVM, clustersSel: sel }, { puntos: '1' });
+    const que = 'con ' + sel.join(', ') + ' arriba';
+    assert.ok(x.ctx.sacados.length > 0, que);
+    assert.deepEqual(colores(x), Object.fromEntries(quedan.map((k) => [k, SUYO[k]])), que);
+    for (const k of quedan) assert.deepEqual(enElDibujo(x.r.svg, k), [SUYO[k]], que + ': ' + k);
+  }
+  // Con más clusters que colores: K1, K2… cada uno solo en su cluster, y arriba todos menos el 1º.
+  const delSegundo = (n) => {
+    const ks = Array.from({ length: n }, (_, i) => 'K' + (i + 1));
+    const cls = ks.map((k, i) => ({ id: i + 1, nombre: 'Grupo ' + (i + 1), claves: [k] }));
+    const f = cuatro(Object.fromEntries(ks.map((k, i) => [k, 90 + 2 * i])), 2);
+    return colores(correr(f, { unidad: 'clusters', clusters: cls, clustersSel: cls.slice(1).map((c) => String(c.id)) }, { puntos: '1' }))['cl:2'];
+  };
+  assert.equal(delSegundo(MOD.MAX_RESALTADOS), S[1]);
+  assert.equal(delSegundo(MOD.MAX_RESALTADOS + 1), S[0]);
+  // Con clientes, como siempre: por su lugar en la lista de elegidos (sacar a C le cambia el color a A).
+  const cyA = correr(cinco(), { seguidos: ['C', 'A'] }, { puntos: '1' });
+  assert.deepEqual(colores(cyA), { C: S[0], A: S[1] });
+  assert.deepEqual([enElDibujo(cyA.r.svg, 'C'), enElDibujo(cyA.r.svg, 'A')], [[S[0]], [S[1]]]);
+  assert.deepEqual(colores(correr(cinco(), { seguidos: ['A'] }, { puntos: '1' })), { A: S[0] });
+});

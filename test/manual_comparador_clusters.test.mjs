@@ -294,6 +294,98 @@ test('«arriba van los clusters a comparar: de entrada todos, y los que sacás q
   assert.match(fuente('function cprPintar(){'), /if \(cl && !cprClUnidades\(\)\.length\)[\s\S]{0,120}cprClComoArmar\(\)/);
 });
 
+test('«V1168: en el Análisis también, el cluster que sacás no entra; con Contra todos no cambia contra quién se compara cada uno ni su margen, con sólo los elegidos sí, y se avisa»', () => {
+  dice('<span class="ver">V1168</span> En el <b>Análisis de clientes</b> también: el cluster que sacás de arriba <b>no entra</b>, ni en el gráfico ni en la tabla. Con <b>Contra: todos los demás clientes</b>, sacarlo no cambia contra quién se compara cada uno de los que quedan, ni su margen de error: sus clientes siguen contando entre los de afuera de cada uno. Con <b>Contra: sólo los clusters elegidos</b>, en cambio, los clientes que no están en ningún elegido dejan de entrar en la comparación, y la herramienta lo avisa. Antes entraban todos, y los elegidos iban con su nombre.');
+  // La pantalla manda lo que quedó arriba (cprAnQuery: &clusters=1,sin) y el servidor mira sólo eso.
+  assert.match(fuente('function cprAnQuery(h){'), /if \(u === 'clusters'\) q \+= '&clusters=' \+ encodeURIComponent\(cprClElegidos\(\)/);
+  const todos = A.comparables(ctxCl(UNO_DOS));
+  const ctx = ctxCl(UNO_DOS, { clustersSel: ['1', 'sin'] });
+  assert.deepEqual(ctx.unidades, ['cl:1', 'cl:sin'], 'se sacó «Dos»: no entra');
+  const c = A.comparables(ctx);
+  assert.deepEqual([...c.keys()].sort(), ['cl:1', 'cl:sin']);
+  // «Uno» (A y B, $ 110) sigue contra C y D ($ 90), aunque C sea de «Dos»: 122,2, lo mismo que con todos.
+  cerca(c.get('cl:1').indice, 110 / 90 * 100);
+  cerca(c.get('cl:1').indice, todos.get('cl:1').indice);
+  cerca(c.get('cl:sin').indice, todos.get('cl:sin').indice);
+  assert.equal(ctx.enBase('C'), true, 'los clientes del sacado siguen entre los de afuera');
+  // Ni su margen de error: la casualidad de la cartera se mide con TODOS los clusters, también los
+  // sacados. Seis semanas, dos productos; A y B (los de «Uno») suben y bajan juntos semana a semana y
+  // los demás casi nada. Medida sólo con «Uno» y «Sin cluster», la casualidad daba más (0,095 contra
+  // 0,066 por semanas) y el margen de «Uno» se abría: 101,3 a 119,7 en vez de 102,1 a 118,7.
+  const SALTO = [1.12, 0.9, 1.1, 0.88, 1.08, 0.92], POCO = [1.01, 0.99, 1.0, 1.02, 0.98, 1.0];
+  const NIVEL = { A: 1.1, B: 1.02, C: 0.95, D: 1.0, E: 0.92, F: 0.98 };
+  const semanas = [];
+  for (let i = 0; i < 6; i++) {
+    const fecha = new Date(Date.UTC(2026, 9, 5 + 7 * i)).toISOString().slice(0, 10);
+    for (const [fam, base] of [['DAMASCO', 100], ['DURAZNO', 80]]) {
+      for (const k of 'ABCDEF') {
+        const v = 'AB'.includes(k) ? SALTO[i] : POCO[(i + k.charCodeAt(0)) % 6];
+        semanas.push(R({ cliente: k, remito: k + i + fam, fecha, familia: fam, producto: 'CAJA ' + fam, envase: 'CAJA ' + fam, precio: Math.round(base * NIVEL[k] * v) }));
+      }
+    }
+  }
+  const TRES = [{ id: 1, nombre: 'Uno', claves: ['A', 'B'] }, { id: 2, nombre: 'Dos', claves: ['B', 'C', 'D'] }, { id: 3, nombre: 'Tres', claves: ['D', 'E'] }];
+  const ctxM = (opc) => A.armarContexto(semanas, { unidad: 'clusters', clusters: TRES, ...opc });
+  const conTodos = A.comparables(ctxM({}));
+  const ctxSub = ctxM({ clustersSel: ['1', 'sin'] });
+  const sub = A.comparables(ctxSub);
+  assert.deepEqual(ctxSub.sacados, ['cl:2', 'cl:3']);
+  for (const u of ['cl:1', 'cl:sin']) {
+    assert.deepEqual(sub.get(u).ic, conTodos.get(u).ic, u);
+    assert.equal(sub.get(u).firme, conTodos.get(u).firme, u);
+  }
+  cerca(sub.get('cl:1').ic.lo, 102.11369506404581);
+  cerca(sub.get('cl:1').ic.hi, 118.66674829372705);
+  const soloElegidos = A.pisoDeClientes(A.dispersion([...sub.values()].map((o) => o.celdas)), A.comparables(ctxSub.comoClientes()).dispersion);
+  assert.ok(soloElegidos.ventanas > conTodos.dispersion.ventanas + 0.02, 'los datos tienen que distinguir');
+  const icViejo = A.margenIndice(sub.get('cl:1').celdas, { semilla: A.hashTexto('cl:1'), sigma: soloElegidos });
+  assert.ok(icViejo.lo < sub.get('cl:1').ic.lo - 0.5 && icViejo.hi > sub.get('cl:1').ic.hi + 0.5, 'con la cuenta vieja el margen se abría');
+  // Con «Contra: sólo los clusters elegidos» sí se mide con los elegidos: sacar cambia contra quién.
+  const ctxE = ctxM({ base: 'elegidos', clustersSel: ['1', 'sin'] });
+  const e = A.comparables(ctxE);
+  assert.deepEqual(e.dispersion.ventanas, A.pisoDeClientes(A.dispersion([...e.values()].map((o) => o.celdas)), A.comparables(ctxE.comoClientes()).dispersion).ventanas);
+  // La herramienta entera: el sacado no se dibuja ni se nombra, y nadie va como «elegido» aparte.
+  const r = CAT.correrHerramienta('matriz', CUATRO, { unidad: 'clusters', clustersSel: ['1', 'sin'] }, { clusters: UNO_DOS });
+  assert.deepEqual(r.unidades.map((u) => [u.clave, u.elegido]), [['cl:1', true], ['cl:sin', true]]);
+  assert.ok(!/data-clave="cl:2"/.test(r.svg) && !/>Dos</.test(r.svg), 'el sacado no se dibuja');
+  // La ficha de un cluster lo mira aunque no esté arriba, con lo mismo que si estuviera.
+  const f = CAT.correrHerramienta('ficha', CUATRO, { unidad: 'clusters', clustersSel: ['1'], cliente: 'cl:2' }, { clusters: UNO_DOS });
+  const fTodos = CAT.correrHerramienta('ficha', CUATRO, { unidad: 'clusters', clustersSel: ['1', '2', 'sin'], cliente: 'cl:2' }, { clusters: UNO_DOS });
+  assert.equal(f.vacio, null);
+  assert.ok(f.unidades.some((u) => u.clave === 'cl:2'));
+  assert.deepEqual(f.kpis.slice(0, 2), fTodos.kpis.slice(0, 2));
+  // Con «Contra: sólo los clusters elegidos» sí cambia: sacar «Sin cluster» saca a D de los de afuera.
+  //   «Uno» (110) con todo: contra C y D (90) → 122,2. Sin D: contra C (80) → 137,5. Y se avisa.
+  const conSin = A.comparables(ctxCl(UNO_DOS, { base: 'elegidos', clustersSel: ['1', '2', 'sin'] }));
+  const sinSin = ctxCl(UNO_DOS, { base: 'elegidos', clustersSel: ['1', '2'] });
+  cerca(conSin.get('cl:1').indice, 110 / 90 * 100);
+  cerca(A.comparables(sinSin).get('cl:1').indice, 110 / 80 * 100);
+  assert.equal(sinSin.enBase('D'), false);
+  assert.deepEqual(sinSin.sacados, ['cl:sin']);
+  const re = CAT.correrHerramienta('matriz', CUATRO, { unidad: 'clusters', base: 'elegidos', clustersSel: ['1', '2'] }, { clusters: UNO_DOS });
+  assert.ok(re.avisos.includes(sinSin.avisoBase), re.avisos.join(' | '));
+  assert.match(sinSin.avisoBase, /^Se compara \*\*sólo entre los clusters elegidos\*\*: cada uno contra los clientes de los otros clusters elegidos\./);
+  // Con «Contra: todos» no hay nada que avisar, aunque se haya sacado alguno.
+  const rt = CAT.correrHerramienta('matriz', CUATRO, { unidad: 'clusters', clustersSel: ['1', 'sin'] }, { clusters: UNO_DOS });
+  assert.ok(!(rt.avisos || []).some((a) => /sólo entre los clusters elegidos/.test(a)));
+  // Pedir sólo «Sin cluster» en fechas en que no hay clientes sueltos no trae de vuelta a los sacados.
+  const sinSueltos = A.armarContexto(CUATRO.filter((r) => r.cliente !== 'D'), { unidad: 'clusters', clusters: UNO_DOS, clustersSel: ['sin'] });
+  assert.deepEqual(sinSueltos.unidades, ['cl:sin'], 'una unidad sin remitos, no todos los clusters');
+  assert.deepEqual(sinSueltos.miembros('cl:sin').size, 0);
+  // La matriz con clusters no muestra «Clientes: Todos | Sólo los elegidos» (no cambiaría nada), y el
+  // servidor lo deja en «todos» aunque llegue otra cosa.
+  const ctlMatriz = CAT.herramienta('matriz').controles.find((c) => c.id === 'quienes');
+  assert.deepEqual(ctlMatriz.unidades, ['clientes']);
+  assert.equal(CAT.opcionesDe(CAT.herramienta('matriz'), { quienes: 'elegidos' }, 'clusters').quienes, 'todos');
+  assert.equal(CAT.opcionesDe(CAT.herramienta('matriz'), { quienes: 'elegidos' }, 'clientes').quienes, 'elegidos');
+  assert.match(fuente('function cprAnCabeza(){'), /return c\.tipo !== 'texto' && \(!c\.unidades \|\| c\.unidades\.indexOf\(un\) >= 0\);/);
+  // Y arriba de los chips del Análisis ya no dice «entran todos».
+  const lbl = /\nvar CPR_LBL_CL = ([^\n]*);/.exec(PANEL)[1];
+  assert.match(lbl, /<span class="cpr-solo-an">Clusters a comparar: el que sacás no entra en el análisis<\/span>/);
+  assert.ok(!/entran todos/.test(lbl));
+  assert.match(/\nvar CPR_LEE_CL = ([^\n]*);/.exec(PANEL)[1], /entran sólo los elegidos arriba/);
+});
+
 test('«un cluster se compara contra los clientes que no están en él; el compartido cuenta una vez en lo de los demás» — la cuenta a mano, y el ejemplo', () => {
   dice('Un cluster se compara <b>contra los clientes que no están en él</b>. Si un cliente está en dos clusters, cuenta en lo suyo de los dos; en lo de los demás cuenta una sola vez, y ningún cluster se compara contra sí mismo.');
   const ctx = ctxCl(UNO_DOS);

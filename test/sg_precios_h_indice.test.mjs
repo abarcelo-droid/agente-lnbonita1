@@ -1258,3 +1258,261 @@ test('con «Sólo los del cluster X», el que no se puede ubicar es «un cliente
   const e = analizar(filas, { base: 'elegidos', seguidos: ['A'] });
   assert.match(IND.dibujar(e, { ancho: 900, op: OP() }).avisos.join('\n'), /No se puede ubicar un cliente elegido: A \(ningún otro elegido llevó lo mismo/);
 });
+
+// ══ CON CLUSTERS SACADOS ARRIBA (V1168) ══════════════════════════════════════════════
+// Pablo, 13/12/2026: «saqué unos cluster arriba pero no me los saca del gráfico de abajo». Desde la
+// V1168 entran sólo los clusters elegidos. Con «Contra: todos», los clientes de un cluster sacado
+// siguen siendo de los de afuera de cada uno (lo de los que quedan no cambia), pero no son de lo que
+// se mira: no cuentan en la cobertura, en lo sin precio ni en los grupos de «Todos juntos», y el
+// sacado no aparece en ningún lado.
+// Lo que se LEE de una salida entera del catálogo (para buscar lo que no tiene que aparecer).
+const todoLoQueSeLee = (r) => [visibles(r.svg), visibles(r.tabla),
+  ...(r.kpis || []).map((k) => k.t + ' ' + k.v + ' ' + k.s), ...(r.notas || []), ...(r.avisos || []),
+  ...(r.leyenda || []).map((l) => l.t), r.vacio ? r.vacio.titulo + ' ' + r.vacio.texto : ''].join('\n');
+// Súper = {A, B}, Mayoristas = {C, D}, Verdulerías = {E}; F no está en ninguno. DAMASCO, la misma
+// semana: A 10 a 120; B 10 a 100 y 4 sin precio; C 30 a 80; D 30 a 100 y 6 sin precio; E 20 a 100 y
+// 7 de SANDIA en JAULA sin precio (nadie tiene precio de eso: no se puede valorizar); F 20 a 100 y 5
+// sin precio.
+const SACADOS = [
+  R({ cliente: 'A', cantidad: 10, precio: 120 }),
+  R({ cliente: 'B', cantidad: 10, precio: 100 }), R({ cliente: 'B', remito: 'R2', cantidad: 4, precio: 0, total: 0 }),
+  R({ cliente: 'C', cantidad: 30, precio: 80 }),
+  R({ cliente: 'D', cantidad: 30, precio: 100 }), R({ cliente: 'D', remito: 'R2', cantidad: 6, precio: 0, total: 0 }),
+  R({ cliente: 'E', cantidad: 20, precio: 100 }),
+  R({ cliente: 'E', remito: 'R2', familia: 'SANDIA', producto: 'JAULA', envase: 'JAULA', cantidad: 7, precio: 0, total: 0 }),
+  R({ cliente: 'F', cantidad: 20, precio: 100 }), R({ cliente: 'F', remito: 'R2', cantidad: 5, precio: 0, total: 0 }),
+];
+const CL_SACADOS = [{ id: 1, nombre: 'Súper', claves: ['A', 'B'] }, { id: 2, nombre: 'Mayoristas', claves: ['C', 'D'] },
+  { id: 3, nombre: 'Verdulerías', claves: ['E'] }];
+
+test('con clusters sacados arriba y «Contra: todos», la cobertura y lo sin precio son de los clusters que se miran: sacar uno no la baja ni avisa «Sólo el X%» (V1168)', async () => {
+  // Con todos elegidos (lo de antes): los 120 bultos con precio (10 + 10 + 30 + 30 + 20 + 20) se
+  // compararon, el 100%; sin precio, 4 + 6 + 7 + 5 = 22.
+  //   Súper contra C, D, E y F: (30×80 + 30×100 + 20×100 + 20×100) / 100 = 94 → 2.200 / (94 × 20 =
+  //   1.880) = 117,02, $ 320 de más.
+  const todos = analizar(SACADOS, conClusters(CL_SACADOS));
+  assert.equal(todos.qComp, 120);
+  cerca(todos.cobertura, 1);
+  assert.equal(todos.qSinTot, 22);
+  const rTodos = IND.dibujar(todos, { ancho: 900, op: OP() });
+  assert.ok(rTodos.notas.includes('**Base:** se compararon 120 bultos, el 100% de los que tienen precio. Los 22 bultos sin precio todavía cuentan en el volumen y no en el precio.'), rTodos.notas.join(' | '));
+  // Sólo Súper arriba. Se lo sigue comparando contra C, D, E y F: 117,02 y $ 320, lo mismo. Lo que se
+  // mira son A y B: 20 bultos con precio, los 20 comparados → 100%, y 4 sin precio (los de B). Hasta
+  // la V1168 se dividía por los 120 de todos: «el 17%», el aviso «Sólo el 17%…» y «Los 22 bultos».
+  const uno = analizar(SACADOS, conClusters(CL_SACADOS, { clustersSel: ['1'] }));
+  assert.deepEqual(uno.medidos.map((m) => m.clave), ['cl:1']);
+  cerca(por(uno, 'cl:1').indice, 2200 / 1880 * 100);
+  cerca(por(uno, 'cl:1').indice, por(todos, 'cl:1').indice);
+  cerca(por(uno, 'cl:1').brecha, 320);
+  assert.equal(uno.qComp, 20);
+  cerca(uno.cobertura, 1);
+  assert.equal(uno.qSinTot, 4);
+  const rUno = IND.dibujar(uno, { ancho: 900, op: OP() });
+  assert.ok(rUno.notas.includes('**Base:** se compararon 20 bultos, el 100% de los que tienen precio. Los 4 bultos sin precio todavía cuentan en el volumen y no en el precio.'), rUno.notas.join(' | '));
+  assert.ok(!rUno.avisos.some((a) => /^Sólo el \*\*/.test(a)), rUno.avisos.join(' | '));
+  assert.ok(rUno.notas.includes('**Clusters:** cada barra es un cluster, contra los clientes de afuera de él. «Todos juntos» se arma con los clientes, y el de cada cluster sale de sus clientes juntos.'));
+  // Súper y Mayoristas: A, B, C y D, 80 con precio y los 80 comparados (antes, 80 / 120 = 67%); sin
+  // precio, 4 + 6 = 10 (antes, 22).
+  const dos = analizar(SACADOS, conClusters(CL_SACADOS, { clustersSel: ['1', '2'] }));
+  assert.equal(dos.qComp, 80);
+  cerca(dos.cobertura, 1);
+  assert.equal(dos.qSinTot, 10);
+  // Por volumen: los 7 bultos de SANDIA de E no se pueden valorizar. Con todos elegidos se avisan;
+  // sin Verdulerías no son de lo que se mira, y no se avisan.
+  assert.equal(analizar(SACADOS, conClusters(CL_SACADOS), { orden: 'volumen' }).qSinValor, 7);
+  const vol = analizar(SACADOS, conClusters(CL_SACADOS, { clustersSel: ['1'] }), { orden: 'volumen' });
+  assert.equal(vol.qSinValor, 0);
+  assert.ok(!IND.dibujar(vol, { ancho: 900, op: OP({ orden: 'volumen' }) }).avisos.some((a) => /valorizar/.test(a)));
+  // Con «Contra: sólo los clusters elegidos», como antes: la base son A, B, C y D. Súper contra C y D:
+  // 5.400 / 60 = 90 → 2.200 / 1.800 = 122,2. Los 80 comparados de 80; sin precio, 10. Y la nota de los
+  // clusters dice contra quién (la misma frase que el aviso de la base, no «los de afuera de él»).
+  const el = analizar(SACADOS, conClusters(CL_SACADOS, { clustersSel: ['1', '2'], base: 'elegidos' }));
+  cerca(por(el, 'cl:1').indice, 2200 / 1800 * 100);
+  assert.equal(el.qComp, 80);
+  cerca(el.cobertura, 1);
+  assert.equal(el.qSinTot, 10);
+  assert.ok(IND.dibujar(el, { ancho: 900, op: OP() }).notas.includes('**Clusters:** cada barra es un cluster, contra los clientes de los otros clusters elegidos. «Todos juntos» se arma con los clientes, y el de cada cluster sale de sus clientes juntos.'));
+  // La salida entera: los sacados no aparecen en ningún lado, y no se avisa la cobertura.
+  const CAT = await catalogo();
+  for (const orden of ['indice', 'volumen']) {
+    const res = CAT.correrHerramienta('indice', SACADOS, { unidad: 'clusters', clustersSel: ['1'], orden }, { clusters: CL_SACADOS });
+    const leido = todoLoQueSeLee(res);
+    assert.ok(!/Mayoristas|Verdulerías|Sin cluster/.test(leido), orden + ': ' + leido);
+    assert.ok(!/cl:2|cl:3|cl:sin/.test(res.svg + res.tabla), orden);
+    assert.ok(!(res.avisos || []).some((a) => /^Sólo el \*\*|valorizar/.test(a)), orden + ': ' + (res.avisos || []).join(' | '));
+  }
+});
+
+test('con «Contra: todos», un cluster sacado que no se cruza con nadie no es «un grupo aparte» de «Todos juntos» (V1168)', () => {
+  // Súper = {A, B} y Mayoristas = {C, D} llevan DAMASCO la misma semana (A 120, B 100, C 80, D 100);
+  // Verdulerías = {E1, E2} lleva sólo CEREZA (300 y 280), que nadie más lleva: sus clientes se
+  // comparan entre ellos, y en la regresión forman un grupo aparte.
+  //   Todos juntos: Súper paga 110 el bulto y los de afuera de su grupo, en promedio de logaritmos,
+  //   √(80 × 100) = 89,44 → 122,98. Mayoristas: 90 / √(120 × 100) = 82,16. Lo mismo con o sin
+  //   Verdulerías: los clientes de E siguen en la cuenta, pero no tocan el grupo de los otros.
+  const f = [R({ cliente: 'A', precio: 120 }), R({ cliente: 'B', precio: 100 }), R({ cliente: 'C', precio: 80 }), R({ cliente: 'D', precio: 100 }),
+    R({ cliente: 'E1', familia: 'CEREZA', producto: 'CAJA 2', envase: 'CAJA 2 KG.', precio: 300 }),
+    R({ cliente: 'E2', familia: 'CEREZA', producto: 'CAJA 2', envase: 'CAJA 2 KG.', precio: 280 })];
+  const clusters = [{ id: 1, nombre: 'Súper', claves: ['A', 'B'] }, { id: 2, nombre: 'Mayoristas', claves: ['C', 'D'] },
+    { id: 3, nombre: 'Verdulerías', claves: ['E1', 'E2'] }];
+  const GRUPOS = /grupos de clientes que nunca coinciden/;
+  // Con todos elegidos, como antes: Verdulerías se mira (no se puede comparar: nadie de afuera lleva
+  // CEREZA) y su grupo cuenta. Cobertura: 40 comparados de 60 con precio, el 67%.
+  const todos = analizar(f, conClusters(clusters), { formula: 'cpd' });
+  assert.equal(todos.cpd.grupos, 2);
+  assert.ok(IND.dibujar(todos, { ancho: 900, op: OP({ formula: 'cpd' }) }).avisos.some((a) => GRUPOS.test(a)));
+  cerca(todos.cobertura, 40 / 60);
+  // Sin Verdulerías: lo que se mira es un solo grupo, y no se avisa. Cobertura: 40 de 40.
+  const sin3 = analizar(f, conClusters(clusters, { clustersSel: ['1', '2'] }), { formula: 'cpd' });
+  assert.equal(sin3.cpd.grupos, 1);
+  assert.equal(Object.keys(sin3.cpd.tamGrupo).length, 1);
+  assert.ok(!IND.dibujar(sin3, { ancho: 900, op: OP({ formula: 'cpd' }) }).avisos.some((a) => GRUPOS.test(a)));
+  cerca(sin3.cobertura, 1);
+  cerca(por(sin3, 'cl:1').R, 110 / Math.sqrt(80 * 100) * 100);
+  cerca(por(sin3, 'cl:1').R, por(todos, 'cl:1').R);
+  cerca(por(sin3, 'cl:2').R, 90 / Math.sqrt(120 * 100) * 100);
+  cerca(por(sin3, 'cl:2').R, por(todos, 'cl:2').R);
+});
+
+test('con un solo cluster elegido arriba, el vacío dice qué falta: elegir más arriba, el motivo de ese cluster, o que no tiene remitos; «Armá otro cluster», sólo si no se sacó ninguno (V1168)', async () => {
+  // Súper = {A, B} lleva sólo CEREZA (A 300, B 280), que nadie más lleva. Mayoristas = {C, D},
+  // Verdulerías = {E} y F (sin cluster) llevan DAMASCO: C 100, D 90, E 110, F 95. Kiwi = {G} no
+  // tiene remitos.
+  const f = [R({ cliente: 'A', familia: 'CEREZA', producto: 'CAJA 2', envase: 'CAJA 2 KG.', precio: 300 }),
+    R({ cliente: 'B', familia: 'CEREZA', producto: 'CAJA 2', envase: 'CAJA 2 KG.', precio: 280 }),
+    R({ cliente: 'C', precio: 100 }), R({ cliente: 'D', precio: 90 }), R({ cliente: 'E', precio: 110 }), R({ cliente: 'F', precio: 95 })];
+  const clusters = [{ id: 1, nombre: 'Súper', claves: ['A', 'B'] }, { id: 2, nombre: 'Mayoristas', claves: ['C', 'D'] },
+    { id: 3, nombre: 'Verdulerías', claves: ['E'] }, { id: 4, nombre: 'Kiwi', claves: ['G'] }];
+  const leidos = [];
+  const vacio = (filas, opc) => {
+    const v = IND.dibujar(analizar(filas, conClusters(clusters, opc)), { ancho: 900, op: OP() }).vacio;
+    leidos.push(v.titulo + ' ' + v.texto);
+    return v;
+  };
+  // «Contra: todos», sólo Súper: se lo compara contra C, D, E y F, que no llevaron CEREZA. Ése es el
+  // motivo (hasta la V1168 decía «hacen falta al menos dos clusters… Armá otro cluster»).
+  const v1 = vacio(f, { clustersSel: ['1'] });
+  assert.equal(v1.titulo, 'No hay clusters para ordenar');
+  assert.equal(v1.texto, '«Súper» tiene remitos, pero no se puede comparar: nadie de afuera del cluster llevó lo mismo la misma semana. Está en la tabla. Probá con «el mismo mes» o con más fechas.');
+  // «Contra: sólo los clusters elegidos», sólo Súper: no hay otro elegido contra quién. Se elige más
+  // arriba, o se compara contra todos.
+  const ELEGI = 'Con «Contra: sólo los clusters elegidos» hacen falta al menos dos clusters elegidos con remitos en lo que se está mirando. Elegí arriba al menos dos clusters, o compará contra todos los demás clientes.';
+  assert.equal(vacio(f, { clustersSel: ['1'], base: 'elegidos' }).texto, ELEGI);
+  // Lo mismo con Mayoristas solo, que contra todos sí se mide: C y D pagan 1.900 por 20 bultos (95) y
+  // los de afuera, E y F, (1.100 + 950) / 20 = 102,5 → 1.900 / 2.050 = 92,68.
+  assert.equal(vacio(f, { clustersSel: ['2'], base: 'elegidos' }).texto, ELEGI);
+  cerca(por(analizar(f, conClusters(clusters, { clustersSel: ['2'] })), 'cl:2').indice, 1900 / 2050 * 100);
+  // Con dos elegidos, uno sin remitos (Kiwi): «elegí más».
+  assert.equal(vacio(f, { clustersSel: ['2', '4'], base: 'elegidos' }).texto,
+    'Con «Contra: sólo los clusters elegidos» hacen falta al menos dos clusters elegidos con remitos en lo que se está mirando. Elegí más clusters arriba, o compará contra todos los demás clientes.');
+  // El elegido no tiene remitos en lo que se mira (los otros sí).
+  const sinSuper = f.filter((r) => r.cliente !== 'A' && r.cliente !== 'B');
+  assert.equal(vacio(sinSuper, { clustersSel: ['1'] }).texto, '«Súper» no tiene remitos en lo que se está mirando. Elegí otros clusters arriba, o probá con otras fechas.');
+  assert.equal(vacio(sinSuper, { clustersSel: ['1', '4'] }).texto, 'Ninguno de los clusters elegidos tiene remitos en lo que se está mirando. Elegí otros clusters arriba, o probá con otras fechas.');
+  // Nadie tiene remitos.
+  assert.equal(vacio([], { clustersSel: ['1'] }).texto, 'No hay remitos en lo que se está mirando. Probá con otras fechas u otra familia.');
+  // Un solo cluster que tiene a todos, sin sacar ninguno: ahí sí, «Armá otro cluster».
+  const unoSolo = IND.dibujar(analizar(CUATRO, conClusters([{ id: 1, nombre: 'Todos', claves: ['A', 'B', 'C', 'D'] }], { clustersSel: ['1'] })),
+    { ancho: 900, op: OP() }).vacio;
+  assert.match(unoSolo.texto, /^Para comparar clusters hacen falta al menos dos clusters con remitos .*Armá otro cluster, o probá con otras fechas\.$/);
+  // Ninguno de estos textos dice «Armá otro cluster» ni habla en jerga («unidad» no es una palabra de
+  // la pantalla).
+  assert.equal(leidos.length, 7);
+  for (const t of leidos) assert.ok(!/Armá otro cluster|unidad|celda/i.test(t), t);
+  // La salida entera: el sacado no aparece, ni en el vacío ni en la tabla. Con «sólo los elegidos»,
+  // el aviso de la base lo pone el catálogo y dice lo mismo que el vacío.
+  const CAT = await catalogo();
+  for (const base of ['todos', 'elegidos']) {
+    const res = CAT.correrHerramienta('indice', f, { unidad: 'clusters', clustersSel: ['1'], base }, { clusters });
+    const leido = todoLoQueSeLee(res);
+    assert.ok(res.vacio && !/Armá otro cluster/.test(res.vacio.texto), base);
+    assert.ok(!/Mayoristas|Verdulerías|Kiwi|Sin cluster/.test(leido), base + ': ' + leido);
+    assert.match(res.tabla, /data-clave="cl:1"/);
+  }
+});
+
+// ══ CON «CONTRA: TODOS», SACAR UN CLUSTER NO LES CAMBIA EL MARGEN A LOS QUE QUEDAN (V1168) ══════
+// Cada cluster se compara contra los clientes de afuera de él, también los de un cluster sacado
+// arriba: sacarlo no cambia contra quién se compara ninguno de los que quedan, y tampoco tiene que
+// cambiarles el margen de error. Por eso la casualidad de la cartera, que es el piso del margen, se
+// mide con TODOS los clusters, los sacados también (ctx.conTodas()): la de «lo que compró él» en la
+// base (comparables) y la de «lo que compraron los demás» y «Todos juntos» acá; el punto medio usa las
+// dos primeras. El puesto sí cambia: es entre los que se ven.
+//   Cuatro semanas de DAMASCO, 10 bultos por semana cada uno. Súper = {A, B} paga siempre 110 y
+//   Mayoristas = {C, D} siempre 100. Verdulerías = {E, F}: E paga siempre 150 y F siempre 80, pero E
+//   lleva 30 bultos en las semanas 1 y 3 y 10 en la 2 y la 4, y F al revés. Ningún cliente cambia de
+//   precio; lo que se mueve es Verdulerías, según cuál de los dos compró más: 5.300 / 40 = 132,5 el
+//   bulto en las semanas 1 y 3, y 3.900 / 40 = 97,5 en la 2 y la 4.
+//   Contra todos los demás clientes (lo que compró él):
+//   · Verdulerías, contra A, B, C y D: (2.200 + 2.000) / 40 = 105 todas las semanas → 18.400 / 16.800
+//     = 109,5.
+//   · Súper, contra C, D, E y F: (2.000 + 5.300) / 60 = 121,67 en las semanas 1 y 3 y (2.000 + 3.900)
+//     / 60 = 98,33 en la 2 y la 4 → 8.800 / 8.800 = 100,0.
+//   · Mayoristas, contra A, B, E y F: (2.200 + 5.300) / 60 = 125 y (2.200 + 3.900) / 60 = 101,67 →
+//     8.000 / 9.066,7 = 88,2.
+//   En las cuatro fórmulas el orden es el mismo: Verdulerías 1, Súper 2 y Mayoristas 3. Sacando
+//   Verdulerías, Súper 1 y Mayoristas 2; con Mayoristas solo, 1.
+//   La casualidad de la cartera con los tres clusters es 0,151 (la de los clientes, cada uno contra los
+//   otros cinco, 0,080: no manda). Medida sólo con Súper y Mayoristas daba 0,121, y con «Todos juntos»
+//   nada: cada cliente paga siempre lo mismo y la regresión encaja justo. Con eso el margen de
+//   Mayoristas quedaba entero abajo de 100 en las cuatro fórmulas: sacar Verdulerías lo volvía «firme».
+const TURNOS = [];
+for (let w = 0; w < 4; w++) {
+  const unoYtres = w % 2 === 0;   // las semanas 1 y 3
+  TURNOS.push(R({ cliente: 'A', fecha: sem(w), remito: 'A' + w, precio: 110 }), R({ cliente: 'B', fecha: sem(w), remito: 'B' + w, precio: 110 }),
+    R({ cliente: 'C', fecha: sem(w), remito: 'C' + w, precio: 100 }), R({ cliente: 'D', fecha: sem(w), remito: 'D' + w, precio: 100 }),
+    R({ cliente: 'E', fecha: sem(w), remito: 'E' + w, precio: 150, cantidad: unoYtres ? 30 : 10 }),
+    R({ cliente: 'F', fecha: sem(w), remito: 'F' + w, precio: 80, cantidad: unoYtres ? 10 : 30 }));
+}
+const CL_TURNOS = [{ id: 1, nombre: 'Súper', claves: ['A', 'B'] }, { id: 2, nombre: 'Mayoristas', claves: ['C', 'D'] },
+  { id: 3, nombre: 'Verdulerías', claves: ['E', 'F'] }];
+
+test('con «Contra: todos», sacar un cluster de arriba no les cambia el margen a los que quedan, en ninguna fórmula; el puesto sí, porque es entre los que se ven (V1168)', () => {
+  const PUESTOS = { 'los tres': [['cl:3', 1], ['cl:1', 2], ['cl:2', 3]], '1,2': [['cl:1', 1], ['cl:2', 2]], '2': [['cl:2', 1]] };
+  const nombres = (sel) => sel.map((x) => CL_TURNOS[x - 1].nombre).join(' y ');
+  for (const formula of ['paasche', 'laspeyres', 'fisher', 'cpd']) {
+    const todos = analizar(TURNOS, conClusters(CL_TURNOS), { formula });
+    cerca(por(todos, 'cl:3').P, 18400 / 16800 * 100);
+    cerca(por(todos, 'cl:1').P, 100);
+    cerca(por(todos, 'cl:2').P, 8000 / (40 * (125 + 6100 / 60)) * 100);
+    assert.deepEqual(todos.medidos.map((m) => [m.clave, m.puesto]), PUESTOS['los tres'], formula);
+    for (const sel of [['1', '2'], ['2']]) {
+      const d = analizar(TURNOS, conClusters(CL_TURNOS, { clustersSel: sel }), { formula });
+      // El puesto es entre los que se ven: sin Verdulerías, los que quedan suben.
+      assert.deepEqual(d.medidos.map((m) => [m.clave, m.puesto]), PUESTOS[sel.join()], formula + ', arriba ' + nombres(sel));
+      for (const m of d.medidos) {
+        const t = por(todos, m.clave);
+        const que = formula + ', ' + m.nombre + ', arriba ' + nombres(sel);
+        // Lo demás, igual que con los tres: los cuatro índices, la plata, el margen de cada fórmula, el de
+        // la que está elegida en el control (ic) y lo que se decide con él.
+        assert.deepEqual([m.P, m.L, m.F, m.R], [t.P, t.L, t.F, t.R], que);
+        assert.deepEqual(m.plata, t.plata, que);
+        assert.deepEqual(m.margenes, t.margenes, que);
+        assert.deepEqual(m.ic, t.ic, que);
+        assert.deepEqual([m.firme, m.solido], [t.firme, t.solido], que);
+      }
+    }
+  }
+  // Los datos sirven para esto: medida sólo con los que se ven (Súper y Mayoristas), la casualidad de la
+  // cartera da otra en «lo que compró él», en «lo que compraron los demás» y en «Todos juntos», y con
+  // ella el margen de Mayoristas queda entero abajo de 100 en las cuatro fórmulas. Con la de todos, en
+  // ninguna.
+  const tres = analizar(TURNOS, conClusters(CL_TURNOS));
+  const dos = analizar(TURNOS, conClusters(CL_TURNOS, { clustersSel: ['1', '2'] }));
+  const clientes = analizar(TURNOS);
+  const celdasDe = (d) => d.medidos.map((m) => m.celdas);
+  const vaiven = (d, x) => (x === 'P' ? A.dispersion(celdasDe(d)) : MOD.sigmaCartera(celdasDe(d), x));
+  const casualidad = (d) => Object.fromEntries(['P', 'L', 'R'].map((x) => [x, A.pisoDeClientes(vaiven(d, x), vaiven(clientes, x))]));
+  const conTres = casualidad(tres), conDos = casualidad(dos);
+  cerca(conTres.P.ventanas, 0.151, 1e-3);
+  cerca(conTres.P.deClientes.ventanas, 0.080, 1e-3);
+  cerca(conDos.P.ventanas, 0.121, 1e-3);
+  assert.ok(conDos.R.ventanas < 1e-6, 'sin Verdulerías, «Todos juntos» no tiene vaivén');
+  for (const x of ['P', 'L', 'R']) assert.ok(conDos[x].ventanas < conTres[x].ventanas - 0.01, x);
+  const may = por(dos, 'cl:2');
+  const antes = MOD.margenesJuntos(may.celdas, { semilla: A.hashTexto('cl:2'), sigma: conDos, refR: may.refR });
+  for (const x of ['P', 'L', 'F', 'R']) {
+    assert.ok(antes[x].hi < 100, x + ': medida sólo con los que se ven, Mayoristas salía firme');
+    assert.ok(may.margenes[x].lo < 100 && may.margenes[x].hi > 100, x + ': con la de todos, puede ser casualidad');
+  }
+});

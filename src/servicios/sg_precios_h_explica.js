@@ -474,6 +474,12 @@ const explica = {
       caso: caso ? caso.clave : null,
       sinComparar: { q: qSinComp, frac: qPExpl > 0 ? qSinComp / qPExpl : 0 },
       hayRemitos: pc.size > 0,
+      // V1168: con clusters entran sólo los elegidos arriba. Para el vacío: cuántos se sacaron, cuáles
+      // quedaron, y si hay remitos de clientes que no están en ninguno de ellos (siguen entre «los
+      // demás»: acá se compara siempre contra todos).
+      sacados: T.cl ? (ctx.sacados || []).length : 0,
+      elegidos: T.cl ? (ctx.unidades || []).map((u) => ctx.nombre(u)) : [],
+      hayRemitosAfuera: T.cl && ctx.filas.some((r) => !ctx.unidadesDe(r.clave).length),
     };
   },
 
@@ -726,6 +732,15 @@ function confianzaCorta(c) {
   return c.cobertura < MIN_COBERTURA ? base + ' · ' + fmtPct((1 - c.cobertura) * 100) + ' sin comparar' : base;
 }
 
+// Lo que se sugiere cuando nadie llevó lo mismo en el mismo momento: la ventana que sigue, más ancha
+// (nunca la que ya está elegida), o más fechas.
+const PROBA_CON = {
+  dia: 'Probá con «la misma semana» o con más fechas',
+  semana: 'Probá con «el mismo mes» o con más fechas',
+  mes: 'Probá con más fechas, o con «todo el período junto» (ahí el momento no se separa)',
+};
+const probaCon = (momento) => PROBA_CON[momento] || 'Probá con más fechas u otra familia';
+
 // Cuando no hay nada que dibujar, se dice por qué, y lo que hay va a la tabla con su motivo.
 function vacio(d, ancho = null) {
   // En %, como la otra tabla: con anchos fijos en px, a 320 px el nombre se quedaba sin lugar.
@@ -737,25 +752,46 @@ function vacio(d, ancho = null) {
     ancho,
   }) : '';
   const T = d.txt;
+  // Con clusters sacados arriba (V1168) entran sólo los elegidos, y cada uno se sigue comparando contra
+  // TODOS los clientes de afuera de él, también los de los sacados (acá siempre es contra todos). Que
+  // quede uno solo no quiere decir «nadie afuera» ni que haya que armar otro cluster: se dice lo que
+  // pasa (no tiene remitos, o su motivo, el mismo de la tabla). Sin sacados, lo de siempre.
+  const sacados = T.cl && d.sacados > 0;
+  const conPrecio = d.afuera.filter((a) => a.qP > 0).length;
   let titulo, txt;
-  if (!d.hayRemitos) {
+  if (!d.hayRemitos && sacados && d.hayRemitosAfuera) {
+    const uno = d.elegidos.length === 1;
+    titulo = uno ? 'El cluster elegido no tiene remitos' : 'Los clusters elegidos no tienen remitos';
+    txt = (uno ? '«' + d.elegidos[0] + '», el único cluster elegido arriba, no tiene' : 'Ninguno de los ' + d.elegidos.length + ' clusters elegidos arriba tiene')
+      + ' remitos en lo que se está mirando. Elegí arriba ' + (uno ? 'otro cluster' : 'otros clusters') + ', o probá con otras fechas.';
+  } else if (!d.hayRemitos) {
     titulo = 'No hay remitos para explicar';
     txt = 'No hay remitos en lo que se está mirando. Probá con otras fechas u otra familia.';
   } else if (!(d.general.qP > 0)) {
     titulo = 'Todavía no hay precios para explicar';
-    txt = 'Hay ' + d.afuera.length + ' ' + (d.afuera.length === 1 ? T.uno : T.varios) + ' con remitos, pero todo está sin precio todavía (consignación sin liquidar). Esta herramienta explica precios: hace falta mercadería con precio.';
-  } else if (d.afuera.filter((a) => a.qP > 0).length <= 1) {
+    txt = 'Hay ' + d.afuera.length + ' ' + (d.afuera.length === 1 ? T.uno : T.varios) + (sacados ? (d.afuera.length === 1 ? ' elegido' : ' elegidos') : '')
+      + ' con remitos, pero todo está sin precio todavía (consignación sin liquidar). Esta herramienta explica precios: hace falta mercadería con precio.';
+  } else if (sacados && d.afuera.length === 1) {
+    // Con precio y alguien de afuera con precio, lo que faltó es llevar lo mismo en el mismo momento:
+    // ahí sirve una ventana más ancha. Si no (todo lo suyo sin precio, o nadie de afuera con precio),
+    // otras fechas.
+    const a = d.afuera[0];
+    const sinCruce = a.qP > 0 && d.general.qP - a.qP > 0;
+    titulo = 'El cluster elegido no se puede explicar';
+    txt = '«' + a.nombre + '» tiene remitos, pero no se puede explicar: ' + a.motivo + '. '
+      + (sinCruce ? probaCon(d.momento) : 'Probá con otras fechas') + ', o agregá arriba otro cluster.';
+  } else if (sacados && conPrecio <= 1) {
+    titulo = 'Ningún cluster elegido se puede explicar';
+    txt = 'Hay ' + d.afuera.length + ' clusters elegidos con remitos, pero ninguno se puede explicar: en la tabla está cada uno con su motivo. '
+      + probaCon(d.momento) + ', o agregá arriba otro cluster.';
+  } else if (conPrecio <= 1) {
     titulo = T.cl ? 'Hacen falta al menos dos clusters con precio' : 'Hace falta más de un cliente con precio';
     txt = T.cl
       ? 'Para explicar por qué un cluster paga distinto hay que tener con quién compararlo: clientes con precio afuera de él. En lo que se está mirando hay un solo cluster con precio y nadie afuera. Armá otro cluster, o dejá algún cliente afuera (va a aparecer «Sin cluster»).'
       : 'Para explicar por qué un cliente paga distinto hay que tener con quién compararlo, y en lo que se está mirando hay un solo cliente con precio.';
   } else {
     titulo = 'Nadie se puede comparar';
-    txt = 'Hay ' + T.varios + ' con precio, pero ninguno llevó lo mismo ' + d.enMomento + ' que otro. ' + ({
-      dia: 'Probá con «la misma semana» o con más fechas.',
-      semana: 'Probá con «el mismo mes» o con más fechas.',
-      mes: 'Probá con más fechas, o con «todo el período junto» (ahí el momento no se separa).',
-    }[d.momento] || 'Probá con más fechas u otra familia.');
+    txt = 'Hay ' + T.varios + ' con precio, pero ninguno llevó lo mismo ' + d.enMomento + ' que otro. ' + probaCon(d.momento) + '.';
   }
   return resultado({ vacio: { titulo, texto: txt }, tabla: tablaAfuera });
 }

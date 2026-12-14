@@ -897,3 +897,32 @@ test('«Sólo los del cluster X» con un solo cliente con remitos: se dice en si
   assert.equal(av, 'Se mira **sólo el cluster «Solo»**: el volumen, las clases y el precio son de su único cliente con remitos, y no hay otro del cluster con quién comparar su precio. Los otros 3 clientes (50% del volumen de lo que se está mirando) no entran en ninguna cuenta.');
   assert.ok(r.avisos.includes('**1 cliente del cluster** no tiene remitos en lo que se está mirando: ZZZ.'));
 });
+
+// ══ CON CLUSTERS SACADOS ARRIBA (V1168) ═════════════════════════════════════════════
+// Pablo, 13/12/2026: «saqué unos cluster arriba pero no me los saca del gráfico de abajo». Entran sólo
+// los clusters elegidos: ahora se puede elegir uno solo, y que no tenga remitos en lo que se mira.
+test('V1168: con clusters, si el único elegido no tiene remitos, el título va en singular y pide elegir otro', async () => {
+  // CL4 (A, B, C y D, 4 semanas: 16 renglones) con Grandes = {A} y Medianos = {B, C}, más dos clusters
+  // sin remitos en lo que se mira: Nuevo = {Z} y Otro = {Y}. Hay remitos, pero ninguno de los
+  // elegidos: la escalera queda vacía y se dice de quién faltan.
+  const cl = [{ id: 1, nombre: 'Grandes', claves: ['A'] }, { id: 2, nombre: 'Medianos', claves: ['B', 'C'] },
+    { id: 3, nombre: 'Nuevo', claves: ['Z'] }, { id: 4, nombre: 'Otro', claves: ['Y'] }];
+  const UNO = { titulo: 'El cluster elegido no tiene remitos',
+    texto: 'Ninguno de los clientes del cluster elegido tiene remitos en lo que se está mirando. Elegí otro cluster arriba, o probá con otras fechas.' };
+  const VARIOS = { titulo: 'Los clusters elegidos no tienen remitos',
+    texto: 'Ninguno de los clientes de los clusters elegidos tiene remitos en lo que se está mirando. Elegí otros clusters arriba, o probá con otras fechas.' };
+  // Hasta este arreglo decía siempre lo de VARIOS, en plural, también con uno solo elegido.
+  for (const base of ['todos', 'elegidos']) {
+    const uno = correr(CL4, { unidad: 'clusters', clusters: cl, clustersSel: ['3'], base }, { volumen: 'bultos' });
+    assert.deepEqual([uno.d.nFilas, uno.d.nFilasTodo, uno.d.nElegidos], [0, 16, 1], base);
+    assert.deepEqual(uno.r.vacio, UNO, base);
+    assert.ok(!uno.r.svg, base);
+    const dos = correr(CL4, { unidad: 'clusters', clusters: cl, clustersSel: ['3', '4'], base }, { volumen: 'bultos' });
+    assert.deepEqual([dos.d.nFilas, dos.d.nFilasTodo, dos.d.nElegidos], [0, 16, 2], base);
+    assert.deepEqual(dos.r.vacio, VARIOS, base);
+  }
+  // Por donde la corre la ruta, lo mismo.
+  const CAT = await CAT_();
+  const rr = CAT.correrHerramienta('pareto', CL4, { unidad: 'clusters', clustersSel: ['3'], volumen: 'bultos' }, { ancho: 900, clusters: cl });
+  assert.deepEqual(rr.vacio, UNO);
+});

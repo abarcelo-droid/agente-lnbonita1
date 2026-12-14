@@ -831,6 +831,60 @@ test('clusters: sin clusters armados lo dice, y con un solo cluster que junta a 
   assert.match(v.texto, /Armá otro cluster, o dejá algún cliente afuera \(va a aparecer «Sin cluster»\)/);
 });
 
+// ── V1168: con clusters entran sólo los elegidos arriba ──
+// Pablo, 13/12/2026: «saqué unos cluster arriba pero no me los saca del gráfico de abajo». El que se
+// saca no entra, pero sus clientes siguen entre «los demás» (acá se compara siempre contra todos). Con
+// un solo cluster arriba, eso ya no quiere decir «un solo cluster y nadie afuera»: hay que decir lo que
+// pasa de verdad.
+//   Sólo «Uno» arriba (se sacan «Dos» y «Sin cluster»): Uno contra C y D, como con todos arriba
+//   (140 contra 160: mezcla −30, momento 0, precio +10; la cuenta, arriba).
+const vacioDe = (filas, sel) => CAT.correrHerramienta('explica', filas, { unidad: 'clusters', clustersSel: sel }, { clusters: CLU });
+const SACADOS = /\bDos\b|Sin cluster|Armá otro cluster|nadie afuera/;
+test('clusters, V1168: con un solo cluster elegido arriba, el vacío dice lo que pasa (su motivo, o que no tiene remitos), no «nadie afuera» ni «Armá otro cluster»', () => {
+  const uno = correr(FCL, conClu({ clustersSel: ['1'] }));
+  assert.deepEqual(uno.d.clientes.map((c) => c.clave), ['cl:1']);
+  const c = uno.por['cl:1'];
+  cerca(c.pc, 140); cerca(c.pd, 160); cerca(c.mezcla, -30); cerca(c.momento, 0); cerca(c.precio, 10);
+  assert.deepEqual(c, correr(FCL, conClu()).por['cl:1']);
+  // Uno lleva CEREZA, que no lleva nadie de afuera (C y D tienen precio, pero de otra cosa).
+  const cer = { familia: 'CEREZA', producto: 'CAJA 5 KG', envase: 'CAJA 5 KG.' };
+  const r1 = vacioDe(FCL.map((x) => (x.cliente === 'A' || x.cliente === 'B' ? { ...x, ...cer } : x)), ['1']);
+  assert.equal(r1.vacio.titulo, 'El cluster elegido no se puede explicar');
+  assert.equal(r1.vacio.texto, '«Uno» tiene remitos, pero no se puede explicar: nadie de afuera del cluster llevó lo mismo la misma semana. Probá con «el mismo mes» o con más fechas, o agregá arriba otro cluster.');
+  // Uno sin remitos en estas fechas, y los demás sí: no es que no haya remitos.
+  const r2 = vacioDe(FCL.filter((x) => x.cliente !== 'A' && x.cliente !== 'B'), ['1']);
+  assert.equal(r2.vacio.titulo, 'El cluster elegido no tiene remitos');
+  assert.equal(r2.vacio.texto, '«Uno», el único cluster elegido arriba, no tiene remitos en lo que se está mirando. Elegí arriba otro cluster, o probá con otras fechas.');
+  // Lo de Uno, todo sin precio (los de afuera sí tienen): no es «un solo cluster con precio».
+  const r3 = vacioDe(FCL.map((x) => (x.cliente === 'A' || x.cliente === 'B' ? { ...x, precio: 0, total: 0 } : x)), ['1']);
+  assert.equal(r3.vacio.texto, '«Uno» tiene remitos, pero no se puede explicar: todo sin precio todavía. Probá con otras fechas, o agregá arriba otro cluster.');
+  // Uno con precio y los de afuera (C, de Dos, y D, sin cluster) todo sin precio: hay clientes afuera, sin precio.
+  const r4 = vacioDe(FCL.map((x) => (x.cliente === 'C' || x.cliente === 'D' ? { ...x, precio: 0, total: 0 } : x)), ['1']);
+  assert.equal(r4.vacio.texto, '«Uno» tiene remitos, pero no se puede explicar: ningún cliente de afuera del cluster tiene precio para comparar. Probá con otras fechas, o agregá arriba otro cluster.');
+  for (const r of [r1, r2, r3, r4]) assert.ok(!SACADOS.test(JSON.stringify(r)), JSON.stringify(r.vacio));
+});
+
+// Lo mismo con más de un elegido: lo que hay son los clusters elegidos, no todos los que tienen remitos.
+test('clusters, V1168: con clusters sacados y nada que explicar, se habla de los clusters elegidos', () => {
+  // Uno y Dos arriba, «Sin cluster» (D) sacado, y ninguno de los dos con remitos: sólo D tiene.
+  const r1 = vacioDe(FCL.filter((x) => x.cliente === 'D'), ['1', '2']);
+  assert.equal(r1.vacio.titulo, 'Los clusters elegidos no tienen remitos');
+  assert.equal(r1.vacio.texto, 'Ninguno de los 2 clusters elegidos arriba tiene remitos en lo que se está mirando. Elegí arriba otros clusters, o probá con otras fechas.');
+  // Todo sin precio, de todos: hay 1 cluster elegido con remitos (Dos también tiene, pero se sacó).
+  const r2 = vacioDe(FCL.map((x) => ({ ...x, precio: 0, total: 0 })), ['1']);
+  assert.equal(r2.vacio.titulo, 'Todavía no hay precios para explicar');
+  assert.equal(r2.vacio.texto, 'Hay 1 cluster elegido con remitos, pero todo está sin precio todavía (consignación sin liquidar). Esta herramienta explica precios: hace falta mercadería con precio.');
+  // Uno (A lleva CEREZA con precio; B, sin precio) y Dos (B y C, sin precio) arriba, D sacado con precio:
+  // Uno no tiene con quién (nadie de afuera lleva CEREZA) y Dos no tiene precio.
+  const r3 = vacioDe(FCL.map((x) => (x.cliente === 'A' ? { ...x, familia: 'CEREZA' } : x.cliente === 'D' ? x : { ...x, precio: 0, total: 0 })), ['1', '2']);
+  assert.equal(r3.vacio.titulo, 'Ningún cluster elegido se puede explicar');
+  assert.equal(r3.vacio.texto, 'Hay 2 clusters elegidos con remitos, pero ninguno se puede explicar: en la tabla está cada uno con su motivo. Probá con «el mismo mes» o con más fechas, o agregá arriba otro cluster.');
+  assert.match(r3.tabla, /Uno<\/a>[\s\S]*?nadie de afuera del cluster llevó lo mismo la misma semana/);
+  assert.match(r3.tabla, /Dos<\/a>[\s\S]*?todo sin precio todavía/);
+  for (const r of [r1, r3]) assert.ok(!/Sin cluster|Armá otro cluster|nadie afuera/.test(JSON.stringify(r)), JSON.stringify(r.vacio));
+  assert.ok(!SACADOS.test(JSON.stringify(r2)), JSON.stringify(r2.vacio));
+});
+
 test('clusters: de 320 a 1.800 px nada se sale, con nombres de cluster largos y raros', () => {
   const malo = '<img src=x onerror=alert(1)> "&';
   const cls = [{ id: 1, nombre: 'SUPERMERCADOS DEL GRAN BUENOS AIRES Y ALREDEDORES', claves: ['A', 'B'] }, { id: 2, nombre: malo, claves: ['B', 'C'] }];

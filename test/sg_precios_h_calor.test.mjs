@@ -879,9 +879,14 @@ test('clusters: cada fila es un cluster, comparado contra los clientes que no es
   assert.ok(!/>Clientes</.test(r.svg) && !/clientes medidos/i.test(r.svg), 'con clusters no dice «clientes» donde son clusters');
   // De oficio están todos elegidos: eso no es elegir, y ninguna fila va marcada.
   assert.ok(!/cpr-calor-eleg/.test(r.svg));
+  // V1168: el cluster que se saca arriba no entra (antes entraba sin marcar). Lo de los que quedan no
+  // cambia: Uno se sigue comparando contra C y D, aunque D sea de «Sin cluster», que se sacó.
   const uno = correr(FC, conClusters({ clustersSel: ['1'] }));
-  assert.deepEqual(uno.d.clientes.filter((c) => c.seguido).map((c) => c.clave), ['cl:1']);
-  assert.match(uno.r.svg, />cluster elegido</);
+  assert.deepEqual(uno.d.clientes.map((c) => c.clave), ['cl:1']);
+  cerca(cas(uno.d, 'cl:1', 'DAMASCO').indice, 2200 / 1800 * 100);
+  cerca(cli(uno.d, 'cl:1').brecha, 400);
+  assert.ok(!/cpr-calor-eleg/.test(uno.r.svg) && !/>cluster elegido</.test(uno.r.svg), 'todos los que entran están elegidos: ninguno va marcado');
+  assert.ok(!/data-clave="cl:2"/.test(uno.r.svg) && !/data-clave="cl:sin"/.test(uno.r.svg));
 });
 
 test('clusters: dos clusters que comparten un cliente, ninguno se compara contra sí mismo y cada renglón cuenta una vez', () => {
@@ -903,7 +908,11 @@ test('clusters: dos clusters que comparten un cliente, ninguno se compara contra
   cerca(cas(e.d, 'cl:1', 'DAMASCO').indice, 137.5);
   cerca(cas(e.d, 'cl:2', 'DAMASCO').indice, 75);
   assert.ok(!cli(e.d, 'cl:sin'));
-  assert.ok(e.r.avisos.includes('Comparando **sólo entre los clusters elegidos**: 1 cluster que no está elegido no se compara ni se muestra acá.'));
+  // V1168: «Sin cluster», que no se eligió, ya no entra en ninguna base: no hay «no elegidos» que contar.
+  // Contra quién se compara cada uno lo dicen el aviso de la base (el registro) y la nota: ver el test
+  // «con «Contra: sólo los clusters elegidos» y un cluster sacado…», más abajo.
+  assert.equal(e.d.noElegidos, 0);
+  assert.ok(!e.r.avisos.some((a) => /no está elegido|no están elegidos/.test(a)), e.r.avisos.join(' | '));
 });
 
 test('adentro de un cluster («Sólo los del cluster X»): cada cliente contra los otros del mismo cluster, y los de afuera no entran', () => {
@@ -938,6 +947,126 @@ test('clusters: sin clusters armados lo dice, y con un solo cluster que junta a 
   // Todos en un mismo cluster: no hay «Sin cluster» ni nadie afuera.
   const { r } = correr(FC, { unidad: 'clusters', clusters: [{ id: 1, nombre: 'Todos', claves: ['A', 'B', 'C', 'D'] }] });
   assert.equal(r.vacio.texto, 'Hay un solo cluster con remitos en lo que se está mirando, y nadie afuera de él: hacen falta al menos dos clusters. Armá otro cluster, o dejá algún cliente afuera (va a aparecer «Sin cluster»).');
+});
+
+// ── V1168: entran sólo los clusters elegidos arriba ─────────────────────────────────
+// Pablo, 13/12/2026: «saqué unos cluster arriba pero no me los saca del gráfico de abajo». El sacado
+// no es una fila; sus clientes siguen en la base (con «Contra: todos», son de «los demás» de cada uno).
+// Los datos, hechos a mano: una semana, 10 bultos cada uno.
+//   DAMASCO: A 120, B 100, C 80, D 100 (los de FC).   CEREZA: E 110, F 100.
+//   Uno = {A, B}, Dos = {B, C}, Tres = {E}; D y F en ninguno («Sin cluster» = {D, F}).
+const CL3 = CL.concat({ id: 3, nombre: 'Tres', claves: ['E'] });
+const FC3 = FC.concat([R({ cliente: 'E', familia: 'CEREZA', producto: 'CAJA 2', envase: 'CAJA 2 KG', precio: 110 }),
+  R({ cliente: 'F', familia: 'CEREZA', producto: 'CAJA 2', envase: 'CAJA 2 KG', precio: 100 })]);
+
+test('clusters (V1168): lo que llevaron sólo los clusters sacados arriba no es una columna, y cada casillero se sigue comparando contra la base', () => {
+  // Todos elegidos: DAMASCO lleva 40 bultos (B, una vez) y CEREZA 20. Tres en CEREZA, contra F (de
+  // «Sin cluster»): 1.100 / 1.000 = 110.
+  const todos = correr(FC3, conClusters({ clusters: CL3 }));
+  assert.deepEqual(todos.d.columnas.map((c) => [c.key, c.q]), [['DAMASCO', 40], ['CEREZA', 20]]);
+  cerca(cas(todos.d, 'cl:3', 'CEREZA').indice, 110);
+  // Sin Tres ni «Sin cluster», contra todos: CEREZA la llevaron sólo E y F, de los dos sacados. No es
+  // columna, ni en la tabla ni en los avisos (antes quedaba vacía, con el aviso «Una familia no se pudo
+  // comparar en ningún cluster: **CEREZA** (nadie llevó lo mismo en el mismo momento que otro
+  // cluster)», cuando ninguno de los que se ven la llevó). DAMASCO es lo de A, B y C: 30 bultos (D no
+  // se mira). Y lo de los que quedan no cambia: Uno sigue contra C y D, 2.200 / (90 × 20) = 122,2; Dos
+  // contra A y D, 1.800 / (110 × 20) = 81,8, lo mismo que con todos.
+  const dos = correr(FC3, conClusters({ clusters: CL3, clustersSel: ['1', '2'] }));
+  assert.deepEqual(dos.d.columnas.map((c) => [c.key, c.q]), [['DAMASCO', 30]]);
+  assert.ok(!dos.r.tabla.includes('CEREZA') && !dos.r.svg.includes('CEREZA'));
+  assert.ok(!dos.r.avisos.some((a) => /CEREZA|no se pudo comparar/.test(a)), dos.r.avisos.join(' | '));
+  cerca(cas(dos.d, 'cl:1', 'DAMASCO').indice, 2200 / 1800 * 100);
+  cerca(cas(dos.d, 'cl:2', 'DAMASCO').indice, 1800 / 2200 * 100);
+  cerca(cas(dos.d, 'cl:1', 'DAMASCO').indice, cas(todos.d, 'cl:1', 'DAMASCO').indice);
+  // Los sacados no aparecen en ningún lado.
+  const todo = JSON.stringify([dos.r.svg, dos.r.tabla, dos.r.kpis, dos.r.notas, dos.r.avisos, dos.r.leyenda, dos.r.vacio || null]);
+  assert.ok(!/Tres|Sin cluster|cl:3|cl:sin/.test(todo));
+  // Sin «Sin cluster» (Tres queda): CEREZA es columna con lo de E (10 bultos: F no se mira), y Tres se
+  // sigue comparando contra F, que es de «Sin cluster», sacado: 110, como con todos.
+  const tres = correr(FC3, conClusters({ clusters: CL3, clustersSel: ['1', '2', '3'] }));
+  assert.deepEqual(tres.d.columnas.map((c) => [c.key, c.q]), [['DAMASCO', 30], ['CEREZA', 10]]);
+  cerca(cas(tres.d, 'cl:3', 'CEREZA').indice, 110);
+  // Con un producto elegido las columnas son semanas: la del 9/11, en la que sólo llevó D, deja de ser
+  // columna al sacar «Sin cluster» (antes quedaba vacía, con su aviso de «nadie llevó lo mismo»).
+  const fw = FC.concat(R({ cliente: 'D', remito: 'R2', fecha: '2026-11-10', precio: 100 }));
+  const sem = (sel) => correr(fw, conClusters({ familia: 'DAMASCO', producto: 'CAJA 5', clustersSel: sel }));
+  assert.deepEqual(sem(undefined).d.columnas.map((c) => c.t), ['sem. 2/11', 'sem. 9/11']);
+  const s2 = sem(['1', '2']);
+  assert.deepEqual(s2.d.columnas.map((c) => c.t), ['sem. 2/11']);
+  assert.ok(!s2.r.tabla.includes('sem. 9/11') && !s2.r.avisos.some((a) => a.includes('sem. 9/11')));
+});
+
+test('clusters (V1168): con «Contra: sólo los clusters elegidos» y un cluster sacado, la nota dice contra quién se compara cada uno, y el aviso de la base sale una vez', async () => {
+  const CAT = await imp('src/servicios/sg_precios_herramientas.js');
+  // Uno y Dos, sin «Sin cluster» (D): Uno contra C solo, 2.200 / (80 × 20) = 137,5; Dos contra A solo,
+  // 1.800 / (120 × 20) = 75. D no está en Uno y no cuenta: la nota no puede decir «los clientes que no
+  // están en él», como decía.
+  const e = correr(FC, conClusters({ base: 'elegidos', clustersSel: ['1', '2'] }));
+  cerca(cas(e.d, 'cl:1', 'DAMASCO').indice, 137.5);
+  cerca(cas(e.d, 'cl:2', 'DAMASCO').indice, 75);
+  assert.ok(e.r.notas.includes('Cada cluster se compara contra **los clientes de los otros clusters elegidos**: un cliente que está en dos clusters cuenta en los dos, pero nunca contra sí mismo. Acá hay 1 cliente que está en más de un cluster.'), e.r.notas.join(' | '));
+  assert.ok(!e.r.notas.some((n) => n.includes('no están en él')));
+  // Por el registro, como lo pide la pantalla: el aviso de la base (lo pone el registro para todas), una
+  // sola vez, y la nota lo dice con las mismas palabras.
+  const r = CAT.correrHerramienta('calor', FC, { unidad: 'clusters', base: 'elegidos', clustersSel: ['1', '2'] }, { clusters: CL });
+  const aviso = A.armarContexto(FC, conClusters({ base: 'elegidos', clustersSel: ['1', '2'] })).avisoBase;
+  assert.match(aviso, /^Se compara \*\*sólo entre los clusters elegidos\*\*: cada uno contra los clientes de los otros clusters elegidos/);
+  assert.equal(r.avisos.filter((a) => a === aviso).length, 1, r.avisos.join(' | '));
+  assert.ok(r.notas.some((n) => n.startsWith('Cada cluster se compara contra **los clientes de los otros clusters elegidos**')));
+  // Con «Contra: todos», lo de siempre, y sin aviso de la base.
+  const t = CAT.correrHerramienta('calor', FC, { unidad: 'clusters', clustersSel: ['1', '2'] }, { clusters: CL });
+  assert.ok(t.notas.some((n) => n.startsWith('Cada cluster se compara contra **los clientes que no están en él**')));
+  assert.ok(!t.avisos.some((a) => a.includes('sólo entre los clusters elegidos')));
+});
+
+test('clusters (V1168): con un solo cluster elegido, el vacío dice la causa de verdad y pide elegir otro arriba, no «armá otro cluster»', () => {
+  // Uno = {A}, Dos = {B}, Cuatro = {ZZ}, que no tiene remitos; C en ninguno. A llevó sólo CEREZA (110);
+  // B y C, DAMASCO (100 y 90). Nadie de afuera de Uno llevó CEREZA.
+  const cls = [{ id: 1, nombre: 'Uno', claves: ['A'] }, { id: 2, nombre: 'Dos', claves: ['B'] }, { id: 4, nombre: 'Cuatro', claves: ['ZZ'] }];
+  const f = [R({ cliente: 'A', familia: 'CEREZA', producto: 'CAJA 2', envase: 'CAJA 2 KG', precio: 110 }), R({ cliente: 'B', precio: 100 }), R({ cliente: 'C', precio: 90 })];
+  const con = (opc) => correr(f, { unidad: 'clusters', clusters: cls, ...opc }).r;
+  // Sólo Uno, contra todos: hay dos clientes afuera (B, de Dos, y C), así que no es «nadie afuera de él»
+  // ni hay que armar otro cluster (Dos existe: se sacó arriba). Es que nadie de afuera llevó CEREZA.
+  const uno = con({ clustersSel: ['1'] });
+  assert.equal(uno.vacio.texto, '«Uno» es el único cluster elegido con remitos en lo que se está mirando, y nadie de afuera del cluster llevó lo mismo en el mismo momento: no hay con quién compararlo. Elegí arriba otro cluster, o probá con «el mismo mes» o con más fechas.');
+  // Con Uno y Cuatro (sin remitos) elegidos es lo mismo: ya hay dos elegidos, así que no puede pedir «al
+  // menos dos» (lo decía).
+  assert.equal(con({ clustersSel: ['1', '4'] }).vacio.texto, uno.vacio.texto);
+  // DAMASCO, que llevaron sólo B y C (de afuera), no es columna ni se avisa: sólo CEREZA, la de Uno.
+  assert.ok(uno.tabla.includes('>CEREZA</th>'));
+  assert.ok(!uno.tabla.includes('DAMASCO') && !uno.avisos.some((a) => a.includes('DAMASCO')), uno.avisos.join(' | '));
+  // El único elegido no tiene remitos en lo que se mira, y eso es lo que se dice. No «todo sin precio
+  // todavía» (B y C tienen precio): antes se sumaba el precio de los elegidos, y sumar nada da 0.
+  const cuatro = con({ clustersSel: ['4'] });
+  assert.equal(cuatro.vacio.texto, '«Cuatro», el único elegido arriba, no tiene remitos en lo que se está mirando. Elegí arriba otro cluster, o probá con otras fechas.');
+  assert.ok(!cuatro.tabla.includes('DAMASCO') && !cuatro.tabla.includes('CEREZA'));
+  // Y no se repite abajo, como aviso, lo que ya dice el vacío.
+  assert.ok(!cuatro.avisos.some((a) => a.includes('no tiene remitos')), cuatro.avisos.join(' | '));
+  // Con «Contra: sólo los clusters elegidos» también: lo que pasa es que no tiene remitos, y comparar
+  // contra todos no lo arregla (antes pedía eso).
+  const cuatroE = con({ clustersSel: ['4'], base: 'elegidos' });
+  assert.equal(cuatroE.vacio.texto, cuatro.vacio.texto);
+  assert.ok(!cuatroE.avisos.some((a) => a.includes('no tiene remitos')), cuatroE.avisos.join(' | '));
+  // Lo mismo con sólo «Sin cluster» y ningún cliente suelto en las fechas (D compró en octubre).
+  const sinSueltos = FC.slice(0, 3).concat(R({ cliente: 'D', fecha: '2026-10-06', precio: 100 }));
+  const sin = correr(sinSueltos, conClusters({ clustersSel: ['sin'], desde: '2026-11-01' })).r;
+  assert.equal(sin.vacio.texto, '«Sin cluster», el único elegido arriba, no tiene remitos en lo que se está mirando. Elegí arriba otro cluster, o probá con otras fechas.');
+  assert.ok(!sin.tabla.includes('DAMASCO') && !/data-clave="cl:[12]"/.test(sin.tabla));
+  assert.ok(!sin.avisos.some((a) => a.includes('no tiene remitos')), sin.avisos.join(' | '));
+  // Contra «sólo los clusters elegidos», con uno solo: elegir más arriba, o comparar contra todos.
+  assert.equal(con({ clustersSel: ['1'], base: 'elegidos' }).vacio.texto, 'Comparando «sólo entre los clusters elegidos» hacen falta al menos dos clusters elegidos con remitos en estas fechas. Elegí arriba al menos dos clusters, o compará contra todos los demás.');
+  // Con dos elegidos y uno sin remitos, ya hay dos: falta uno que tenga.
+  assert.equal(con({ clustersSel: ['1', '4'], base: 'elegidos' }).vacio.texto, 'Comparando «sólo entre los clusters elegidos» hacen falta al menos dos clusters elegidos con remitos en estas fechas. Elegí arriba otro cluster que tenga remitos, o compará contra todos los demás.');
+  // Un solo cluster con todos los clientes y nada sacado: no hay a quién elegir, tampoco con «sólo los
+  // clusters elegidos» (ahí es lo mismo que contra todos). Ése sí pide armar otro, como siempre (antes:
+  // «Elegí más clusters arriba», y no había más).
+  const unico = correr(FC, { unidad: 'clusters', clusters: [{ id: 1, nombre: 'Todos', claves: ['A', 'B', 'C', 'D'] }], base: 'elegidos' }).r;
+  assert.equal(unico.vacio.texto, 'Hay un solo cluster con remitos en lo que se está mirando, y nadie afuera de él: hacen falta al menos dos clusters. Armá otro cluster, o dejá algún cliente afuera (va a aparecer «Sin cluster»).');
+  // «Todo sin precio» es de lo que se mira: Uno y Dos (A y B) todo sin precio lo es aunque Tres (C), que
+  // se sacó, tenga precio. Que no diga «ningún cluster llevó lo mismo»: el motivo es el precio.
+  const sp = [R({ cliente: 'A', precio: 0, total: 0 }), R({ cliente: 'B', precio: 0, total: 0 }), R({ cliente: 'C', precio: 80 }), R({ cliente: 'E', precio: 90 })];
+  const clsP = [{ id: 1, nombre: 'Uno', claves: ['A'] }, { id: 2, nombre: 'Dos', claves: ['B'] }, { id: 3, nombre: 'Tres', claves: ['C'] }];
+  assert.match(correr(sp, { unidad: 'clusters', clusters: clsP, clustersSel: ['1', '2'] }).r.vacio.texto, /^Todo lo que hay en lo que se está mirando está sin precio todavía/);
 });
 
 test('clusters: de 320 a 1.800 px nada se sale, con nombres largos y raros', () => {
