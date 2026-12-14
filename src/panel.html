@@ -11028,7 +11028,12 @@ if ('serviceWorker' in navigator) {
   <div class="ab-modal" style="width:min(1140px,98vw);max-width:98vw;max-height:92vh;overflow-y:auto;overflow-x:hidden">
     <div class="mhd"><div class="mht" id="cpr-det-tit">Remitos</div>
       <!-- V1171: la tabla como imagen, para mandarla por WhatsApp. -->
-      <div style="display:flex;align-items:center;gap:6px"><button class="btn bo bs" id="cpr-det-foto" onclick="cprDetFoto()"
+      <div style="display:flex;align-items:center;gap:6px">
+      <!-- V1172: la foto con sólo los remitos que todavía no tienen precio, para reclamarlos. -->
+      <label id="cpr-det-solosp-lbl" style="display:none;align-items:center;gap:4px;font-size:12px;cursor:pointer;white-space:nowrap"
+        title="La imagen lleva sólo los remitos que todavía no tienen precio, para reclamárselos al cliente. La tabla de acá no cambia">
+        <input type="checkbox" id="cpr-det-solosp" onchange="CPR.detSoloSp = this.checked"> sólo los sin precio</label>
+      <button class="btn bo bs" id="cpr-det-foto" onclick="cprDetFoto()"
         title="Sacarle una foto a esta tabla para mandarla por WhatsApp: en la computadora queda copiada para pegar; en el celular se abre para compartir">📷</button>
       <button class="mcl" onclick="closeMB('cpr-det-modal')">×</button></div></div>
     <div id="cpr-det-cuerpo"></div>
@@ -28368,6 +28373,10 @@ SG_MANUAL.precios = { titulo: 'Comparador de precios', html:
   + 'para mandarla por WhatsApp. En la computadora queda <b>copiada</b>: abrís el chat y la pegás con Ctrl+V. En el '
   + 'celular se abre el menú de <b>compartir</b> y elegís WhatsApp. Si el navegador no deja ninguna de las dos, se '
   + 'descarga y la adjuntás. Sale lo mismo que se ve en la tabla: si tiene la columna Cliente, la imagen también.</li>'
+  + '<li><span class="ver">V1172</span> Si hay remitos sin precio, al lado del 📷 aparece el tilde <b>sólo los sin precio</b>: '
+  + 'con el tilde puesto, la imagen lleva <b>únicamente los remitos pendientes de precio</b>, con el total de sus bultos y '
+  + 'sin las columnas de precio y total, para reclamárselos al cliente. La tabla de la pantalla no cambia. El tilde '
+  + 'queda puesto para los próximos hasta que lo saques.</li>'
   + '<li>Las semanas van de <b>lunes a domingo</b>.</li>'
   + '<li><b>El encabezado queda fijo</b> <span class="ver">V1161</span>: al bajar, la tabla se mueve '
   + 'adentro de su recuadro y la fila con los clientes sigue arriba, para no perder de quién es cada columna.</li>'
@@ -85161,10 +85170,15 @@ function cprDet(i, j){
       var sp = !(Number(r.precio) > 0);
       return { fecha: plaFechaTxt(r.fecha), cliente: String(r.cliente || ''), remito: String(r.remito || ''),
         partida: String(r.partida || ''), producto: String(r.familia + ' ' + r.producto), envase: String(r.envase || ''),
-        bultos: cprCant(r.cantidad), precio: sp ? 'sin precio' : cprPlata(r.precio, 1), total: sp ? '—' : cprPlata(r.total, 1), sp: sp };
+        bultos: cprCant(r.cantidad), cant: Number(r.cantidad) || 0, precio: sp ? 'sin precio' : cprPlata(r.precio, 1), total: sp ? '—' : cprPlata(r.total, 1), sp: sp };
     }),
     tot: { bultos: cprCant(c.cant), precio: p != null ? cprPlata(p, 1) : '—', total: cprPlata(c.imp, 1) }
   };
+  // El tilde de «sólo los sin precio» (V1172) aparece sólo si hay alguno sin precio. Queda como se lo dejó
+  // la vez anterior: el que reclama precios los reclama de a muchos.
+  var hayPend = rows.some(function(r){ return !(Number(r.precio) > 0); });
+  eid('cpr-det-solosp-lbl').style.display = hayPend ? 'inline-flex' : 'none';
+  eid('cpr-det-solosp').checked = !!CPR.detSoloSp;
   eid('cpr-det-modal').classList.add('on');
 }
 
@@ -85180,7 +85194,9 @@ function cprDetCanvas(d){
   var cols = [{ k: 'fecha', t: 'Fecha', w: 92 }];
   if (d.conCli) cols.push({ k: 'cliente', t: 'Cliente', w: 170 });
   cols.push({ k: 'remito', t: 'Remito', w: 140 }, { k: 'partida', t: 'Partida', w: 108 }, { k: 'producto', t: 'Producto · envase', w: 0 },
-    { k: 'bultos', t: 'Bultos', w: 72, r: 1 }, { k: 'precio', t: 'Precio', w: 112, r: 1 }, { k: 'total', t: 'Total', w: 128, r: 1 });
+    { k: 'bultos', t: 'Bultos', w: 72, r: 1 });
+  // En la de pendientes (V1172) todas dirían «sin precio» y «—»: no aportan nada.
+  if (!d.pendientes) cols.push({ k: 'precio', t: 'Precio', w: 112, r: 1 }, { k: 'total', t: 'Total', w: 128, r: 1 });
   var fijo = cols.reduce(function(a, c){ return a + c.w; }, 0);
   cols.forEach(function(c){ if (!c.w) c.w = W - 2 * PAD - fijo; });
   var cv = document.createElement('canvas'), x = cv.getContext('2d');
@@ -85257,6 +85273,23 @@ function cprDetCanvas(d){
   return cv;
 }
 
+// SÓLO LOS SIN PRECIO (V1172). Pablo, 14/12/2026: «con algún tick permitime que me ponga en la imagen sólo los
+// pendientes de precio, así son los que reclamo y se los mando por WA».
+// Lo que va en la foto de los que todavía no tienen precio: los mismos renglones, sin las columnas de plata, y
+// el total de bultos de ésos. Null si no hay ninguno.
+function cprDetPendientes(d){
+  var filas = d.filas.filter(function(r){ return r.sp; });
+  if (!filas.length) return null;
+  var bultos = filas.reduce(function(a, r){ return a + (Number(r.cant) || 0); }, 0);
+  return {
+    titulo: d.titulo + ' · Pendientes de precio',
+    nota: (filas.length === 1 ? '1 remito' : filas.length + ' remitos') + ' todavía sin precio, por '
+      + cprCant(bultos) + (bultos === 1 ? ' bulto.' : ' bultos.'),
+    conCli: d.conCli, pendientes: true, filas: filas,
+    tot: { bultos: cprCant(bultos) }
+  };
+}
+
 // El PNG como archivo, armado SIN esperar: copiar y compartir piden que pase «enseguida» después del clic, y
 // un toBlob asíncrono en el medio a veces hace que el navegador lo rechace.
 function cprDetPng(cv){
@@ -85270,8 +85303,12 @@ function cprDetPng(cv){
 function cprDetFoto(){
   var d = CPR.detFoto;
   if (!d) return toast('Abrí los remitos de un precio primero', 'er');
+  if (CPR.detSoloSp) {
+    d = cprDetPendientes(d);
+    if (!d) return toast('No hay remitos sin precio en esta tabla', 'er');
+  }
   var blob = cprDetPng(cprDetCanvas(d));
-  var nombre = 'remitos-' + String(d.titulo).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  var nombre = (d.pendientes ? 'pendientes-' : 'remitos-') + String(d.titulo).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
     .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80) + '.png';
   var bajar = function(){
     var a = document.createElement('a');
