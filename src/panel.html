@@ -11027,7 +11027,10 @@ if ('serviceWorker' in navigator) {
   </style>
   <div class="ab-modal" style="width:min(1140px,98vw);max-width:98vw;max-height:92vh;overflow-y:auto;overflow-x:hidden">
     <div class="mhd"><div class="mht" id="cpr-det-tit">Remitos</div>
-      <button class="mcl" onclick="closeMB('cpr-det-modal')">×</button></div>
+      <!-- V1171: la tabla como imagen, para mandarla por WhatsApp. -->
+      <div style="display:flex;align-items:center;gap:6px"><button class="btn bo bs" id="cpr-det-foto" onclick="cprDetFoto()"
+        title="Sacarle una foto a esta tabla para mandarla por WhatsApp: en la computadora queda copiada para pegar; en el celular se abre para compartir">📷</button>
+      <button class="mcl" onclick="closeMB('cpr-det-modal')">×</button></div></div>
     <div id="cpr-det-cuerpo"></div>
   </div>
 </div>
@@ -28361,6 +28364,10 @@ SG_MANUAL.precios = { titulo: 'Comparador de precios', html:
   + '<li>Un clic en el nombre de un renglón lo abre o lo cierra. <b>Abrir hasta</b> abre todo de una vez hasta '
   + 'familia, producto, semana o día.</li>'
   + '<li>Un clic en un precio muestra <b>sus remitos</b>: fecha, número, partida, envase, bultos, precio y total.</li>'
+  + '<li><span class="ver">V1171</span> El <b>📷</b> de arriba de los remitos hace una <b>imagen prolija de esa tabla</b> '
+  + 'para mandarla por WhatsApp. En la computadora queda <b>copiada</b>: abrís el chat y la pegás con Ctrl+V. En el '
+  + 'celular se abre el menú de <b>compartir</b> y elegís WhatsApp. Si el navegador no deja ninguna de las dos, se '
+  + 'descarga y la adjuntás. Sale lo mismo que se ve en la tabla: si tiene la columna Cliente, la imagen también.</li>'
   + '<li>Las semanas van de <b>lunes a domingo</b>.</li>'
   + '<li><b>El encabezado queda fijo</b> <span class="ver">V1161</span>: al bajar, la tabla se mueve '
   + 'adentro de su recuadro y la fila con los clientes sigue arriba, para no perder de quién es cada columna.</li>'
@@ -85143,7 +85150,154 @@ function cprDet(i, j){
     + '<tr class="tot"><td class="t" colspan="' + (conCli ? 5 : 4) + '">Total</td><td>' + cprCant(c.cant) + '</td>'
     + '<td>' + (p != null ? cprPlata(p, 1) : '—') + '</td><td>' + cprPlata(c.imp, 1) + '</td></tr></tbody></table>';
   eid('cpr-det-cuerpo').innerHTML = html;
+  // Lo que va en la foto (V1171): lo mismo que la tabla, ya escrito como se lee.
+  CPR.detFoto = {
+    titulo: eid('cpr-det-tit').textContent,
+    nota: rows.length + (rows.length === 1 ? ' renglón' : ' renglones') + ' de remito.'
+      + (p != null ? ' Precio promedio: ' + cprPlata(p, 1) + ' por bulto, sobre ' + cprCant(c.cantP) + ' bultos con precio.' : '')
+      + (c.sinP ? ' ' + cprCant(c.sinP) + ' bultos todavía sin precio.' : ''),
+    conCli: conCli,
+    filas: rows.map(function(r){
+      var sp = !(Number(r.precio) > 0);
+      return { fecha: plaFechaTxt(r.fecha), cliente: String(r.cliente || ''), remito: String(r.remito || ''),
+        partida: String(r.partida || ''), producto: String(r.familia + ' ' + r.producto), envase: String(r.envase || ''),
+        bultos: cprCant(r.cantidad), precio: sp ? 'sin precio' : cprPlata(r.precio, 1), total: sp ? '—' : cprPlata(r.total, 1), sp: sp };
+    }),
+    tot: { bultos: cprCant(c.cant), precio: p != null ? cprPlata(p, 1) : '—', total: cprPlata(c.imp, 1) }
+  };
   eid('cpr-det-modal').classList.add('on');
+}
+
+// ── LA FOTO DE LOS REMITOS (V1171) ─────────────────────────────────────────────
+// Pablo, 14/12/2026: «agregame un botoncito tipo cámara de fotos para que pueda imprimirme esto y mandarlo a
+// los clientes por WA mucho más fácil y que quede prolijo».
+//
+// La imagen se DIBUJA con los datos de la tabla, no se le saca una captura a la pantalla: una captura sale
+// con la letra y el ancho de cada monitor, y cortada si la tabla no entra. Dibujada sale siempre igual, en
+// blanco y al doble de resolución, para que en el teléfono se lea.
+function cprDetCanvas(d){
+  var S = 2, W = 1100, PAD = 28, FIL = 34, F = 'system-ui,-apple-system,Segoe UI,Roboto,sans-serif';
+  var cols = [{ k: 'fecha', t: 'Fecha', w: 92 }];
+  if (d.conCli) cols.push({ k: 'cliente', t: 'Cliente', w: 170 });
+  cols.push({ k: 'remito', t: 'Remito', w: 140 }, { k: 'partida', t: 'Partida', w: 108 }, { k: 'producto', t: 'Producto · envase', w: 0 },
+    { k: 'bultos', t: 'Bultos', w: 72, r: 1 }, { k: 'precio', t: 'Precio', w: 112, r: 1 }, { k: 'total', t: 'Total', w: 128, r: 1 });
+  var fijo = cols.reduce(function(a, c){ return a + c.w; }, 0);
+  cols.forEach(function(c){ if (!c.w) c.w = W - 2 * PAD - fijo; });
+  var cv = document.createElement('canvas'), x = cv.getContext('2d');
+  // El título largo se parte en renglones por palabras, medido con la letra con que se va a dibujar.
+  var partir = function(txt, font, max){
+    x.font = font;
+    var out = [], lin = '';
+    String(txt).split(' ').forEach(function(w){
+      var prueba = lin ? lin + ' ' + w : w;
+      if (lin && x.measureText(prueba).width > max) { out.push(lin); lin = w; } else lin = prueba;
+    });
+    if (lin) out.push(lin);
+    return out;
+  };
+  var fTit = '700 22px ' + F, fNota = '400 15px ' + F;
+  var tit = partir(d.titulo, fTit, W - 2 * PAD), nota = partir(d.nota, fNota, W - 2 * PAD);
+  var top = PAD + tit.length * 30 + 8 + nota.length * 22 + 14;
+  var H = top + FIL * (d.filas.length + 2) + 50;
+  cv.width = W * S; cv.height = H * S;
+  x.scale(S, S);
+  x.fillStyle = '#ffffff'; x.fillRect(0, 0, W, H);
+  x.textBaseline = 'alphabetic'; x.textAlign = 'left';
+  x.fillStyle = '#0f172a'; x.font = fTit;
+  tit.forEach(function(l, i){ x.fillText(l, PAD, PAD + 22 + i * 30); });
+  x.fillStyle = '#64748b'; x.font = fNota;
+  nota.forEach(function(l, i){ x.fillText(l, PAD, PAD + tit.length * 30 + 8 + 15 + i * 22); });
+  // Un texto que no entra en su columna se corta con puntos, como en la pantalla.
+  var celda = function(txt, c, cx, y){
+    var max = c.w - 12, s = String(txt);
+    if (x.measureText(s).width > max) {
+      while (s.length > 1 && x.measureText(s + '…').width > max) s = s.slice(0, -1);
+      s += '…';
+    }
+    if (c.r) { x.textAlign = 'right'; x.fillText(s, cx + c.w - 6, y); } else { x.textAlign = 'left'; x.fillText(s, cx + 6, y); }
+  };
+  var linea = function(y, color, ancho){
+    x.strokeStyle = color; x.lineWidth = ancho; x.beginPath(); x.moveTo(PAD, y); x.lineTo(W - PAD, y); x.stroke();
+  };
+  var fila = function(y0, fondo, pintar){
+    if (fondo) { x.fillStyle = fondo; x.fillRect(PAD, y0, W - 2 * PAD, FIL); }
+    var cx = PAD;
+    cols.forEach(function(c){ pintar(c, cx, y0 + 22); cx += c.w; });
+  };
+  fila(top, '#f1f5f9', function(c, cx, y){ x.fillStyle = '#64748b'; x.font = '600 12.5px ' + F; celda(c.t.toUpperCase(), c, cx, y); });
+  linea(top + FIL, '#cbd5e1', 1);
+  d.filas.forEach(function(r, i){
+    var y0 = top + FIL * (i + 1);
+    fila(y0, null, function(c, cx, y){
+      var esSp = r.sp && (c.k === 'precio' || c.k === 'total');
+      x.fillStyle = esSp ? '#b45309' : '#0f172a';
+      x.font = (esSp ? 'italic 400 14px ' : '400 14px ') + F;
+      if (c.k === 'producto' && r.envase) {
+        // El envase va más claro, pegado al producto, como en la pantalla.
+        var max = c.w - 12, base = r.producto, env = ' · ' + r.envase;
+        if (x.measureText(base + env).width > max) { celda(base + env, c, cx, y); return; }
+        x.textAlign = 'left'; x.fillText(base, cx + 6, y);
+        x.fillStyle = '#64748b'; x.fillText(env, cx + 6 + x.measureText(base).width, y);
+        return;
+      }
+      celda(r[c.k], c, cx, y);
+    });
+    linea(y0 + FIL, '#e2e8f0', 1);
+  });
+  var yT = top + FIL * (d.filas.length + 1);
+  linea(yT, '#cbd5e1', 2);
+  fila(yT, '#f8fafc', function(c, cx, y){
+    x.fillStyle = '#0f172a'; x.font = '700 14px ' + F;
+    if (c === cols[0]) { x.textAlign = 'left'; x.fillText('Total', cx + 6, y); return; }
+    if (c.k === 'bultos' || c.k === 'precio' || c.k === 'total') celda(d.tot[c.k], c, cx, y);
+  });
+  x.textAlign = 'left'; x.fillStyle = '#94a3b8'; x.font = '400 12px ' + F;
+  var hoy = new Date();
+  x.fillText('Generado el ' + plaFechaTxt(hoy.getFullYear() + '-' + String(hoy.getMonth() + 1).padStart(2, '0') + '-' + String(hoy.getDate()).padStart(2, '0')), PAD, H - 18);
+  return cv;
+}
+
+// El PNG como archivo, armado SIN esperar: copiar y compartir piden que pase «enseguida» después del clic, y
+// un toBlob asíncrono en el medio a veces hace que el navegador lo rechace.
+function cprDetPng(cv){
+  var b64 = cv.toDataURL('image/png').split(',')[1], bin = atob(b64), arr = new Uint8Array(bin.length);
+  for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+  return new Blob([arr], { type: 'image/png' });
+}
+
+// En el CELULAR se abre el menú de compartir y se elige WhatsApp. En la COMPUTADORA queda copiada: se abre el
+// chat y se pega con Ctrl+V. Si el navegador no deja ninguna de las dos, se descarga y se adjunta.
+function cprDetFoto(){
+  var d = CPR.detFoto;
+  if (!d) return toast('Abrí los remitos de un precio primero', 'er');
+  var blob = cprDetPng(cprDetCanvas(d));
+  var nombre = 'remitos-' + String(d.titulo).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80) + '.png';
+  var bajar = function(){
+    var a = document.createElement('a');
+    a.download = nombre;
+    a.href = URL.createObjectURL(blob);
+    a.click();
+    setTimeout(function(){ URL.revokeObjectURL(a.href); }, 4000);
+    toast('Se descargó la imagen: adjuntala en el chat de WhatsApp', 'ok');
+  };
+  var tactil = !!(window.matchMedia && window.matchMedia('(pointer:coarse)').matches);
+  var archivo = null;
+  try { archivo = new File([blob], nombre, { type: 'image/png' }); } catch (_) {}
+  if (tactil && archivo && navigator.canShare && navigator.canShare({ files: [archivo] })) {
+    navigator.share({ files: [archivo] }).catch(function(e){
+      // Cerrar el menú sin elegir nada no es un error.
+      if (!e || e.name !== 'AbortError') bajar();
+    });
+    return;
+  }
+  if (navigator.clipboard && window.ClipboardItem) {
+    navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]).then(function(){
+      toast('📷 Imagen copiada: abrí el chat de WhatsApp y pegala con Ctrl+V', 'ok');
+    }).catch(bajar);
+    return;
+  }
+  bajar();
 }
 
 // ── SUBIR EL INFORME ───────────────────────────────────────────────────────────
