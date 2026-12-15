@@ -5794,6 +5794,13 @@ if ('serviceWorker' in navigator) {
     #sec-pl-abasto .pla-busca{display:flex;gap:8px;align-items:center;margin:0 0 6px;flex-wrap:wrap}
     #sec-pl-abasto .pla-busca .pla-lupa{font-size:13px;opacity:.75}
     #sec-pl-abasto .pla-f input.pla-asi-q{flex:0 1 250px;min-width:180px}
+    /* BUSCAR ASIENTOS (V1174): dos maneras de buscar, cada una en su caja. */
+    #sec-pl-abasto .pla-ba-modos{align-items:stretch}
+    #sec-pl-abasto .pla-ba-caja{border:1px solid var(--bor);border-radius:10px;padding:10px 12px;background:var(--sur,#fff)}
+    #sec-pl-abasto .pla-ba-cap{font-size:12px;font-weight:700;margin-bottom:6px}
+    #sec-pl-abasto .pla-ba-cta{max-width:320px}
+    #sec-pl-abasto .pla-ba-tit{font-size:14px;font-weight:700;margin:6px 0}
+    #sec-pl-abasto .pla-ba-tit small{display:block;font-size:11.5px;font-weight:400;color:#92400e;margin-top:2px}
     #sec-pl-abasto .pla-busca input{flex:0 1 340px;min-width:170px;padding:5px 8px;
       border:1px solid var(--bor);border-radius:6px;background:var(--bg);font-size:12.5px}
     #sec-pl-abasto .pla-bx{background:none;border:0;cursor:pointer;color:var(--mut);font-size:13px;
@@ -5885,12 +5892,12 @@ if ('serviceWorker' in navigator) {
     #sec-pl-abasto .pla-rub td:first-child{cursor:pointer}
     #sec-pl-abasto .pla-cta td{color:#475569;font-size:11px}
     #sec-pl-abasto .pla-cta td:first-child{padding-left:26px}
-    #pla-detalle-modal .pla-det-fila{cursor:pointer}
-    #pla-detalle-modal .pla-det-fila.abierta td{background:#eef2ff}
-    #pla-detalle-modal .pla-det-asiento > td{white-space:normal;background:var(--bg)}
-    #pla-detalle-modal .pla-asiento{margin:2px 0 8px 22px;border-left:3px solid var(--burg);padding:6px 10px}
-    #pla-detalle-modal .pla-asiento-tit{font-size:12px;color:var(--mut);margin-bottom:4px}
-    #pla-detalle-modal .pla-asiento-tbl td{font-size:11.5px;padding:3px 6px}
+    #pla-det-cuerpo .pla-det-fila{cursor:pointer}
+    #pla-det-cuerpo .pla-det-fila.abierta td{background:#eef2ff}
+    #pla-det-cuerpo .pla-det-asiento > td{white-space:normal;background:var(--bg)}
+    #pla-det-cuerpo .pla-asiento{margin:2px 0 8px 22px;border-left:3px solid var(--burg);padding:6px 10px}
+    #pla-det-cuerpo .pla-asiento-tit{font-size:12px;color:var(--mut);margin-bottom:4px}
+    #pla-det-cuerpo .pla-asiento-tbl td{font-size:11.5px;padding:3px 6px}
     #sec-pl-abasto .pla-cta td:first-child,#sec-pl-abasto .pla-aju td:first-child{white-space:normal;overflow:visible;
       text-overflow:clip;overflow-wrap:anywhere}
     #sec-pl-abasto .pla-aju td{color:#b45309;font-style:italic;font-size:11px}
@@ -6024,6 +6031,7 @@ if ('serviceWorker' in navigator) {
     <div class="pla-tab on" data-pla="resultado" onclick="plaTab('resultado')">Resultado</div>
     <div class="pla-tab" data-pla="rubros" onclick="plaTab('rubros')">Configurar rubros</div>
     <div class="pla-tab" data-pla="nobalancea" onclick="plaTab('nobalancea')">No balancea</div>
+    <div class="pla-tab" data-pla="asientos" onclick="plaTab('asientos')">🔎 Buscar asientos</div>
   </div>
   <div class="pla-pane on" id="pla-pane-resultado">
     <div class="pla-f">
@@ -6040,14 +6048,7 @@ if ('serviceWorker' in navigator) {
       <button class="btn bo" id="pla-ajuste-btn" style="display:none" onclick="plaAjusteAbrir(null)">✎ Ajuste manual</button>
       <button class="btn bo" onclick="plaGuiasAbrir()" title="La mercadería que todavía no tiene precio fijado por un comprobante">🧾 Guías sin comprobante</button>
       <button class="btn bo" onclick="plaExportar()">⬇️ Exportar CSV</button>
-      <!-- BUSCAR UN ASIENTO EN TODO EL LIBRO (V1077). Es otra cosa que la lupa de abajo: aquélla
-           filtra lo que se está mirando, y ésta va a buscar al libro entero —y es la única que
-           encuentra un cliente o un proveedor, porque esos nombres están en cuentas del
-           patrimonio, que no entran al cuadro—. Por eso los dos carteles lo dicen. -->
-      <div><label>Buscar un asiento</label><input id="pla-asi-q" class="pla-asi-q" autocomplete="off"
-        placeholder="Nº de asiento, cuenta, proveedor… (en todo el libro)"
-        onkeydown="if (event.key === 'Enter') plaBuscarAsientos()"></div>
-      <button class="btn bo" onclick="plaBuscarAsientos()">🔎 Buscar</button>
+      <!-- El buscador de asientos se mudó a su solapa, «🔎 Buscar asientos» (V1174). -->
     </div>
     <div id="pla-moneda-aviso" style="font-size:12px;color:#92400e;margin:0 0 6px"></div>
     <div class="pla-kpis" id="pla-kpis"></div>
@@ -6087,6 +6088,41 @@ if ('serviceWorker' in navigator) {
       </div>
       <div class="pla-zonas" id="pla-zonas"></div>
     </div>
+  </div>
+  <!-- ══ BUSCAR ASIENTOS (V1174) ════════════════════════════════════════════════
+       Pablo, 15/12/2026: «el buscador de asientos ponelo como un submenú al lado de No balancea, y en
+       ese submenú agreguemos buscar registraciones por asientos: por ejemplo ver todos los movimientos
+       de un rubro en un período. Es como hacer doble clic en el rubro en el período, pero en otra
+       pantalla». El resultado es EL MISMO cuerpo de la ventana del doble clic (#pla-det-cuerpo), que se
+       muda acá: el mismo orden, el asiento entero, el Excel y «↩ A ajuste», sin una segunda copia. -->
+  <div class="pla-pane" id="pla-pane-asientos">
+    <div class="pla-f">
+      <div><label>Desde</label><select id="pla-ba-desde" data-sin-buscador="1"></select></div>
+      <div><label>Hasta</label><select id="pla-ba-hasta" data-sin-buscador="1"></select></div>
+      <button class="btn bo" onclick="plaBaTodo()" title="Todos los meses cargados del libro diario">Todo el libro</button>
+    </div>
+    <div class="pla-f pla-ba-modos">
+      <div class="pla-ba-caja">
+        <div class="pla-ba-cap">Los movimientos de un rubro</div>
+        <div class="pla-f" style="margin:0">
+          <div><label>Rubro</label><select id="pla-ba-rubro" data-sin-buscador="1" onchange="plaBaCuentas()"></select></div>
+          <div><label>Cuenta</label><select id="pla-ba-cuenta" class="pla-ba-cta"></select></div>
+          <button class="btn bb" onclick="plaBaRubro()">Ver movimientos</button>
+        </div>
+      </div>
+      <div class="pla-ba-caja">
+        <div class="pla-ba-cap">Buscar un asiento <span style="font-weight:400">— también clientes y proveedores</span></div>
+        <div class="pla-f" style="margin:0">
+          <div><label>Qué buscar</label><input id="pla-asi-q" class="pla-asi-q" autocomplete="off"
+            placeholder="Nº de asiento, cuenta, proveedor…"
+            onkeydown="if (event.key === 'Enter') plaBuscarAsientos()"></div>
+          <button class="btn bo" onclick="plaBuscarAsientos()">🔎 Buscar</button>
+        </div>
+      </div>
+    </div>
+    <div id="pla-ba-tit" class="pla-ba-tit"></div>
+    <div id="pla-ba-vacio" class="emp" style="padding:18px">Elegí el período y un rubro, o escribí qué buscar.</div>
+    <div id="pla-ba-res"></div>
   </div>
   <div class="pla-pane" id="pla-pane-nobalancea">
     <div class="pla-f">
@@ -10863,35 +10899,36 @@ if ('serviceWorker' in navigator) {
        Y se le saca el label global del panel (text-transform:uppercase + letter-spacing):
        ese estilo es para rótulos de campo, no para una frase que se lee — en mayúsculas
        además ocupa más ancho, que era justo lo que faltaba. */
-    #pla-detalle-modal .pla-det-filtros{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
-    #pla-detalle-modal #pla-detalle-q{padding:5px 8px;border:1px solid var(--bor);border-radius:6px;
+    #pla-det-cuerpo .pla-det-filtros{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+    #pla-det-cuerpo #pla-detalle-q{padding:5px 8px;border:1px solid var(--bor);border-radius:6px;
       flex:1 1 220px;min-width:180px}
-    #pla-detalle-modal .pla-det-nb{display:inline-flex;align-items:center;gap:5px;flex:0 0 auto;
+    #pla-det-cuerpo .pla-det-nb{display:inline-flex;align-items:center;gap:5px;flex:0 0 auto;
       font-size:11.5px;color:var(--mut);cursor:pointer;white-space:nowrap;
       text-transform:none;letter-spacing:0}
-    #pla-detalle-modal .pla-det-nb input{flex:0 0 auto;width:auto;margin:0}
-    #pla-detalle-modal #pla-detalle-nota{font-size:11.5px;color:var(--mut);flex:1 1 200px;min-width:0}
+    #pla-det-cuerpo .pla-det-nb input{flex:0 0 auto;width:auto;margin:0}
+    #pla-det-cuerpo #pla-detalle-nota{font-size:11.5px;color:var(--mut);flex:1 1 200px;min-width:0}
     /* ORDENAR (V1076): el encabezado se aprieta, y la flecha dice por cuál y para dónde. */
-    #pla-detalle-modal thead th{cursor:pointer;user-select:none;white-space:nowrap}
-    #pla-detalle-modal thead th:hover{color:var(--pri)}
+    #pla-det-cuerpo thead th{cursor:pointer;user-select:none;white-space:nowrap}
+    #pla-det-cuerpo thead th:hover{color:var(--pri)}
     /* Y el asiento se ve COMO BLOQUE: sin esta línea, ordenando por importe la columna parece
        desordenada —los renglones de abajo de un asiento pueden ser mayores que el primero del
        asiento siguiente— y el orden se lee como que se rompió. */
-    #pla-detalle-modal tr.pla-det-g0 td{border-top:2px solid var(--bor2)}
-    #pla-detalle-modal tr.pla-det-hit td{background:#fef9c3}
+    #pla-det-cuerpo tr.pla-det-g0 td{border-top:2px solid var(--bor2)}
+    #pla-det-cuerpo tr.pla-det-hit td{background:#fef9c3}
     /* «↩ A AJUSTE» (V1159): el botón de cada renglón, y el renglón ya mandado. */
-    #pla-detalle-modal .pla-env{border:1px solid var(--bor);background:var(--pan,#fff);border-radius:6px;padding:2px 7px;
+    #pla-det-cuerpo .pla-env{border:1px solid var(--bor);background:var(--pan,#fff);border-radius:6px;padding:2px 7px;
       font-size:11px;cursor:pointer;color:#1d4ed8;white-space:nowrap}
-    #pla-detalle-modal .pla-env:hover{background:#eff6ff;border-color:#93c5fd}
-    #pla-detalle-modal .pla-env.ok{color:#15803d;border-color:#86efac;background:#f0fdf4}
-    #pla-detalle-modal .pla-env.ok:hover{color:#b91c1c;border-color:#fca5a5;background:#fef2f2}
-    #pla-detalle-modal .pla-env.ok[disabled]{cursor:default}
-    #pla-detalle-modal tr.pla-det-env td{color:#94a3b8 !important;text-decoration:line-through}
-    #pla-detalle-modal tr.pla-det-env td:last-child{text-decoration:none}
+    #pla-det-cuerpo .pla-env:hover{background:#eff6ff;border-color:#93c5fd}
+    #pla-det-cuerpo .pla-env.ok{color:#15803d;border-color:#86efac;background:#f0fdf4}
+    #pla-det-cuerpo .pla-env.ok:hover{color:#b91c1c;border-color:#fca5a5;background:#fef2f2}
+    #pla-det-cuerpo .pla-env.ok[disabled]{cursor:default}
+    #pla-det-cuerpo tr.pla-det-env td{color:#94a3b8 !important;text-decoration:line-through}
+    #pla-det-cuerpo tr.pla-det-env td:last-child{text-decoration:none}
   </style>
   <div class="ab-modal" style="width:min(1000px,96vw);max-width:96vw;max-height:90vh;overflow-y:auto;overflow-x:hidden">
     <div class="mhd"><div class="mht" id="pla-detalle-tit">🔍 Asientos</div>
       <button class="mcl" onclick="closeMB('pla-detalle-modal')">×</button></div>
+    <div id="pla-det-caja"><div id="pla-det-cuerpo">
     <div class="pla-det-filtros">
       <input id="pla-detalle-q" placeholder="Buscar en la lista" oninput="plaDetallePintar()">
       <label class="pla-det-nb"><input type="checkbox" id="pla-detalle-nb" onchange="plaDetallePintar()">⚠️ Sólo los que no balancean<span id="pla-detalle-nb-n"></span></label>
@@ -10900,6 +10937,7 @@ if ('serviceWorker' in navigator) {
     </div>
     <div class="ab-table-wrap" style="overflow-x:hidden !important">
       <table class="pa-tbl" id="pla-detalle-tabla" style="table-layout:fixed;width:100%;font-size:12px"></table></div>
+    </div></div>
   </div>
 </div>
 
@@ -27988,10 +28026,10 @@ SG_MANUAL.plabasto = { titulo: 'P&L Abasto', html:
   + '<b>abajo</b> del cuadro, las dos siempre a la vista y moviéndose juntas: da igual cuál se use, y las '
   + 'dos llegan hasta el final <span class="ver">V1072</span>. Aparecen '
   + 'sólo cuando hay meses que no entran; si entran todos, no están.</li>'
-  + '<li><span class="ver">V1077</span> <b>Son dos buscadores y hacen cosas distintas.</b> El de la barra '
-  + 'de arriba, <b>Buscar un asiento</b>, va al <b>libro entero</b> —todos los meses cargados, no el período '
-  + 'elegido— y abre la ventana de asientos con lo que encuentra; la <b>lupa de abajo filtra lo que estás '
-  + 'mirando</b> en el cuadro. Y el de arriba <b>es la única que encuentra un cliente o un proveedor</b>: esos '
+  + '<li><span class="ver">V1077</span> <b>Son dos buscadores y hacen cosas distintas.</b> El de la solapa '
+  + '<b>🔎 Buscar asientos</b> <span class="ver">V1174</span>, <b>Buscar un asiento</b>, va al <b>libro entero</b> —todos '
+  + 'los meses cargados, salvo que le elijas otro período— y muestra ahí los asientos que encuentra; la <b>lupa de '
+  + 'abajo filtra lo que estás mirando</b> en el cuadro. Y el de la solapa <b>es la única que encuentra un cliente o un proveedor</b>: esos '
   + 'nombres están en cuentas del patrimonio, que no entran al cuadro.</li>'
   + '<li><span class="ver">V1078</span> En esa ventana se ve la <b>cuenta de cada renglón</b> —es lo único '
   + 'que cambia de una fila a otra— y se puede ordenar por ahí. Y si escribís <b>más de 6 palabras</b> se '
@@ -28179,6 +28217,22 @@ SG_MANUAL.plabasto = { titulo: 'P&L Abasto', html:
   + '(doble clic) siguen en pesos, como están en el libro diario.</li>'
   + '</ul>'
 
+  + '<h3>🔎 Buscar asientos <span class="ver">V1174</span></h3>'
+  + '<ul>'
+  + '<li>Es una solapa, al lado de <b>No balancea</b>, para mirar <b>asientos del libro diario</b> sin pasar por el cuadro. '
+  + 'Arriba se elige el período con <b>Desde</b> y <b>Hasta</b>; arranca en <b>todo el libro</b>, y el botón '
+  + '<b>Todo el libro</b> lo vuelve a poner.</li>'
+  + '<li><b>Los movimientos de un rubro</b>: elegís el rubro y <b>Ver movimientos</b> trae todos sus asientos del '
+  + 'período. Es lo mismo que el doble clic en el rubro del cuadro, pero con el período que quieras. Con '
+  + '<b>Cuenta</b> se mira una sola cuenta del rubro; la lista tiene todas las cuentas del libro con ese rubro.</li>'
+  + '<li><b>Buscar un asiento</b>: número de asiento, cuenta, cliente o proveedor, en el mismo período. Es el '
+  + 'buscador que antes estaba en la barra del Resultado.</li>'
+  + '<li>Lo que se encuentra se ve <b>ahí mismo</b>, con todo lo de la ventana de asientos: ordenar por columna, '
+  + 'clic en un renglón para ver el asiento entero, <b>⚠️ Sólo los que no balancean</b>, <b>⬇️ Excel</b> y '
+  + '<b>↩ A ajuste</b>. Al pie, el total y el saldo.</li>'
+  + '<li>Los <b>ajustes manuales</b> del rubro entran como en el doble clic, pero sólo los de los meses que el '
+  + 'cuadro tiene cargados en Resultado; si el período se sale de ésos, la pantalla lo avisa.</li>'
+  + '</ul>'
   + '<h3>No balancea</h3>'
   + '<ul>'
   + '<li><span class="ver">V1053</span> Muestra <b>los días en que el debe y el haber del libro diario no dan '
@@ -50388,6 +50442,7 @@ function plaTab(t){
     el.classList.toggle('on', el.id === 'pla-pane-' + t); });
   if (t === 'rubros') plaRubrosCargar();
   if (t === 'nobalancea' && !PLA.nb) plaNbCargar(true);
+  if (t === 'asientos') plaBaEntrar();
 }
 
 function plaCargar(inicial){
@@ -50994,6 +51049,7 @@ function plaDetalle(tipo, clave, mes){
   eid('pla-detalle-q').value = '';
   var nb = eid('pla-detalle-nb'); if (nb) nb.checked = false;
   eid('pla-detalle-tabla').innerHTML = '';
+  plaDetEn('ventana');
   plaDetPedir();
   sgModalArriba('pla-detalle-modal');
 }
@@ -51001,26 +51057,128 @@ function plaDetalle(tipo, clave, mes){
 // BUSCAR UN ASIENTO EN TODO EL LIBRO (V1077). Pablo, 21/9/2026: «quiero un buscador acá también
 // para buscar cualquier tipo de asiento, que se abra una ventana y me busque todo».
 //
-// Se abre LA MISMA ventana que el doble clic en un importe: ya tiene el orden por columna, el
-// asiento junto, el clic que despliega el asiento entero y el Excel de dos hojas. Una pantalla
-// nueva sería una segunda manera de hacer lo mismo, y habría que enseñarla aparte.
+// V1174: vive en la solapa «🔎 Buscar asientos», y busca en el período de la solapa, que arranca en
+// TODO EL LIBRO —«que me busque todo»—. El título dice el período, porque si no, no encontrar algo se
+// lee como que no existe cuando en realidad quedó fuera de las fechas elegidas.
 function plaBuscarAsientos(){
   var q = String((eid('pla-asi-q') || {}).value || '').trim();
   if (!q) { toast('Escribí qué asiento buscar', 'er'); return; }
+  var p = plaBaPeriodo(); if (!p) return;
+  plaBaAbrir({ tipo: 'buscar', clave: q, desde: p.desde, hasta: p.hasta,
+    titulo: 'Asientos que dicen «' + q + '» — ' + p.txt });
+}
+
+// ── BUSCAR ASIENTOS: LA SOLAPA (V1174) ───────────────────────────────────────
+// El cuerpo de la ventana de asientos es UNO y se muda adonde se lo mira: a la ventana con el doble
+// clic en un importe, a la solapa desde acá. Dos copias serían dos ids iguales y dos lugares para
+// arreglar cada cosa; mudarlo conserva todo —el orden, el asiento entero, el Excel y «↩ A ajuste»—.
+function plaDetEn(donde){
+  var c = eid('pla-det-cuerpo'), a = eid(donde === 'solapa' ? 'pla-ba-res' : 'pla-det-caja');
+  if (c && a && c.parentNode !== a) a.appendChild(c);
+}
+
+// Los meses del libro, para el Desde y el Hasta de la solapa. La primera vez arranca en el libro entero.
+function plaBaPreparar(){
   var ms = ((PLA.datos || {}).meses_disponibles) || [];
-  if (!ms.length) { toast('Todavía no hay libro diario cargado', 'er'); return; }
-  // TODO EL LIBRO, no el período del cuadro: «que me busque todo». El título lo dice, porque si
-  // no, no encontrar algo se lee como que no existe cuando en realidad quedó fuera del período.
-  var desde = ms[0], hasta = ms[ms.length - 1];
-  PLA.detalle = { tipo: 'buscar', clave: q, desde: desde, hasta: hasta,
-    titulo: 'Asientos que dicen «' + q + '» — todo el libro, de ' + plaMesTxt(desde) + ' a ' + plaMesTxt(hasta),
-    filas: [], total: null, recortado: 0, orden: 'fecha', desc: 1, abiertos: {}, asientos: {}, ajustes: [] };
-  eid('pla-detalle-tit').textContent = '🔎 ' + PLA.detalle.titulo;
+  var de = eid('pla-ba-desde'), ha = eid('pla-ba-hasta');
+  if (!de || !ha) return;
+  var opc = ms.slice().reverse().map(function(m){ return '<option value="' + m + '">' + plaMesTxt(m) + '</option>'; }).join('');
+  var vd = de.value || ms[0] || '', vh = ha.value || ms[ms.length - 1] || '';
+  de.innerHTML = opc; ha.innerHTML = opc;
+  if (ms.indexOf(vd) < 0) vd = ms[0] || '';
+  if (ms.indexOf(vh) < 0) vh = ms[ms.length - 1] || '';
+  de.value = vd; ha.value = vh;
+  var ru = eid('pla-ba-rubro');
+  if (ru && !ru.options.length) {
+    ru.innerHTML = ((PLA.datos || {}).rubros || []).map(function(r){
+      return '<option value="' + escH(r.k) + '">' + escH(r.label) + '</option>'; }).join('');
+  }
+  plaBaCuentas();
+}
+function plaBaTodo(){
+  var ms = ((PLA.datos || {}).meses_disponibles) || [];
+  if (!ms.length) return;
+  eid('pla-ba-desde').value = ms[0];
+  eid('pla-ba-hasta').value = ms[ms.length - 1];
+}
+// El período elegido, dado vuelta si se eligió al revés, y cómo se lee.
+function plaBaPeriodo(){
+  var ms = ((PLA.datos || {}).meses_disponibles) || [];
+  if (!ms.length) { toast('Todavía no hay libro diario cargado', 'er'); return null; }
+  var de = (eid('pla-ba-desde') || {}).value || ms[0], ha = (eid('pla-ba-hasta') || {}).value || ms[ms.length - 1];
+  if (de > ha) { var x = de; de = ha; ha = x; }
+  var todo = de === ms[0] && ha === ms[ms.length - 1];
+  return { desde: de, hasta: ha, txt: (de === ha ? plaMesTxt(de) : 'de ' + plaMesTxt(de) + ' a ' + plaMesTxt(ha))
+    + (todo ? ' (todo el libro)' : '') };
+}
+
+// Las cuentas del rubro elegido, de la lista de TODAS las del libro (la de Configurar rubros): las del
+// cuadro sólo traen las que se movieron en el período del cuadro.
+function plaBaCuentas(){
+  var sel = eid('pla-ba-cuenta'); if (!sel) return;
+  var k = (eid('pla-ba-rubro') || {}).value || '';
+  var pinta = function(){
+    var cs = ((PLA.cuentas || {}).cuentas || []).filter(function(c){
+      return c.rubro === k || (k === 'ventas' && c.tambien_ventas); });
+    var antes = sel.value;
+    sel.innerHTML = '<option value="">Todas las del rubro' + (cs.length ? ' (' + cs.length + ')' : '') + '</option>'
+      + cs.map(function(c){ return '<option value="' + escH(c.cuenta) + '">' + escH(c.cuenta + ' · ' + (c.nombre || '')) + '</option>'; }).join('');
+    if (cs.some(function(c){ return c.cuenta === antes; })) sel.value = antes;
+  };
+  if (PLA.cuentas) { pinta(); return; }
+  sel.innerHTML = '<option value="">Todas las del rubro</option>';
+  api('/api/pl-abasto/cuentas').then(function(r){
+    // Los cambios sin guardar de Configurar rubros van aparte (PLA.pend): la lista es la guardada.
+    if (r && r.ok && !PLA.cuentas) { PLA.cuentas = r.data; PLA.pend = PLA.pend || {}; PLA.pendVentas = PLA.pendVentas || {}; }
+    pinta();
+  });
+}
+
+// «Es como hacer doble clic en el rubro en el período»: lo mismo, con el período de la solapa. Elegida
+// una cuenta, sólo esa cuenta.
+function plaBaRubro(){
+  var p = plaBaPeriodo(); if (!p) return;
+  var k = (eid('pla-ba-rubro') || {}).value;
+  if (!k) { toast('Elegí un rubro', 'er'); return; }
+  var rub = ((PLA.datos || {}).rubros || []).filter(function(r){ return r.k === k; })[0];
+  var cta = (eid('pla-ba-cuenta') || {}).value || '';
+  if (cta) {
+    var c = ((PLA.cuentas || {}).cuentas || []).filter(function(x){ return x.cuenta === cta; })[0];
+    plaBaAbrir({ tipo: 'cuenta', clave: cta, desde: p.desde, hasta: p.hasta,
+      titulo: cta + ' · ' + (c ? c.nombre : '') + ' — ' + p.txt });
+    return;
+  }
+  plaBaAbrir({ tipo: 'rubro', clave: k, desde: p.desde, hasta: p.hasta,
+    titulo: (rub ? rub.label : k) + ' — ' + p.txt });
+}
+
+// Abre lo pedido EN LA SOLAPA. Los ajustes manuales del rubro entran como en el doble clic, pero sólo
+// los hay para los meses que el cuadro tiene cargados: si el período se sale de ésos, se dice.
+function plaBaAbrir(b){
+  PLA.ba = b;
+  var d = PLA.datos || {};
+  var ajustes = b.tipo === 'rubro' ? plaDetalleAjustes(d, b.clave, b.desde, b.hasta) : [];
+  PLA.detalle = { tipo: b.tipo, clave: b.clave, desde: b.desde, hasta: b.hasta, titulo: b.titulo,
+    filas: [], total: null, recortado: 0, orden: 'fecha', desc: 1, abiertos: {}, asientos: {}, ajustes: ajustes };
+  var falta = b.tipo === 'rubro' && d.desde && (b.desde < d.desde || b.hasta > d.hasta);
+  eid('pla-ba-tit').innerHTML = escH(b.titulo)
+    + (falta ? '<small>Los ajustes manuales del rubro entran sólo de ' + escH(plaMesTxt(d.desde)) + ' a '
+      + escH(plaMesTxt(d.hasta)) + ', el período del cuadro en Resultado: para ver los de otros meses, '
+      + 'elegí ese período allá y tocá Actualizar.</small>' : '');
+  eid('pla-ba-vacio').style.display = 'none';
   eid('pla-detalle-q').value = '';
   var nb = eid('pla-detalle-nb'); if (nb) nb.checked = false;
   eid('pla-detalle-tabla').innerHTML = '';
+  plaDetEn('solapa');
   plaDetPedir();
-  sgModalArriba('pla-detalle-modal');
+}
+
+// Al volver a la solapa: si mientras tanto el cuerpo se fue a la ventana (un doble clic en el cuadro),
+// se vuelve a pedir lo último que se buscó acá, para no encontrar la solapa vacía.
+function plaBaEntrar(){
+  plaBaPreparar();
+  var c = eid('pla-det-cuerpo'), r = eid('pla-ba-res');
+  if (PLA.ba && c && r && c.parentNode !== r) plaBaAbrir(PLA.ba);
 }
 
 // La dirección de lo que se está mirando, con el orden puesto. EL ORDEN LO HACE EL SERVIDOR: la
