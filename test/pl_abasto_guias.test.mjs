@@ -50,7 +50,7 @@ const lineaConst = (nombre) => {
 
 // ── el lector del panel ─────────────────────────────────────────────────────────
 const LECTOR = new Function(['function plaFecha(v){', 'function plaNumero(v){', 'function plaImporte(v, usd){',
-  'function plaLeerGuias(hojas){', 'function plaGuiaPendiente(g){', 'function plaGuiasPivot(guias){',
+  'function plaLeerGuias(hojas){', 'function plaGuiaPendiente(g){', 'function plaGuiasPivot(guias, criterio){',
   'function plaGuiasRevision(p, mes, revisados){']
   .map((f) => fuente(PANEL, f)).join('\n') + '\nreturn { plaLeerGuias, plaGuiaPendiente, plaGuiasPivot, plaGuiasRevision };')();
 
@@ -97,8 +97,9 @@ test('por proveedor y por mes, y las guías sin precio se cuentan aparte', () =>
   assert.deepEqual(P.meses, ['2026-08', '2026-07'], 'los meses van del más nuevo al más viejo, como el cuadro');
   assert.deepEqual(P.totMes, { '2026-07': 240000, '2026-08': 586000.04 });
   assert.equal(P.total, 826000.04);
-  assert.deepEqual(P.provs.map((p) => p.proveedor), ['ANTONIO SILLERO', 'CECHETTO SRL', 'PEÑA DANIEL']);
-  assert.equal(P.provs[1].sinPrecio, 1, 'el pomelo sin precio pasa como «nada pendiente»');
+  // V1173: los de más guías pendientes arriba; a igual cantidad, el de más importe.
+  assert.deepEqual(P.provs.map((p) => p.proveedor), ['ANTONIO SILLERO', 'PEÑA DANIEL', 'CECHETTO SRL']);
+  assert.equal(P.provs[2].sinPrecio, 1, 'el pomelo sin precio pasa como «nada pendiente»');
   assert.equal(P.sinPrecio, 1);
 });
 
@@ -373,4 +374,47 @@ test('la celda dice Revisar o Revisado, el clic no abre el proveedor, y quien s�
   assert.doesNotMatch(lee, /<button|onclick/);
   assert.match(fuente(PANEL, 'function plaGuiaRevisar(i, mes, si, btn){'), /api\('\/api\/pl-abasto\/guias\/revisado', 'POST', \{ proveedor: p\.proveedor, mes: mes, revisado: si \}/);
   assert.match(PANEL, /V1163<\/span> <b>☐ Revisar → ✓ Revisado<\/b>/);
+});
+
+// ══ EL ORDEN DE LOS PROVEEDORES (V1173) ═══════════════════════════════════════════
+// Pablo, 15/12/2026: «este listado ordenémoslo así: los que tengan más pendientes arriba, los que tengan
+// menos pendientes abajo».
+const GU = (proveedor, n, importe, precio = 1) => Array.from({ length: n }, (_, i) => ({ proveedor,
+  fecha: '2026-07-0' + (i + 1), mes: '2026-07', cantidad: 1, resto: 1, precio, importe }));
+const SURTIDO = () => [...GU('ALFA', 1, 900000), ...GU('BETA', 5, 10), ...GU('GAMA', 3, 0, 0),
+  ...GU('DELTA', 3, 50), ...GU('EPSILON', 1, 100)];
+
+test('por defecto, arriba los de más guías pendientes y abajo los de menos', () => {
+  const P = LECTOR.plaGuiasPivot(SURTIDO());
+  assert.deepEqual(P.provs.map((p) => p.proveedor + ' ' + p.guias.length),
+    ['BETA 5', 'DELTA 3', 'GAMA 3', 'ALFA 1', 'EPSILON 1']);
+  // Las sin precio también cuentan: GAMA no tiene un peso y tiene tres guías por fijar.
+  assert.deepEqual(LECTOR.plaGuiasPivot(SURTIDO(), 'cantidad').provs.map((p) => p.proveedor),
+    P.provs.map((p) => p.proveedor));
+});
+
+test('a igual cantidad desempata el importe, y a igual importe el nombre', () => {
+  const P = LECTOR.plaGuiasPivot([...GU('ZETA', 2, 5), ...GU('ETA', 2, 5), ...GU('IOTA', 2, 7)]);
+  assert.deepEqual(P.provs.map((p) => p.proveedor), ['IOTA', 'ETA', 'ZETA']);
+});
+
+test('«Más importe pendiente» pone arriba la plata, y «Por nombre» es el orden de antes', () => {
+  assert.deepEqual(LECTOR.plaGuiasPivot(SURTIDO(), 'importe').provs.map((p) => p.proveedor),
+    ['ALFA', 'DELTA', 'EPSILON', 'BETA', 'GAMA']);
+  assert.deepEqual(LECTOR.plaGuiasPivot(SURTIDO(), 'nombre').provs.map((p) => p.proveedor),
+    ['ALFA', 'BETA', 'DELTA', 'EPSILON', 'GAMA']);
+});
+
+test('la pantalla, el botón de revisar, el abrir y el Excel usan el MISMO orden', () => {
+  // Las filas se abren y se marcan por su posición: si una llamada ordenara distinto, el clic caería en otro
+  // proveedor.
+  const llamadas = PANEL.match(/plaGuiasPivot\((?!guias, criterio\))[^\n]*/g);
+  assert.equal(llamadas.length, 4);
+  llamadas.forEach((x) => assert.match(x, /^plaGuiasPivot\([^\n]*\.guias, PLA_GUIAS\.orden\)/));
+  assert.match(PANEL, /var PLA_GUIAS = \{ datos: null, lectura: null, abiertos: \{\}, orden: 'cantidad' \};/);
+  assert.match(PANEL, /<select id="pla-guias-orden" onchange="PLA_GUIAS\.orden = this\.value; plaGuiasPintar\(\)">/);
+});
+
+test('el manual lo cuenta con su versión', () => {
+  assert.match(PANEL, /<span class="ver">V1173<\/span> <b>Los proveedores van ordenados por cuántas guías pendientes tienen<\/b>/);
 });
