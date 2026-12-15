@@ -11301,6 +11301,7 @@ if ('serviceWorker' in navigator) {
     #pla-guias-modal button.pla-gu-rev:hover{border-color:#b45309}
     #pla-guias-modal .pla-gu-rev.ok{border-color:#86efac;background:#f0fdf4;color:#15803d}
     #pla-guias-modal span.pla-gu-rev{width:max-content}
+    #pla-guias-modal .pla-gu-n{color:var(--mut);font-size:11px;font-weight:400}
     #pla-guias-modal .pla-gu-caja{border:1px solid var(--bor);border-radius:8px;padding:10px 12px;background:var(--bg);
       font-size:12.5px;margin-top:10px}
     #pla-guias-modal select{padding:5px 8px;border:1px solid var(--bor);border-radius:6px;background:var(--bg);font-size:12.5px}
@@ -11325,6 +11326,13 @@ if ('serviceWorker' in navigator) {
       <b style="font-size:13px">Pendiente de fijar precio, por proveedor y por mes</b>
       <span id="pla-guias-nota" style="font-size:11.5px;color:var(--mut)"></span>
       <span style="flex:1"></span>
+      <!-- V1173: arriba, los que tienen más pendientes. -->
+      <label style="font-size:12px;color:var(--mut);display:flex;align-items:center;gap:5px">Ordenar
+        <select id="pla-guias-orden" onchange="PLA_GUIAS.orden = this.value; plaGuiasPintar()">
+          <option value="cantidad">Más guías pendientes</option>
+          <option value="importe">Más importe pendiente</option>
+          <option value="nombre">Por nombre</option>
+        </select></label>
       <button class="btn bo" id="pla-guias-excel" onclick="plaGuiasExcel()">⬇️ Excel</button>
     </div>
     <div class="ab-table-wrap" style="overflow-x:hidden !important">
@@ -28110,6 +28118,10 @@ SG_MANUAL.plabasto = { titulo: 'P&L Abasto', html:
   + 'va —se propone el que ya se llama así, o se crea en UTILIDAD—, y desde ahí ese ajuste <b>no se carga a '
   + 'mano</b>: clic en su renglón abre este detalle. Como cualquier ajuste, en dólares va con la cotización de su '
   + 'mes.</li>'
+  + '<li><span class="ver">V1173</span> <b>Los proveedores van ordenados por cuántas guías pendientes tienen</b>: '
+  + 'arriba los que tienen más y abajo los que tienen menos —con precio y sin precio, porque todas faltan fijar—, y a '
+  + 'igual cantidad, el de más importe. Al lado del nombre dice cuántas son. Con <b>Ordenar</b> se puede pasar a '
+  + '<b>Más importe pendiente</b> o a <b>Por nombre</b>; queda como lo dejaste. El Excel sale en el mismo orden.</li>'
   + '<li><b>El detalle</b> va por <b>proveedor y por mes</b>, con el total de cada uno y el del mes al pie —ese pie es '
   + 'lo que entra al cuadro—. Clic en un proveedor despliega sus guías por fecha: guía, producto, cantidad, lo que '
   + 'resta, precio y lo pendiente. <b>⬇️ Excel</b> baja las dos cosas en dos hojas para verificar.</li>'
@@ -52077,7 +52089,7 @@ function plaAjusteEliminar(){
 // El subtotal y el total se usan para CONTROLAR la lectura: si lo leído no da lo que el archivo
 // dice que suma, no se guarda —un ajuste del resultado no puede salir de una lectura que perdió
 // guías—.
-var PLA_GUIAS = { datos: null, lectura: null, abiertos: {} };
+var PLA_GUIAS = { datos: null, lectura: null, abiertos: {}, orden: 'cantidad' };
 
 function plaLeerGuias(hojas){
   hojas = hojas || [];
@@ -52188,7 +52200,12 @@ function plaGuiasCargar(){
 }
 
 // Por proveedor y por mes. Los meses, del más nuevo al más viejo, como el cuadro.
-function plaGuiasPivot(guias){
+//
+// EL ORDEN DE LOS PROVEEDORES (V1173). Pablo, 15/12/2026: «este listado ordenémoslo así: los que tengan más
+// pendientes arriba, los que tengan menos pendientes abajo». Por defecto va por CUÁNTAS guías pendientes tiene
+// —con precio y sin precio: todas son algo que falta fijar—, y a igual cantidad, por importe. Se puede pasar a
+// «más importe» o a «nombre», que era el orden de antes.
+function plaGuiasPivot(guias, criterio){
   var porProv = {}, orden = [], meses = {}, totMes = {}, total = 0, sinPrecio = 0;
   (guias || []).forEach(function(g){
     var p = porProv[g.proveedor];
@@ -52204,7 +52221,10 @@ function plaGuiasPivot(guias){
     // no puede sumar al ajuste. Se cuenta aparte para que no pase por «no hay nada pendiente».
     if (!(Number(g.precio) > 0) && Number(g.resto) > 0) { p.sinPrecio++; sinPrecio++; p.sinPrecioMes[mes] = (p.sinPrecioMes[mes] || 0) + 1; }
   });
-  orden.sort(function(a, b){ return a.proveedor.localeCompare(b.proveedor, 'es'); });
+  var nom = function(a, b){ return a.proveedor.localeCompare(b.proveedor, 'es'); };
+  orden.sort(criterio === 'nombre' ? nom
+    : criterio === 'importe' ? function(a, b){ return (b.total - a.total) || (b.guias.length - a.guias.length) || nom(a, b); }
+    : function(a, b){ return (b.guias.length - a.guias.length) || (b.total - a.total) || nom(a, b); });
   return { provs: orden, meses: Object.keys(meses).sort().reverse(), totMes: totMes, total: total, sinPrecio: sinPrecio };
 }
 
@@ -52224,7 +52244,7 @@ function plaGuiasRevision(p, mes, revisados){
 }
 
 function plaGuiasPintar(){
-  var D = PLA_GUIAS.datos || {}, P = plaGuiasPivot(D.guias);
+  var D = PLA_GUIAS.datos || {}, P = plaGuiasPivot(D.guias, PLA_GUIAS.orden);
   // Cuántos avisos siguen sin revisar, por proveedor y en total.
   var pend = 0, revis = 0, puede = lnbPuedeOperar('pl-abasto');
   P.provs.forEach(function(p){
@@ -52247,6 +52267,7 @@ function plaGuiasPintar(){
   if (revis) nota += ' · <span style="color:#15803d">✓ ' + nr(revis) + (revis === 1 ? ' revisado' : ' revisados') + ' con el proveedor</span>';
   eid('pla-guias-nota').innerHTML = nota;
   eid('pla-guias-excel').disabled = !P.provs.length;
+  var so = eid('pla-guias-orden'); if (so) so.value = PLA_GUIAS.orden || 'cantidad';
   var tb = eid('pla-guias-tabla');
   if (!P.provs.length) {
     tb.innerHTML = '<tr><td style="text-align:left;color:var(--mut)">No hay guías pendientes cargadas.</td></tr>';
@@ -52260,7 +52281,10 @@ function plaGuiasPintar(){
   P.provs.forEach(function(p, i){
     var ab = !!PLA_GUIAS.abiertos[p.proveedor];
     h += '<tr class="pla-gu-prov" onclick="plaGuiasToggle(' + i + ')"><td title="' + escH(p.proveedor) + '">'
-      + (ab ? '▼ ' : '▶ ') + escH(p.proveedor) + (p.sinRevisar ? ' <span class="pla-gu-sinp" title="Renglones sin precio de referencia, sin revisar">⚠️'
+      + (ab ? '▼ ' : '▶ ') + escH(p.proveedor)
+      // Cuántas guías pendientes tiene: es por lo que va ordenado, y sin verlo el orden parece al azar.
+      + ' <span class="pla-gu-n" title="Guías pendientes de este proveedor, con precio y sin precio">· '
+      + p.guias.length + (p.guias.length === 1 ? ' guía' : ' guías') + '</span>' + (p.sinRevisar ? ' <span class="pla-gu-sinp" title="Renglones sin precio de referencia, sin revisar">⚠️'
       + p.sinRevisar + '</span>' : (p.sinPrecio ? ' <span class="pla-gu-okv" title="Lo sin precio ya está revisado con el proveedor">✓</span>' : ''))
       + '</td><td><b>' + plaGuiasN(p.total) + '</b></td>'
       + P.meses.map(function(m){ return '<td>' + plaGuiasN(p.meses[m]) + plaGuiasMarca(i, p, m, D.revisados, puede) + '</td>'; }).join('') + '</tr>';
@@ -52292,7 +52316,7 @@ function plaGuiasMarca(i, p, mes, revisados, puede){
 }
 
 function plaGuiaRevisar(i, mes, si, btn){
-  var P = plaGuiasPivot((PLA_GUIAS.datos || {}).guias), p = P.provs[i];
+  var P = plaGuiasPivot((PLA_GUIAS.datos || {}).guias, PLA_GUIAS.orden), p = P.provs[i];
   if (!p) return;
   if (btn) btn.disabled = true;
   api('/api/pl-abasto/guias/revisado', 'POST', { proveedor: p.proveedor, mes: mes, revisado: si }).then(function(r){
@@ -52320,7 +52344,7 @@ function plaGuiasDetalle(guias, revisado){
 }
 
 function plaGuiasToggle(i){
-  var P = plaGuiasPivot((PLA_GUIAS.datos || {}).guias), p = P.provs[i];
+  var P = plaGuiasPivot((PLA_GUIAS.datos || {}).guias, PLA_GUIAS.orden), p = P.provs[i];
   if (!p) return;
   PLA_GUIAS.abiertos[p.proveedor] = !PLA_GUIAS.abiertos[p.proveedor];
   plaGuiasPintar();
@@ -52423,7 +52447,7 @@ function plaGuiasGuardar(){
 
 // Dos hojas: el cuadro por proveedor y mes, y las guías una por una para verificar.
 function plaGuiasExcel(){
-  var D = PLA_GUIAS.datos || {}, P = plaGuiasPivot(D.guias);
+  var D = PLA_GUIAS.datos || {}, P = plaGuiasPivot(D.guias, PLA_GUIAS.orden);
   if (!P.provs.length) return;
   if (typeof XLSX === 'undefined') { toast('No se pudo cargar el armador de Excel', 'er'); return; }
   var a1 = [['Proveedor', 'TOTAL'].concat(P.meses.map(plaMesTxt))];
