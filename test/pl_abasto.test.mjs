@@ -591,26 +591,29 @@ test('lo que se busca ordena, se recorta y se baja a Excel igual que cualquier d
   assert.deepEqual([pocas.palabras, pocas.palabras_pedidas], [1, 1]);
 });
 
-test('la ventana de buscar: el libro entero, y lo dice en el título', () => {
+test('buscar un asiento: arranca en el libro entero, y lo dice en el título (V1077, en su solapa desde V1174)', () => {
   const f = fuente(PANEL, 'function plaBuscarAsientos(){');
-  // TODO EL LIBRO, no el período del cuadro: si no, no encontrar algo se lee como que no existe
-  // cuando en realidad quedó afuera del período elegido.
-  assert.match(f, /var desde = ms\[0\], hasta = ms\[ms\.length - 1\];/);
-  assert.match(f, /titulo: 'Asientos que dicen «' \+ q \+ '» — todo el libro, de '/);
+  // EL PERÍODO DE LA SOLAPA, que arranca en TODO EL LIBRO: si no, no encontrar algo se lee como que
+  // no existe cuando en realidad quedó afuera del período elegido.
+  assert.match(f, /var p = plaBaPeriodo\(\); if \(!p\) return;/);
+  assert.match(f, /titulo: 'Asientos que dicen «' \+ q \+ '» — ' \+ p\.txt/);
   assert.match(f, /tipo: 'buscar'/);
-  // Se abre LA MISMA ventana del detalle: ya tiene el orden, el asiento junto y el Excel.
-  assert.match(f, /sgModalArriba\('pla-detalle-modal'\)/);
-  assert.match(f, /plaDetPedir\(\)/);
+  assert.match(fuente(PANEL, 'function plaBaPeriodo(){'), /\+ \(todo \? ' \(todo el libro\)' : ''\)/);
+  assert.match(fuente(PANEL, 'function plaBaPreparar(){'), /var vd = de\.value \|\| ms\[0\] \|\| '', vh = ha\.value \|\| ms\[ms\.length - 1\] \|\| '';/);
+  // El MISMO cuerpo de la ventana del detalle: ya tiene el orden, el asiento junto y el Excel.
+  assert.match(f, /plaBaAbrir\(/);
+  assert.match(fuente(PANEL, 'function plaBaAbrir(b){'), /plaDetEn\('solapa'\);\r?\n  plaDetPedir\(\);/);
   // Sin texto o sin libro, avisa en vez de abrir una ventana vacía.
   assert.match(f, /if \(!q\) \{ toast\('Escribí qué asiento buscar', 'er'\); return; \}/);
-  assert.match(f, /if \(!ms\.length\)/);
+  assert.match(fuente(PANEL, 'function plaBaPeriodo(){'), /if \(!ms\.length\)/);
   // La dirección lleva buscar=, y el resto del mecanismo no se entera.
   assert.match(fuente(PANEL, 'function plaDetUrl(extra){'),
     /var como = D\.tipo === 'buscar' \? 'buscar=' : \(D\.tipo === 'rubro' \? 'rubro=' : 'cuenta='\);/);
-  // El campo está en la barra de arriba, y con Enter alcanza.
-  assert.match(PANEL, /<input id="pla-asi-q" class="pla-asi-q" autocomplete="off"/);
+  // El campo está en la solapa «🔎 Buscar asientos» (V1174), y con Enter alcanza.
+  const solapa = PANEL.slice(PANEL.indexOf('<div class="pla-pane" id="pla-pane-asientos">'));
+  assert.match(solapa.slice(0, 4000), /<input id="pla-asi-q" class="pla-asi-q" autocomplete="off"/);
   assert.match(PANEL, /onkeydown="if \(event\.key === 'Enter'\) plaBuscarAsientos\(\)"/);
-  assert.match(PANEL, /placeholder="Nº de asiento, cuenta, proveedor… \(en todo el libro\)"/);
+  assert.match(PANEL, /placeholder="Nº de asiento, cuenta, proveedor…"/);
   // Y el saldo del pie deja de decir «como en el cuadro»: buscando, lo que se ve son renglones
   // de asientos distintos, y ese número no es ninguna celda.
   assert.match(fuente(PANEL, 'function plaDetallePintar(){'),
@@ -641,6 +644,7 @@ test('manual V1077: el buscador de asientos, y en qué se diferencia de la lupa 
   assert.match(M, /<span class="ver">V1077<\/span>/);
   assert.match(M, /<b>Son dos buscadores y hacen cosas distintas\.<\/b>/);
   assert.match(M, /<b>Buscar un asiento<\/b>, va al <b>libro entero<\/b>/);
+  assert.match(M, /El de la solapa <b>🔎 Buscar asientos<\/b> <span class="ver">V1174<\/span>, <b>Buscar un asiento<\/b>/);
   assert.match(M, /la <b>lupa de abajo filtra lo que estás mirando<\/b>/);
   assert.match(M, /<b>es la única que encuentra un cliente o un proveedor<\/b>/);
   assert.match(M, /<span class="ver">V1077<\/span> Un buscador de asientos/);
@@ -2557,7 +2561,7 @@ test('manual V1067: el Excel de No balancea, en dos hojas simples', () => {
 // navegador lo comprimía, y como el texto no se puede partir, DESBORDABA por encima de ella.
 
 test('el tilde no se comprime, la que envuelve es la nota', () => {
-  const i = PANEL.indexOf('#pla-detalle-modal .pla-det-filtros');
+  const i = PANEL.indexOf('#pla-det-cuerpo .pla-det-filtros');
   assert.ok(i > 0, 'no está el estilo de los filtros de la ventana');
   const css = PANEL.slice(i, PANEL.indexOf('</style>', i));
   // Lo que causaba el solapamiento: el tilde tiene que quedar fijo.
@@ -2572,7 +2576,7 @@ test('el tilde no se comprime, la que envuelve es la nota', () => {
 });
 
 test('el tilde se lee como una frase, no como un rótulo de campo', () => {
-  const i = PANEL.indexOf('#pla-detalle-modal .pla-det-filtros');
+  const i = PANEL.indexOf('#pla-det-cuerpo .pla-det-filtros');
   const css = PANEL.slice(i, PANEL.indexOf('</style>', i));
   // El panel pone TODOS los label en mayúsculas y con letter-spacing. Acá no: es una frase,
   // y en mayúsculas ocupa más ancho, que era justo lo que faltaba.
