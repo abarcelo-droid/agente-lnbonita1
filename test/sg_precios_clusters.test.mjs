@@ -22,6 +22,7 @@ import { DatabaseSync } from 'node:sqlite';
 
 const RAIZ = process.env.LNB_RAIZ
   || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const PAR = await import(pathToFileURL(path.join(RAIZ, 'src/servicios/sg_precios_parametros.js')).href);
 const leer = (rel) => fs.readFileSync(path.join(RAIZ, rel), 'utf8');
 const imp = (rel) => import(pathToFileURL(path.join(RAIZ, rel)).href);
 const A = await imp('src/servicios/sg_precios_analisis.js');
@@ -480,7 +481,7 @@ function handlerDatos(db) {
   const re = /\r?\n\}\);/g;
   re.lastIndex = j;
   const m = re.exec(RUTA);
-  const h = new Function('db', 'const FECHA = /^\\d{4}-\\d{2}-\\d{2}$/; return ' + RUTA.slice(j, m.index + m[0].length - 2) + ';')(db);
+  const h = new Function('db', 'acuerdosDe', 'aplicarAcuerdo', 'const FECHA = /^\\d{4}-\\d{2}-\\d{2}$/; return ' + RUTA.slice(j, m.index + m[0].length - 2) + ';')(db, PAR.acuerdosDe, PAR.aplicarAcuerdo);
   return (query) => {
     const res = { code: 200, body: null, status(c) { this.code = c; return this; }, json(o) { this.body = o; return this; } };
     h({ query, user: { id: 5 } }, res);

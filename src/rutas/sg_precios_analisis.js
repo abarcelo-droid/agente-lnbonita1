@@ -31,7 +31,7 @@ import {
   crearTablasAnalisis, atenderCatalogo, atenderAnalisis, atenderKg, atenderGuardarKg,
   atenderCondiciones, atenderGuardarCondiciones, atenderMcbaEstado, atenderMcbaImportar,
   atenderClusters, atenderCrearCluster, atenderRenombrarCluster, atenderBorrarCluster,
-  atenderPonerCliente, atenderSacarCliente,
+  atenderPonerCliente, atenderSacarCliente, atenderGuardarAcuerdo,
   atenderArticulos, atenderCrearArticulo, atenderRenombrarArticulo, atenderBorrarArticulo,
   atenderPonerProducto, atenderSacarProducto,
 } from '../servicios/sg_precios_consultas.js';
@@ -63,6 +63,7 @@ router.get('/kg', requireAuth, (req, res) => mandar(res, () => atenderKg(db, req
 router.put('/kg', requireAuth, (req, res) => mandar(res, () => atenderGuardarKg(db, req.body || {}, req.user)));
 router.get('/condiciones', requireAuth, (req, res) => mandar(res, () => atenderCondiciones(db)));
 router.put('/condiciones', requireAuth, (req, res) => mandar(res, () => atenderGuardarCondiciones(db, req.body || {}, req.user)));
+router.put('/acuerdo', requireAuth, (req, res) => mandar(res, () => atenderGuardarAcuerdo(db, req.body || {}, req.user)));
 router.get('/clusters', requireAuth, (req, res) => mandar(res, () => atenderClusters(db)));
 router.post('/clusters', requireAuth, (req, res) => mandar(res, () => atenderCrearCluster(db, req.body || {}, req.user)));
 router.put('/clusters/:id', requireAuth, (req, res) => mandar(res, () => atenderRenombrarCluster(db, req.params.id, req.body || {})));

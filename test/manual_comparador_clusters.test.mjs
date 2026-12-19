@@ -528,7 +528,7 @@ test('«en el Mapa cada columna es un cluster, pesado por bultos; el clic muestr
     id: i + 1, cliente: 'Cliente ' + k, clave: k, remito: 'R' + k, fecha: '2026-11-04', partida: '1', familia: 'DAMASCO',
     producto: 'CAJA 5', envase: '', cantidad: q, precio: p, total: q * p }));
   const p = panel([...HELPERS, 'cprArbol', 'cprCelda', 'cprSumar', 'cprPrecio', 'cprLunes', 'cprSemanaTxt', 'cprDiaTxt', 'cprOrdenCols',
-    'cprDet', 'cprNombre', 'cprPlata', 'cprPromTxt'], { CPR: { ...estado(), clusters: [{ id: 1, nombre: 'Uno', claves: ['A', 'B'] }, { id: 2, nombre: 'Dos', claves: ['B', 'C'] }] } });
+    'cprDet', 'cprAcuNota', 'cprNombre', 'cprPlata', 'cprPromTxt'], { CPR: { ...estado(), clusters: [{ id: 1, nombre: 'Uno', claves: ['A', 'B'] }, { id: 2, nombre: 'Dos', claves: ['B', 'C'] }] } });
   const el = p.cprClElegidos();
   assert.deepEqual(el, ['cl:1', 'cl:2', 'cl:sin']);
   const fam = p.cprArbol(filas, el, '', {}, p.cprClColumnas(el))[0];

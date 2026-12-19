@@ -9,7 +9,8 @@
 // Cada una devuelve { status, body }: lo que la ruta manda.
 
 import { correrHerramienta, herramienta, catalogo } from './sg_precios_herramientas.js';
-import { crearTablasParametros, kgPorItem, guardarKg, mapaKg, leerCondiciones, guardarCondiciones, CAMPOS_CONDICION } from './sg_precios_parametros.js';
+import { crearTablasParametros, kgPorItem, guardarKg, mapaKg, leerCondiciones, guardarCondiciones, CAMPOS_CONDICION,
+  acuerdosDe, aplicarAcuerdo, guardarAcuerdo } from './sg_precios_parametros.js';
 import { crearTablasMcba, estadoMcba, importarMcba, leerMcba } from './sg_mcba.js';
 import { lunesDe } from './sg_precios.js';
 import {
@@ -53,8 +54,9 @@ export function leerFilas(db, { desde, hasta, articulo } = {}) {
         AND ap.familia = sg_precios_remitos.familia AND ap.producto = sg_precios_remitos.producto)`);
     args.push(articulo);
   }
-  return db.prepare(`SELECT cliente, clave, remito, fecha, partida, familia, producto, envase, cantidad, precio, total
-      FROM sg_precios_remitos ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY fecha, id`).all(...args);
+  // V1175: con el acuerdo comercial de cada cliente ya descontado: lo que se cobra.
+  return aplicarAcuerdo(db.prepare(`SELECT cliente, clave, remito, fecha, partida, familia, producto, envase, cantidad, precio, total
+      FROM sg_precios_remitos ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY fecha, id`).all(...args), acuerdosDe(db));
 }
 
 // Lo escondido: lo que mandó el panel (el que sólo puede ver también esconde, aunque no se le
@@ -222,7 +224,8 @@ function listaClusters(db) {
   if (clusters.error) return clusters;
   const clientes = clientesParaClusters(db);
   if (clientes.error) return clientes;
-  return { clusters, clientes };
+  // V1175: el acuerdo comercial de cada cliente que tiene uno, para mostrarlo y cambiarlo en la ventana.
+  return { clusters, clientes, acuerdos: Object.fromEntries(acuerdosDe(db)) };
 }
 export function atenderClusters(db) {
   const l = listaClusters(db);
@@ -234,6 +237,10 @@ function contestar(db, r, lista = listaClusters) {
   if (l.error) return mal(500, l.error);
   const { noExiste, ...resto } = r;
   return ok({ ...resto, ...l });
+}
+// V1175: el acuerdo comercial de un cliente, desde la ventana de clusters. Pide 'operar' (PUT).
+export function atenderGuardarAcuerdo(db, body = {}, user = null) {
+  return contestar(db, guardarAcuerdo(db, { clave: body.clave, pct: body.pct }, usuarioId(user)));
 }
 export function atenderCrearCluster(db, body = {}, user = null) {
   return contestar(db, crearCluster(db, { nombre: body.nombre, claves: body.claves }, usuarioId(user)));

@@ -19,6 +19,7 @@ const leer = (rel) => fs.readFileSync(path.join(RAIZ, rel), 'utf8');
 const RUTA = leer('src/rutas/sg_precios.js');
 const PANEL = leer('src/panel.html');
 const SVC = await import(pathToFileURL(path.join(RAIZ, 'src/servicios/sg_precios.js')).href);
+const PAR = await import(pathToFileURL(path.join(RAIZ, 'src/servicios/sg_precios_parametros.js')).href);
 
 function fuente(txt, firma) {
   const i = txt.indexOf(firma);
@@ -299,8 +300,9 @@ function base() {
   return db;
 }
 function rutas(db) {
-  return new Function('db', 'SVC', [
+  return new Function('db', 'SVC', 'PAR', [
     'const { validarCargaPrecios } = SVC;',
+    'const { acuerdosDe, aplicarAcuerdo } = PAR;',
     'const FECHA = /^\\d{4}-\\d{2}-\\d{2}$/;',
     /^const SEGUIDOS_MAX = .*;\r?$/m.exec(RUTA)[0],
     /^const OCULTOS_MAX = .*;\r?$/m.exec(RUTA)[0],
@@ -313,7 +315,7 @@ function rutas(db) {
     '  seguidos: ' + handler("router.put('/seguidos'") + ',',
     '  ocultos: ' + handler("router.put('/ocultos'") + ',',
     '};',
-  ].join('\n'))(db, SVC);
+  ].join('\n'))(db, SVC, PAR);
 }
 const llamar = (h, req) => {
   const res = { code: 200, body: null, status(c) { this.code = c; return this; }, json(o) { this.body = o; return this; } };
