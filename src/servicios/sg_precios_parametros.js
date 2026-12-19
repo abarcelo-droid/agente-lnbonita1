@@ -15,6 +15,13 @@
 //    que paga 5% más y tarda 90 días en pagar puede dejar menos que uno que paga justo y
 //    al contado. Sin cargar, valen cero y el precio de bolsillo es el de la factura.
 //
+// 3. EL ACUERDO COMERCIAL DE CADA CADENA (V1175). Pablo, 19/12/2026: «en el cluster supermercados necesito
+//    que me permitas poner descuentos por acuerdos comerciales. Cada cadena tiene un descuento distinto: si el
+//    acuerdo comercial es 7%, el precio que debés mostrarme es el precio descontando un 7%, que es lo que
+//    realmente terminamos cobrando». Es una condición más del cliente (acuerdo_pct), pero a diferencia de las
+//    otras NO espera a la herramienta de bolsillo: se descuenta de cada renglón en cuanto sale de la base
+//    (aplicarAcuerdo), así el mapa, los promedios, las herramientas, la ficha y la foto ven el precio cobrado.
+//
 // Son datos del NEGOCIO, no de cada usuario: los ve todo el que mira el comparador y los
 // cambia el que puede operar (PUT). Sin FK hacia otras tablas (regla del repo).
 //
@@ -47,6 +54,9 @@ export function crearTablasParametros(db) {
       actualizado_en TEXT DEFAULT (datetime('now','localtime'))
     );
   `);
+  // V1175: el acuerdo comercial, en una base que ya tenía la tabla.
+  const cols = db.prepare('PRAGMA table_info(sg_precios_condiciones)').all().map((c) => c.name);
+  if (!cols.includes('acuerdo_pct')) db.exec('ALTER TABLE sg_precios_condiciones ADD COLUMN acuerdo_pct REAL NOT NULL DEFAULT 0');
 }
 
 // ── LOS KILOS, LEÍDOS DE LA DESCRIPCIÓN ─────────────────────────────────────────────
@@ -108,9 +118,11 @@ export function guardarKg(db, items, usuarioId) {
 }
 
 // ── LAS CONDICIONES DE CADA CLIENTE ─────────────────────────────────────────────────
+export const ACUERDO_MAX = 60;
 // `corto` es el título de la columna en la ventana: «Bonificaciones (%)» no entra en una columna
 // angosta y se cortaba. El nombre entero y qué va quedan en el globito del título.
 export const CAMPOS_CONDICION = [
+  { id: 'acuerdo_pct', t: 'Acuerdo comercial', corto: 'Acuerdo (%)', u: '%', min: 0, max: ACUERDO_MAX, d: 'El descuento del acuerdo comercial con la cadena. Ya está descontado del precio en todo el comparador.' },
   { id: 'comision_pct', t: 'Comisión', corto: 'Comisión (%)', u: '%', min: 0, max: 60, d: 'Lo que se le reconoce al cliente sobre lo vendido (consignación).' },
   { id: 'flete_bulto', t: 'Flete por bulto', corto: 'Flete ($ por bulto)', u: '$', min: 0, max: 1e7, d: 'Lo que nos cuesta a nosotros llevarle cada bulto. Si el flete lo paga el cliente, cero.' },
   { id: 'dias_cobro', t: 'Días de cobro', corto: 'Días de cobro', u: 'días', min: 0, max: 365, d: 'Desde que sale la mercadería hasta que entra la plata.' },
@@ -149,18 +161,20 @@ export function guardarCondiciones(db, { condiciones, tasa_mensual_pct } = {}, u
     if (tasa == null) tasa = 0;
     if (!(Number.isFinite(tasa) && tasa >= 0 && tasa <= 50)) return { error: 'La tasa mensual tiene que ser un número entre 0 y 50' };
   }
+  // Las columnas salen de CAMPOS_CONDICION: un campo nuevo (V1175, el acuerdo) no puede quedar afuera del
+  // INSERT y borrarse en silencio la próxima vez que alguien guarde la ventana de condiciones.
+  const ids = CAMPOS_CONDICION.map((k) => k.id);
   const ins = db.prepare(`INSERT INTO sg_precios_condiciones
-      (clave, comision_pct, flete_bulto, dias_cobro, bonif_pct, merma_pct, nota, usuario_id, actualizado_en)
-      VALUES (?,?,?,?,?,?,?,?, datetime('now','localtime'))
-    ON CONFLICT(clave) DO UPDATE SET comision_pct = excluded.comision_pct, flete_bulto = excluded.flete_bulto,
-      dias_cobro = excluded.dias_cobro, bonif_pct = excluded.bonif_pct, merma_pct = excluded.merma_pct,
+      (clave, ${ids.join(', ')}, nota, usuario_id, actualizado_en)
+      VALUES (?, ${ids.map(() => '?').join(', ')}, ?, ?, datetime('now','localtime'))
+    ON CONFLICT(clave) DO UPDATE SET ${ids.map((c) => c + ' = excluded.' + c).join(', ')},
       nota = excluded.nota, usuario_id = excluded.usuario_id, actualizado_en = excluded.actualizado_en`);
   const del = db.prepare('DELETE FROM sg_precios_condiciones WHERE clave = ?');
   let guardados = 0, borrados = 0;
   for (const f of filas) {
     const vacio = CAMPOS_CONDICION.every((k) => !f[k.id]) && !f.nota;
     if (vacio) borrados += del.run(f.clave).changes;
-    else { ins.run(f.clave, f.comision_pct, f.flete_bulto, f.dias_cobro, f.bonif_pct, f.merma_pct, f.nota, usuarioId || null); guardados++; }
+    else { ins.run(f.clave, ...ids.map((c) => f[c]), f.nota, usuarioId || null); guardados++; }
   }
   if (tasa != null) {
     db.prepare(`INSERT INTO sg_precios_condiciones_generales (id, tasa_mensual_pct, usuario_id, actualizado_en)
@@ -169,4 +183,52 @@ export function guardarCondiciones(db, { condiciones, tasa_mensual_pct } = {}, u
         actualizado_en = excluded.actualizado_en`).run(tasa, usuarioId || null);
   }
   return { guardados, borrados, tasa_mensual_pct: tasa };
+}
+
+// ── EL ACUERDO COMERCIAL (V1175) ────────────────────────────────────────────────────
+// El acuerdo de cada cliente que tiene uno: Map clave → %. Una base sin la tabla (la ruta del mapa
+// puede arrancar antes que la del análisis) no tiene acuerdos.
+export function acuerdosDe(db) {
+  try {
+    return new Map(db.prepare('SELECT clave, acuerdo_pct FROM sg_precios_condiciones WHERE acuerdo_pct > 0').all()
+      .map((r) => [r.clave, Number(r.acuerdo_pct)]));
+  } catch (e) { return new Map(); }
+}
+
+const r2 = (v) => Math.round(v * 100) / 100;
+
+// Descuenta el acuerdo de cada renglón, EN EL LUGAR: el precio y el total pasan a ser lo cobrado. Se
+// guardan los de lista (precio_lista, total_lista) y el % (acuerdo_pct), para poder decir de dónde salió
+// el número. Un renglón sin precio queda sin precio: no hay nada que descontar.
+export function aplicarAcuerdo(filas, acuerdos) {
+  if (!acuerdos || !acuerdos.size) return filas;
+  for (const f of filas) {
+    const pct = acuerdos.get(f.clave);
+    if (!pct) continue;
+    const k = 1 - pct / 100;
+    f.acuerdo_pct = pct;
+    f.precio_lista = f.precio;
+    f.total_lista = f.total;
+    if (Number(f.precio) > 0) f.precio = r2(Number(f.precio) * k);
+    if (Number(f.total) > 0) f.total = r2(Number(f.total) * k);
+  }
+  return filas;
+}
+
+// Guarda SÓLO el acuerdo de un cliente: las otras condiciones quedan como estaban. Cero lo saca, y si el
+// cliente se queda sin ninguna condición, la fila se borra (como en guardarCondiciones).
+export function guardarAcuerdo(db, { clave, pct } = {}, usuarioId) {
+  const k = String(clave || '').trim();
+  if (!k || k.length > 300) return { error: 'Falta el cliente' };
+  if (!db.prepare('SELECT 1 AS si FROM sg_precios_remitos WHERE clave = ? LIMIT 1').get(k)) return { error: 'Ese cliente no está en lo cargado' };
+  const v = pct === '' || pct == null ? 0 : Number(String(pct).replace(',', '.'));
+  if (!(Number.isFinite(v) && v >= 0 && v <= ACUERDO_MAX)) return { error: 'El acuerdo comercial tiene que ser un número entre 0 y ' + ACUERDO_MAX + ' (%)' };
+  const pctOk = r2(v);
+  db.prepare(`INSERT INTO sg_precios_condiciones (clave, acuerdo_pct, usuario_id, actualizado_en)
+      VALUES (?, ?, ?, datetime('now','localtime'))
+    ON CONFLICT(clave) DO UPDATE SET acuerdo_pct = excluded.acuerdo_pct, usuario_id = excluded.usuario_id,
+      actualizado_en = excluded.actualizado_en`).run(k, pctOk, usuarioId || null);
+  const f = db.prepare('SELECT * FROM sg_precios_condiciones WHERE clave = ?').get(k);
+  if (f && CAMPOS_CONDICION.every((c) => !Number(f[c.id])) && !f.nota) db.prepare('DELETE FROM sg_precios_condiciones WHERE clave = ?').run(k);
+  return { clave: k, acuerdo_pct: pctOk };
 }

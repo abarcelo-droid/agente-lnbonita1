@@ -124,7 +124,7 @@ const ARBOL = ['cprArbol', 'cprCelda', 'cprSumar', 'cprPrecio', 'cprLunes', 'cpr
 const FILA = ['cprFila', 'cprAbierto', 'cprCanasta', 'cprPct', 'cprCanastaTxt', 'cprDesvio', 'cprColor', 'cprNombre', 'cprPromTxt', 'cprRestoTxt'];
 const AR_FNS = ['cprArbolGrupos', 'cprArValidar', 'cprArSelGrupo', 'cprArVacio', 'cprArComoArmar', 'cprArSinRemitos', 'cprArLeyenda',
   'cprArPorId', 'cprArClave', 'cprArMapa'];
-const MAPA_FNS = [...HELPERS, ...ARBOL, ...FILA, ...AR_FNS, 'cprPintar', 'cprKpis', 'cprLeyenda', 'cprDet', 'cprOcultosBarra', 'cprOcultoTxt',
+const MAPA_FNS = [...HELPERS, ...ARBOL, ...FILA, ...AR_FNS, 'cprPintar', 'cprKpis', 'cprLeyenda', 'cprDet', 'cprAcuNota', 'cprOcultosBarra', 'cprOcultoTxt',
   'cprEsconder', 'cprClComoArmar', 'cprDentroCl', 'cprDentroArbol', 'cprDentroVacio', 'cprDentroSeFue', 'cprColNombre', 'cprDentroMax', 'cprDentroOyente'];
 const MAPA_STUBS = { cprOcultosGuardar() {}, cprArAbrir() {}, cprFilas() {} };
 const { cprFilas: _sinFilas, ...MAPA_STUBS_FILAS } = MAPA_STUBS;   // cuando se corre el cprFilas de verdad

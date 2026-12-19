@@ -25,6 +25,7 @@ import express from 'express';
 import db from '../servicios/db.js';
 import { validarCargaPrecios, RENGLONES_MAX } from '../servicios/sg_precios.js';
 import { crearTablasClusters } from '../servicios/sg_precios_clusters.js';
+import { crearTablasParametros, acuerdosDe, aplicarAcuerdo } from '../servicios/sg_precios_parametros.js';
 
 const router = express.Router();
 
@@ -87,6 +88,8 @@ db.exec(`
 `);
 // Los clusters (V1166) los guarda el análisis; /datos los lee, así que existen también acá.
 crearTablasClusters(db);
+// V1175: el acuerdo comercial vive en las condiciones de cada cliente; el mapa lo descuenta.
+crearTablasParametros(db);
 
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 const SEGUIDOS_MAX = 12;
@@ -119,6 +122,12 @@ router.get('/', requireAuth, (req, res) => {
         FROM sg_precios_remitos r
        GROUP BY clave
        ORDER BY bultos DESC`).all();
+    // V1175: lo cobrado de cada cliente, con su acuerdo comercial descontado.
+    const acu = acuerdosDe(db);
+    for (const c of clientes) {
+      const pct = acu.get(c.clave);
+      if (pct) { c.acuerdo_pct = pct; c.importe = Math.round((Number(c.importe) || 0) * (1 - pct / 100) * 100) / 100; }
+    }
     const seg = uid ? db.prepare(
       'SELECT clave FROM sg_precios_seguidos WHERE usuario_id = ? ORDER BY orden, clave').all(uid) : [];
     const ocu = uid ? db.prepare(
@@ -159,11 +168,12 @@ router.get('/datos', requireAuth, (req, res) => {
       if (!FECHA.test(String(q.hasta))) return res.status(400).json({ ok: false, error: 'Fecha hasta inválida' });
       where.push('fecha <= ?'); args.push(String(q.hasta));
     }
-    const data = db.prepare(`
+    // V1175: con el acuerdo comercial de cada cliente ya descontado: el mapa muestra lo que se cobra.
+    const data = aplicarAcuerdo(db.prepare(`
       SELECT id, cliente, clave, remito, fecha, partida, familia, producto, envase, cantidad, precio, total
         FROM sg_precios_remitos
        WHERE ${where.join(' AND ')}
-       ORDER BY familia, producto, fecha, clave, remito`).all(...args);
+       ORDER BY familia, producto, fecha, clave, remito`).all(...args), acuerdosDe(db));
     res.json({ ok: true, data });
   } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
 });

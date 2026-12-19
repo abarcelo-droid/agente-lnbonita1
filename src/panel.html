@@ -11186,6 +11186,13 @@ if ('serviceWorker' in navigator) {
     #cpr-cl-modal .cpr-cl-chip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:220px}
     #cpr-cl-modal .cpr-cl-chip button{border:0;background:transparent;color:#5b6b85;cursor:pointer;font-size:13px;line-height:1;padding:0 3px}
     #cpr-cl-modal .cpr-cl-chip button:hover{color:var(--err,#dc2626)}
+    /* V1175: el acuerdo comercial de cada cliente, adentro de su chip. */
+    #cpr-cl-modal .cpr-cl-chip button.cpr-cl-acu,#cpr-cl-modal .cpr-cl-chip em.cpr-cl-acu{font-size:10.5px;font-weight:600;font-style:normal;
+      color:#5b6b85;border:1px dashed #b6c6e6;border-radius:999px;padding:0 6px;line-height:16px;white-space:nowrap}
+    #cpr-cl-modal .cpr-cl-chip .cpr-cl-acu.si,#cpr-cl-modal .cpr-cl-chip em.cpr-cl-acu{color:#9a3412;background:#fff7ed;border:1px solid #fdba74}
+    #cpr-cl-modal .cpr-cl-chip button.cpr-cl-acu:hover{color:#0a2744;border-color:#0a2744}
+    #cpr-cl-modal .cpr-cl-acu-in{width:64px;font-size:11px;padding:1px 4px;border:1px solid #0a2744;border-radius:6px}
+    #cpr-cl-modal .cpr-cl-acu-ayuda{font-weight:400;text-transform:none;letter-spacing:0;margin-left:6px;color:var(--mut)}
     #cpr-cl-modal .cpr-cl-lista{border:1px solid var(--bor);border-radius:8px;max-height:min(48vh,440px);overflow-y:auto;overflow-x:hidden}
     /* El label y el input de todo el panel vienen en mayúsculas y a lo ancho (las reglas sueltas de arriba): acá no. */
     #cpr-cl-modal .cpr-cl-cli{display:flex;align-items:center;gap:8px;padding:6px 10px;border-bottom:1px solid var(--bor);font-size:12.5px;cursor:pointer;margin:0;
@@ -28583,6 +28590,25 @@ SG_MANUAL.precios = { titulo: 'Comparador de precios', html:
   + 'en la misma semana. «Uno» tiene a A y B; «Dos», a B y C; D no está en ninguno. «Uno» paga $ 110 y se compara contra '
   + 'C y D, que pagan $ 90: índice 122,2. «Dos» paga $ 90 contra A y D, que pagan $ 110: índice 81,8. «Sin cluster» (D) paga '
   + '$ 100 contra A, B y C, que pagan $ 100: índice 100,0. B está en los dos, pero en lo de los demás de «Sin cluster» cuenta una sola vez.</div>'
+  // ── EL ACUERDO COMERCIAL (V1175) ── Cada frase, con su test en test/sg_precios_acuerdo.test.mjs.
+  + '<h3>Acuerdos comerciales <span class="ver">V1175</span></h3>'
+  + '<ul>'
+  + '<li>Cada cadena puede tener su <b>acuerdo comercial</b>: un % que se le descuenta del precio. El comparador muestra '
+  + 'el precio <b>con ese descuento</b>, que es lo que realmente se cobra: con un acuerdo de 7%, un remito a $ 10.000 '
+  + 'se ve a $ 9.300.</li>'
+  + '<li>Se carga en la ventana <b>🧩 Clusters</b>: en «Sus clientes», cada cliente tiene su <b>% al lado del nombre</b> '
+  + '(o «+ acuerdo» si no tiene). Se toca, se escribe el % y se guarda al salir del casillero o con Enter; Escape deja el '
+  + 'que estaba. Vacío o 0 lo saca. Pide poder operar el comparador.</li>'
+  + '<li>El acuerdo es <b>del cliente</b>, no del cluster: vale igual en todos los clusters donde esté, y también '
+  + 'comparando por clientes. También se ve y se cambia en la ventana de <b>condiciones de cada cliente</b>, como '
+  + '«Acuerdo (%)».</li>'
+  + '<li>Se descuenta <b>en todo el comparador</b>: el mapa, el Promedio, los clusters, las herramientas del análisis, '
+  + 'la ficha y la 📷 foto de los remitos. Lo sin precio sigue sin precio.</li>'
+  + '<li>En el mapa, el encabezado de un cliente con acuerdo lo dice («acuerdo −7%»). En la ventana de los remitos, '
+  + 'arriba dice qué acuerdos están descontados, y pasando el mouse por un precio se ve el <b>de lista</b>.</li>'
+  + '<li>El % vale para <b>todo lo cargado</b>, también los remitos viejos: si un acuerdo cambia, cambian los precios '
+  + 'de todo el período que se mira.</li>'
+  + '</ul>'
   // ── ADENTRO DE UN CLUSTER (V1167) ── Cada frase, con su test en test/manual_comparador_dentro.test.mjs.
   + '<h3>Adentro de un cluster <span class="ver">V1167</span></h3>'
   + '<p>Con <b>Comparar: Adentro de un cluster</b> se mira <b>un cluster por dentro</b>: sus clientes, uno por uno, cada uno contra los otros del mismo cluster.</p>'
@@ -85138,7 +85164,9 @@ function cprPintar(){
     return;
   }
   cprLeyenda();
-  var ncol = CPR.cols.length;
+  var ncol = CPR.cols.length, acus = {};
+  // V1175: el acuerdo comercial de cada cliente, según los renglones que llegaron (el servidor los marca).
+  (CPR.datos || []).forEach(function(r){ if (r.acuerdo_pct) acus[r.clave] = Number(r.acuerdo_pct); });
   // En el teléfono la tabla se desliza adentro de su recuadro (la regla del repo lo permite debajo de
   // 900 px): --cpr-minw le da el ancho para que un precio entre entero en cada columna (V1167). Más ancho, no se usa.
   var html = '<table class="cpr-tbl" style="--cpr-minw:' + (cprColNombre(ncol) + 118 + ncol * CPR_COL_MIN) + 'px"><colgroup><col style="width:' + cprColNombre(ncol) + 'px">'
@@ -85155,8 +85183,12 @@ function cprPintar(){
           nom = '<span class="cpr-th-a" data-id="' + escH(String(k).slice(3)) + '" onclick="cprDentroDe(this.getAttribute(\'data-id\'))"'
             + ' title="' + escH('Ver los clientes de ' + cprNombre(k) + ', uno por uno') + '">' + nom + '</span>';
         }
+        // V1175: el acuerdo comercial del cliente, que ya está descontado de sus precios.
+        var acu = !cl && !resto ? Number(acus[k]) || 0 : 0;
+        if (acu) tit += ' · precios con su acuerdo comercial de ' + cprCant(acu) + '% descontado';
         return '<th title="' + escH(tit + ' · ' + cprCant(v) + ' bultos en lo que se está mirando') + '">' + nom
-          + '<div style="font-size:10px;font-weight:500;opacity:.7;margin-top:1px">' + (cl ? nCli + ' cli. · ' : '') + cprCant(v) + ' b.</div></th>';
+          + '<div style="font-size:10px;font-weight:500;opacity:.7;margin-top:1px">' + (cl ? nCli + ' cli. · ' : '') + cprCant(v) + ' b.'
+          + (acu ? ' · acuerdo −' + cprCant(acu) + '%' : '') + '</div></th>';
       }).join('')
     + '<th class="cpr-prom" title="' + escH(cprPromTxt()) + '">Promedio</th></tr></thead><tbody>';
   var filas = [];
@@ -85324,7 +85356,8 @@ function cprDet(i, j){
       : resto ? 'Junta los remitos de los clientes de menos volumen de «' + escH(cd ? cd.nombre : '') + '»: la columna Cliente dice de quién es cada uno. '
       : !clave && CPR.unidad === 'clusters' ? 'Cada remito una sola vez, aunque su cliente esté en dos clusters. ' : '')
     + (p != null ? 'Precio promedio: <b style="color:#0f172a">' + cprPlata(p, 1) + '</b> por bulto, sobre ' + cprCant(c.cantP) + ' bultos con precio. ' : '')
-    + (c.sinP ? '<span class="cpr-sp">' + cprCant(c.sinP) + ' bultos todavía sin precio, fuera del promedio.</span>' : '') + '</div>'
+    + (c.sinP ? '<span class="cpr-sp">' + cprCant(c.sinP) + ' bultos todavía sin precio, fuera del promedio.</span>' : '')
+    + cprAcuNota(rows) + '</div>'
     + '<table class="cpr-dt"><colgroup><col style="width:78px">' + (conCli ? '<col style="width:170px">' : '')
     + '<col style="width:118px"><col style="width:96px"><col><col style="width:64px"><col style="width:100px"><col style="width:118px"></colgroup>'
     + '<thead><tr><th class="t">Fecha</th>' + (conCli ? '<th class="t">Cliente</th>' : '')
@@ -85336,7 +85369,8 @@ function cprDet(i, j){
         + '<td class="t w">' + escH(r.familia + ' ' + r.producto) + (r.envase ? ' <span style="color:var(--mut)">· ' + escH(r.envase) + '</span>' : '') + '</td>'
         + '<td>' + cprCant(r.cantidad) + '</td>'
         + (sp ? '<td class="cpr-sp">sin precio</td><td class="cpr-sp">—</td>'
-              : '<td>' + cprPlata(r.precio, 1) + '</td><td>' + cprPlata(r.total, 1) + '</td>') + '</tr>';
+              : '<td' + (r.acuerdo_pct ? ' title="' + escH('De lista ' + cprPlata(r.precio_lista, 1) + ', menos ' + cprCant(r.acuerdo_pct) + '% de acuerdo comercial') + '"' : '')
+                + '>' + cprPlata(r.precio, 1) + '</td><td>' + cprPlata(r.total, 1) + '</td>') + '</tr>';
     }).join('')
     + '<tr class="tot"><td class="t" colspan="' + (conCli ? 5 : 4) + '">Total</td><td>' + cprCant(c.cant) + '</td>'
     + '<td>' + (p != null ? cprPlata(p, 1) : '—') + '</td><td>' + cprPlata(c.imp, 1) + '</td></tr></tbody></table>';
@@ -85362,6 +85396,19 @@ function cprDet(i, j){
   eid('cpr-det-solosp-lbl').style.display = hayPend ? 'inline-flex' : 'none';
   eid('cpr-det-solosp').checked = !!CPR.detSoloSp;
   eid('cpr-det-modal').classList.add('on');
+}
+
+// V1175: qué acuerdos comerciales ya están descontados en estos remitos, uno por cliente.
+function cprAcuNota(rows){
+  var vistos = {}, partes = [];
+  rows.forEach(function(r){
+    if (!r.acuerdo_pct || vistos[r.clave]) return;
+    vistos[r.clave] = 1;
+    partes.push(String(r.cliente || r.clave) + ' ' + cprCant(r.acuerdo_pct) + '%');
+  });
+  if (!partes.length) return '';
+  return ' <span style="color:#9a3412">Precios con el acuerdo comercial descontado: ' + escH(partes.join(', '))
+    + '. Pasando el mouse por un precio se ve el de lista.</span>';
 }
 
 // ── LA FOTO DE LOS REMITOS (V1171) ─────────────────────────────────────────────
@@ -86115,7 +86162,8 @@ function cprCondAbrir(){
     var dis = puede ? ' oninput="cprCondCambio()"' : ' disabled';
     var campos = D.campos || [];
     eid('cpr-cond-cuerpo').innerHTML = '<div style="font-size:12.5px;color:var(--mut);margin-bottom:10px">Lo que el precio del informe no dice. '
-      + 'Sin cargar vale cero, y el precio de bolsillo es el de la factura. Pasá el mouse por cada título para ver qué va.</div>'
+      + 'Sin cargar vale cero, y el precio de bolsillo es el de la factura. Pasá el mouse por cada título para ver qué va. '
+      + '<b>El acuerdo comercial</b> (V1175) ya se descuenta del precio en todo el comparador.</div>'
       + '<div style="margin-bottom:12px"><label style="font-size:11px;color:var(--mut);display:block;margin-bottom:3px">Costo de la plata: tasa mensual (%)</label>'
       + '<input type="number" id="cpr-cond-tasa" min="0" max="50" step="0.1" style="width:90px" value="' + escH(D.tasa_mensual_pct || 0) + '"' + dis + '>'
       + ' <span style="font-size:11.5px;color:var(--mut)">con esto se calcula cuánto cuestan los días de cobro de cada cliente</span></div>'
@@ -86262,6 +86310,7 @@ function cprClCargar(){
 function cprClGuardarLista(d){
   CPR.clusters = d.clusters || [];
   CPR.clClientes = d.clientes || [];
+  CPR.acuerdos = d.acuerdos || {};   // V1175: clave → % del acuerdo comercial
 }
 function cprClPorClave(u){
   return (CPR.clusters || []).filter(function(c){ return 'cl:' + c.id === u; })[0] || null;
@@ -86675,9 +86724,11 @@ function cprClPintar(){
         + ' title="El nombre se guarda al salir del casillero" onchange="cprClRenombrar(this.value)" onkeydown="if(event.key===\'Enter\')this.blur()">'
         + '<button class="btn bo bs" style="color:var(--err,#dc2626)" onclick="cprClBorrar()">🗑️ Borrar cluster</button></div>'
       : '<div class="cpr-cl-cab"><b style="font-size:15px;color:#0a2744">' + escH(c.nombre) + '</b></div>')
-    + '<div class="cpr-cl-lbl">Sus clientes (' + n + ')</div>'
+    + '<div class="cpr-cl-lbl">Sus clientes (' + n + ')<span class="cpr-cl-acu-ayuda">· el % es el acuerdo comercial de cada uno: '
+      + 'el comparador muestra el precio con ese descuento</span></div>'
     + '<div class="cpr-cl-chips">' + (n ? c.claves.map(function(k){
         return '<span class="cpr-cl-chip" title="' + escH(cprClNombreCli(k)) + '"><span>' + escH(cprClNombreCli(k)) + '</span>'
+          + cprAcuChip(k, puede)
           + (puede ? '<button data-k="' + escH(k) + '" onclick="cprClPoner(this.getAttribute(\'data-k\'), false)" title="Sacarlo del cluster">×</button>' : '') + '</span>';
       }).join('') : '<span class="cpr-cl-nota">Todavía no tiene clientes' + (puede ? ': buscalos abajo y tildalos.' : '.') + '</span>') + '</div>'
     + '<div class="cpr-cl-lbl" style="margin-top:10px">' + (puede ? 'Tildá los que van en «' + escH(c.nombre) + '»' : 'Todos los clientes, y en qué clusters está cada uno') + '</div>';
@@ -86772,6 +86823,63 @@ function cprClPoner(clave, poner){
     return d.sacado === false ? quien + ' ya no estaba en «' + c.nombre + '».' : 'Se sacó a ' + quien + ' de «' + c.nombre + '».';
   });
 }
+// ── EL ACUERDO COMERCIAL DE CADA CLIENTE (V1175) ─────────────────────────────────────
+// Pablo, 19/12/2026: «en el cluster supermercados necesito que me permitas poner descuentos por acuerdos
+// comerciales. Cada cadena tiene un descuento distinto: si el acuerdo comercial es 7%, el precio que debés
+// mostrarme es el precio descontando un 7%, que es lo que realmente terminamos cobrando».
+// El % es del CLIENTE, no del cluster: Coto tiene su acuerdo esté en «Supers» o en «Big 3». El servidor lo
+// descuenta de cada renglón en cuanto sale de la base, así que el mapa, los promedios, las herramientas, la
+// ficha y la foto ya ven lo cobrado. Acá sólo se muestra y se cambia: se toca el %, se escribe, y se guarda al
+// salir (Enter también; Escape deja el que estaba). Vacío o 0 lo saca.
+function cprAcuChip(k, puede){
+  var pct = Number((CPR.acuerdos || {})[k]) || 0;
+  var txt = pct ? '−' + cprCant(pct) + '%' : '+ acuerdo';
+  var tit = pct ? 'Acuerdo comercial: ' + cprCant(pct) + '%. El comparador muestra sus precios con este descuento.'
+    : 'Sin acuerdo comercial: sus precios se ven como vienen en el informe.';
+  if (!puede) return pct ? '<em class="cpr-cl-acu" title="' + escH(tit) + '">' + txt + '</em>' : '';
+  return '<button class="cpr-cl-acu' + (pct ? ' si' : '') + '" data-k="' + escH(k) + '" onclick="cprAcuEditar(this)"'
+    + ' title="' + escH(tit + ' Clic para cambiarlo.') + '">' + txt + '</button>';
+}
+function cprAcuEditar(btn){
+  var k = btn.getAttribute('data-k'), pct = Number((CPR.acuerdos || {})[k]) || 0;
+  var inp = document.createElement('input');
+  inp.type = 'number'; inp.min = '0'; inp.max = '60'; inp.step = '0.01';
+  inp.className = 'cpr-cl-acu-in';
+  inp.value = pct ? String(pct) : '';
+  inp.placeholder = '%';
+  inp.title = 'Acuerdo comercial (%) de ' + cprClNombreCli(k) + '. Vacío o 0: sin acuerdo.';
+  inp.setAttribute('data-k', k);
+  var listo = false;
+  inp.onkeydown = function(e){
+    if (e.key === 'Enter') inp.blur();
+    if (e.key === 'Escape') { listo = true; cprClPintar(); }
+  };
+  inp.onblur = function(){ if (!listo) { listo = true; cprAcuGuardar(k, inp.value); } };
+  btn.parentNode.replaceChild(inp, btn);
+  inp.focus(); inp.select();
+}
+function cprAcuGuardar(k, valor){
+  var antes = Number((CPR.acuerdos || {})[k]) || 0;
+  var v = String(valor == null ? '' : valor).trim().replace(',', '.');
+  var n = v === '' ? 0 : Number(v);
+  if (!(n >= 0 && n <= 60)) { toast('El acuerdo comercial tiene que ser un % entre 0 y 60', 'er'); cprClPintar(); return; }
+  if (Math.round(n * 100) === Math.round(antes * 100)) { cprClPintar(); return; }   // no cambió: nada que guardar
+  var quien = cprClNombreCli(k);
+  cprClMandar('/api/sg/precios/analisis/acuerdo', 'PUT', { clave: k, pct: n }, function(d){
+    var p = Number(d.acuerdo_pct) || 0;
+    return p ? quien + ': acuerdo comercial de ' + cprCant(p) + '%. Los precios ya se ven con el descuento.'
+      : quien + ' quedó sin acuerdo comercial.';
+  }).then(function(d){ if (d) cprAcuRefrescar(); });
+}
+// Cambian los PRECIOS, no sólo los grupos: se vuelve a pedir lo que se está mirando, comparando por lo que sea.
+function cprAcuRefrescar(){
+  clearTimeout(CPRC.acuLuego);
+  CPRC.acuLuego = setTimeout(function(){
+    cprCargarDatos();
+    if (CPR.vista === 'an') cprAnPedir();
+  }, 300);
+}
+
 // La pantalla de atrás se pone al día un rato después del último cambio, no a cada tilde. Adentro de un
 // cluster (V1167) también: sus columnas son sus clientes. Y si se borró el que se miraba, se dice.
 function cprClRefrescarLuego(){
