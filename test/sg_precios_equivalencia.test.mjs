@@ -473,7 +473,7 @@ const ARBOL = ['cprArbol', 'cprCelda', 'cprSumar', 'cprPrecio', 'cprLunes', 'cpr
 const FILA = ['cprFila', 'cprAbierto', 'cprCanasta', 'cprPct', 'cprCanastaTxt', 'cprDesvio', 'cprColor', 'cprNombre', 'cprPromTxt', 'cprRestoTxt', 'cprEqTxt'];
 const AR_FNS = ['cprArbolGrupos', 'cprArValidar', 'cprArSelGrupo', 'cprArVacio', 'cprArComoArmar', 'cprArSinRemitos', 'cprArLeyenda',
   'cprArPorId', 'cprArClave', 'cprArMapa'];
-const MAPA_FNS = [...HELPERS, ...ARBOL, ...FILA, ...AR_FNS, 'cprPintar', 'cprKpis', 'cprLeyenda', 'cprDet', 'cprAcuNota', 'cprEqNota', 'cprOcultosBarra',
+const MAPA_FNS = [...HELPERS, ...ARBOL, ...FILA, ...AR_FNS, 'cprPintar', 'cprKpis', 'cprLeyenda', 'cprDet', 'cprDetVal', 'cprDetValCuenta', 'spMontoTexto', 'spMontoValor', 'cprAcuNota', 'cprEqNota', 'cprOcultosBarra',
   'cprOcultoTxt', 'cprEsconder', 'cprClComoArmar', 'cprDentroCl', 'cprDentroArbol', 'cprDentroVacio', 'cprDentroSeFue', 'cprColNombre', 'cprDentroMax',
   'cprDentroOyente'];
 const MAPA_STUBS = { cprOcultosGuardar() {}, cprArAbrir() {}, cprFilas() {}, cprEqDesdeFila() {} };
@@ -1790,7 +1790,7 @@ test('«en la ventana de los remitos, el renglón de un producto con EQ dice aba
   const db = base([R('COTO', BLANCO, 50, 5300, { cliente: 'COTO C.I.C. S.A.' }), R('COTO', AMARILLO, 10, 40000, { envase: 'CAJA 13 KG' })]);
   PAR.guardarAcuerdo(db, { clave: 'COTO', pct: 7 }, 5);
   PAR.guardarEquivalencia(db, X7, 5);
-  const p = panel(['cprDet', 'cprAcuNota', 'cprEqNota', 'cprEqTxt', 'cprCelda', 'cprSumar', 'cprPrecio', 'cprNombre'],
+  const p = panel(['cprDet', 'cprDetVal', 'cprDetValCuenta', 'spMontoTexto', 'spMontoValor', 'cprAcuNota', 'cprEqNota', 'cprEqTxt', 'cprCelda', 'cprSumar', 'cprPrecio', 'cprNombre'],
     { CPR: Object.assign(estado().CPR, { info: padron(['COTO']), cols: ['COTO'] }) });
   // La familia entera, en la columna del cliente: el blanco con EQ y el amarillo sin.
   const c = { cant: 0, cantP: 0, imp: 0, sinP: 0, rows: [] };

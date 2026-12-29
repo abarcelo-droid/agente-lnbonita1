@@ -11073,6 +11073,16 @@ if ('serviceWorker' in navigator) {
     #cpr-det-modal .cpr-dt td.t.w{white-space:normal}
     #cpr-det-modal .cpr-dt tr.tot td{font-weight:700;border-top:2px solid var(--bor2,#cbd5e1);background:var(--bg)}
     #cpr-det-modal .cpr-sp{color:#b45309;font-style:italic}
+    /* V1177: la valorización de lo sin precio, abajo de la tabla. Con borde de puntos: es una cuenta para ver. */
+    #cpr-det-modal .cpr-val{margin-top:10px;padding:8px 10px;border:1px dashed var(--bor2,#cbd5e1);border-radius:8px;font-size:12.5px;color:var(--mut)}
+    /* El label y el input de todo el panel vienen en mayúsculas y a lo ancho (las reglas sueltas de arriba): acá no. */
+    #cpr-det-modal .cpr-val>label{display:inline-flex;align-items:center;gap:5px;cursor:pointer;font-weight:600;color:#0f172a;font-size:12.5px;
+      text-transform:none;letter-spacing:normal;margin:0}
+    #cpr-det-modal .cpr-val>label input{flex:none;margin:0;width:auto;padding:0}
+    #cpr-det-modal .cpr-val-in{margin-top:6px;display:flex;flex-direction:column;gap:4px}
+    #cpr-det-modal .cpr-val-in input[type=text]{width:120px;text-align:right;font-variant-numeric:tabular-nums;padding:2px 6px}
+    #cpr-det-modal .cpr-val b{color:#0f172a}
+    #cpr-det-modal .cpr-val-de{font-size:11.5px}
   </style>
   <div class="ab-modal" style="width:min(1140px,98vw);max-width:98vw;max-height:92vh;overflow-y:auto;overflow-x:hidden">
     <div class="mhd"><div class="mht" id="cpr-det-tit">Remitos</div>
@@ -28545,10 +28555,20 @@ SG_MANUAL.precios = { titulo: 'Comparador de precios', html:
   + '<li><span class="ver">V1172</span> Si hay remitos sin precio, al lado del 📷 aparece el tilde <b>sólo los sin precio</b>: '
   + 'con el tilde puesto, la imagen lleva <b>únicamente los remitos pendientes de precio</b>, con el total de sus bultos y '
   + 'sin las columnas de precio y total, para reclamárselos al cliente. La tabla de la pantalla no cambia. El tilde '
-  + 'queda puesto para los próximos hasta que lo saques.</li>'
+  + 'queda puesto para los próximos hasta que lo saques o recargues la página.</li>'
   + '<li><span class="ver">V1176</span> Un producto con <b>equivalencia (EQ)</b> sale en la foto <b>sin la EQ</b>: con los '
   + 'bultos del remito y su precio por bulto (con el acuerdo descontado, si el cliente tiene uno), que es lo que el cliente '
   + 'tiene en la mano. Lo cobrado es lo mismo.</li>'
+  // ── LA VALORIZACIÓN DE LO SIN PRECIO (V1177) ── Cada frase, con su test en test/comparador_valorizacion.test.mjs.
+  + '<li><span class="ver">V1177</span> Si hay bultos sin precio, abajo de los remitos aparece el tilde <b>💲 Valorizar lo '
+  + 'sin precio</b>: cuánto darían esos bultos si se cierran a un precio, y la <b>valorización total</b>, sumando lo ya '
+  + 'cobrado (que con devoluciones con precio puede ser negativo, y entonces resta). El precio por bulto viene con el '
+  + 'promedio de lo que ya tiene precio en esa tabla (si no hay ninguno, o si con las devoluciones no da más de $ 0, con '
+  + 'el de la columna Promedio) y se cambia escribiendo. En el renglón de una familia o de un ⭐ grupo ese promedio puede '
+  + 'ser de otros productos: si lo sin precio es de varios, o el precio sale de otros, lo avisa (y si ese producto todavía '
+  + 'no tiene precio ni en esa columna ni en el Promedio, también lo dice); cada producto se valoriza aparte en su '
+  + 'renglón. Es una cuenta <b>sólo para ver</b>: no se guarda, no cambia nada del comparador y no va en la 📷 foto. El '
+  + 'tilde queda puesto para los próximos hasta que lo saques o recargues la página.</li>'
   + '<li>Las semanas van de <b>lunes a domingo</b>.</li>'
   + '<li><b>El encabezado queda fijo</b> <span class="ver">V1161</span>: al bajar, la tabla se mueve '
   + 'adentro de su recuadro y la fila con los clientes sigue arriba, para no perder de quién es cada columna.</li>'
@@ -85551,8 +85571,10 @@ function cprDet(i, j){
                 + '>' + cprPlata(r.precio, 1) + '</td><td>' + cprPlata(r.total, 1) + '</td>') + '</tr>';
     }).join('')
     + '<tr class="tot"><td class="t" colspan="' + (conCli ? 5 : 4) + '">Total</td><td>' + cprCant(c.cant) + '</td>'
-    + '<td>' + (p != null ? cprPlata(p, 1) : '—') + '</td><td>' + cprPlata(c.imp, 1) + '</td></tr></tbody></table>';
+    + '<td>' + (p != null ? cprPlata(p, 1) : '—') + '</td><td>' + cprPlata(c.imp, 1) + '</td></tr></tbody></table>'
+    + cprDetVal(c, n.tot);   // V1177: si hay bultos sin precio, cuánto darían a un precio
   eid('cpr-det-cuerpo').innerHTML = html;
+  cprDetValCuenta();
   // Lo que va en la foto (V1171): lo mismo que la tabla, ya escrito como se lee. V1176: un producto con equivalencia
   // (EQ) va SIN la EQ —los bultos del remito y su precio por bulto—, que es lo que el cliente tiene en la mano; el
   // promedio y los totales se vuelven a sumar así. Lo cobrado es lo mismo. Sin ningún renglón con EQ, lo de la tabla.
@@ -85580,6 +85602,102 @@ function cprDet(i, j){
   eid('cpr-det-solosp-lbl').style.display = hayPend ? 'inline-flex' : 'none';
   eid('cpr-det-solosp').checked = !!CPR.detSoloSp;
   eid('cpr-det-modal').classList.add('on');
+}
+
+// ── LA VALORIZACIÓN DE LO SIN PRECIO (V1177) ───────────────────────────────────
+// Pablo, 28/12/2026: «la valorización de los bultos sin cerrar precio estimada. O sea, X cliente si cierra lo que
+// debe a tanta plata y cancela a ese dinero todos los bultos pendientes, abajo debería aparecer cuánto es la
+// valorización total, solamente a modo informativo y opcional».
+// Abajo de la tabla de los remitos, si hay bultos sin precio, el tilde «💲 Valorizar lo sin precio». Con el tilde, un
+// precio por bulto y la cuenta: lo sin precio a ese precio, y la valorización total, con lo ya cobrado. El precio
+// viene con el promedio de lo que ya tiene precio en la tabla; si no hay nada, o si con las devoluciones no da más de
+// $ 0, con el de la columna Promedio de ese renglón; si tampoco, en blanco. Se cambia escribiendo y la cuenta se rehace
+// (cprDetValCuenta).
+// Es una cuenta para ver: no se guarda, no cambia nada del comparador y no va en la 📷 foto (CPR.detFoto no la
+// lleva: la foto es para el cliente). El tilde queda como se lo dejó (CPR.detValorizar), como el de «sólo los sin
+// precio»; el precio no: cada tabla trae el suyo.
+// Los bultos y el precio son los de la tabla, con la EQ y el acuerdo si los hay. En el renglón de un producto la EQ no
+// cambia la cuenta: sus bultos se dividen por lo mismo que se multiplica su precio. En el de una familia o un ⭐ grupo
+// sí, si el precio sale de otro producto: para eso está el «Ojo».
+function cprDetVal(c, tot){
+  CPR.detVal = null;
+  if (!c || !(c.sinP > 0)) return '';
+  // Un promedio que no pasa de $ 0 (devoluciones con precio que pesan más que lo vendido) no es un precio para proponer:
+  // se sigue con el de la columna Promedio. La misma regla en todos lados, así el «Ojo» dice lo que va a mostrar el
+  // renglón del producto (cprDesvio tampoco usa un Promedio así). `dev`: hay devoluciones con precio, para decirlo.
+  var pos = function(x){ var v = cprPrecio(x); return v > 0 ? v : null; };
+  var p = pos(c), pt = p == null && tot && tot !== c ? pos(tot) : null, precio = p != null ? p : pt;
+  var dev = p == null && c.rows.some(function(r){ return Number(r.precio) > 0 && Number(r.cantidad) < 0; });
+  // El precio propuesto, a centavos como los redondea la tabla (cprPlata, con Intl): Math.round o toFixed sobre el
+  // binario lo podían dejar un centavo abajo (un promedio de 35.179,075 se ve $ 35.179,08 arriba y venía 35.179,07).
+  var cent = function(v){
+    var f = cprDetVal.f || (cprDetVal.f = new Intl.NumberFormat('en-US', { useGrouping: false, maximumFractionDigits: 2 }));
+    return Number(f.format(v));
+  };
+  // De qué productos es lo sin precio, y de cuáles sale el precio que se propone (lo que tiene precio en esta tabla o, si
+  // no hay, en la columna Promedio). En el renglón de una familia o de un ⭐ grupo pueden no ser los mismos: se avisa.
+  // Cada producto se suma aparte, como en su propio renglón: con cprSumar y en el orden en que los sumó el árbol (c.rows),
+  // no en el de la tabla, que va por fecha y por nombre del cliente. Con la EQ los bultos tienen decimales: en el mismo
+  // orden la suma da justo la de su renglón, y lo que se dice de él es lo que va a mostrar ése.
+  // Un remito de 0 bultos no le da precio ni bultos sin precio, y una devolución resta, como ahí.
+  var clave = function(r){ return String(r.familia) + '\u0001' + String(r.producto); };
+  var porProd = function(rs){
+    var m = {};
+    rs.forEach(function(r){ var k = clave(r); cprSumar(m[k] || (m[k] = cprCelda()), r); m[k].nombre = String(r.familia) + ' · ' + String(r.producto); });
+    return m;
+  };
+  // Los del Promedio de este renglón se suman sólo si hacen falta: puede ser la temporada entera de la familia.
+  var prom = !tot || tot === c, todo = null, delProm = function(){ return todo || (todo = prom ? aca : porProd(tot.rows)); };
+  var aca = porProd(c.rows), de = p != null ? aca : pt != null ? delProm() : {};
+  // Una devolución sin precio también cuenta: resta de los bultos que se valorizan.
+  var ks = Object.keys(aca).filter(function(k){ return aca[k].sinP !== 0; }), uno = ks.length === 1 ? aca[ks[0]] : null;
+  var deP = Object.keys(de).filter(function(k){ return pos(de[k]) != null; }), otros = deP.some(function(k){ return ks.indexOf(k) < 0; });
+  // Lo sin precio, de un solo producto: ¿tiene precio en su renglón? Su ventana lo busca como ésta: en su columna y, si no,
+  // en su Promedio, que está adentro del de este renglón. Si no tiene, mandarlo ahí no sirve: se dice que no lo tiene ni
+  // en una ni en el otro (no «en ninguna columna»: con una devolución, otra columna puede tenerlo y el Promedio no).
+  var propio = !!uno && otros && (pos(uno) != null || pos(delProm()[ks[0]]) != null), on = !!CPR.detValorizar;
+  CPR.detVal = { sinP: c.sinP, cant: c.cant, imp: c.imp };
+  return '<div class="cpr-val">'
+    + '<label title="Cuánto darían los bultos sin precio si se cierran a un precio. Es una cuenta para ver: no se guarda">'
+    + '<input type="checkbox" id="cpr-det-val"' + (on ? ' checked' : '') + ' onchange="cprDetValorizar(this.checked)"> 💲 Valorizar lo sin precio</label>'
+    + '<div class="cpr-val-in" id="cpr-det-val-in"' + (on ? '' : ' style="display:none"') + '>'
+    // lnb-ok-readonly: en modo sólo lectura el panel bloquea los inputs, y éste no guarda nada: el visor también hace la cuenta.
+    + '<div>Los <b>' + cprCant(c.sinP) + ' bultos</b> sin precio, a $ <input type="text" inputmode="decimal" id="cpr-det-val-p" class="lnb-ok-readonly" autocomplete="off"'
+    + ' aria-label="Precio por bulto" placeholder="por bulto" value="' + (precio != null ? escH(spMontoTexto(cent(precio))) : '') + '"'
+    + ' oninput="spMontoFormatear(this); cprDetValCuenta()"> por bulto: <b id="cpr-det-val-sp">—</b></div>'
+    + '<div id="cpr-det-val-tot"></div>'
+    + '<div class="cpr-val-de">'
+    + (p != null ? 'El precio viene con el promedio de lo que ya tiene precio en esta tabla.'
+      : pt != null ? 'El precio viene con el de la columna Promedio: '
+        + (dev ? 'acá, con las devoluciones, lo que tiene precio no da un promedio que sirva.' : 'acá todavía no hay nada con precio.')
+      : dev ? 'Con las devoluciones, lo que tiene precio no da un promedio que sirva para proponer uno: escribilo.'
+      : 'Todavía no hay nada con precio para proponer uno: escribilo.')
+    + (ks.length > 1 ? ' Ojo: lo sin precio es de ' + ks.length + ' productos y se valoriza todo al mismo precio: para valorizar cada uno aparte, abrí el renglón de cada producto.'
+      : !uno || !otros ? ''
+      : ' Ojo: lo sin precio es todo de ' + escH(uno.nombre) + (propio
+        ? ' y el precio propuesto sale ' + (deP.indexOf(ks[0]) >= 0 ? 'también ' : '') + 'de otros productos: para el suyo, abrí el renglón del producto.'
+        : ', que todavía no tiene precio ' + (prom ? 'en el Promedio' : 'ni en esta columna ni en el Promedio')
+          + ', y el precio propuesto sale de otros productos.'))
+    + ' Es una cuenta para ver: no se guarda ni va en la 📷 foto.</div></div></div>';
+}
+// El tilde: muestra u oculta la cuenta (ya hecha al abrir y con cada tecla), y queda así para las próximas tablas.
+function cprDetValorizar(on){
+  CPR.detValorizar = !!on;
+  var caja = eid('cpr-det-val-in');
+  if (caja) caja.style.display = on ? '' : 'none';
+}
+// La cuenta, con el precio que está escrito: lo sin precio a ese precio, y el total con lo ya cobrado (que con
+// devoluciones con precio puede ser negativo: se nombra igual, para que el total cuadre con lo que se lee).
+function cprDetValCuenta(){
+  var d = CPR.detVal, inp = eid('cpr-det-val-p'), sp = eid('cpr-det-val-sp'), tot = eid('cpr-det-val-tot');
+  if (!d || !inp || !sp || !tot) return;
+  var v = spMontoValor(inp.value);
+  if (!(v > 0)) { sp.textContent = '—'; tot.innerHTML = 'Escribí un precio por bulto para ver la cuenta.'; return; }
+  var est = d.sinP * v;
+  sp.textContent = cprPlata(est, 1);
+  tot.innerHTML = 'Valorización total: <b>' + cprPlata(d.imp + est, 1) + '</b>, por los ' + cprCant(d.cant) + ' bultos'
+    + (d.imp > 0 ? ', con los ' + cprPlata(d.imp, 1) + ' ya cobrados.'
+      : d.imp < 0 ? ', con los ' + cprPlata(d.imp, 1) + ' ya cobrados: las devoluciones con precio restan.' : '.');
 }
 
 // V1175: qué acuerdos comerciales ya están descontados en estos remitos, uno por cliente.

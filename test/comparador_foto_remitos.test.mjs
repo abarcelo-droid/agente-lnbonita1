@@ -181,6 +181,8 @@ test('el tilde está al lado del 📷, aparece sólo si hay sin precio y recuerd
   assert.match(det, /eid\('cpr-det-solosp'\)\.checked = !!CPR\.detSoloSp;/);
 });
 
-test('el manual cuenta el tilde con su versión', () => {
+test('el manual cuenta el tilde con su versión, y que vive en memoria: queda hasta que se lo saca o se recarga la página', () => {
   assert.match(PANEL, /<span class="ver">V1172<\/span> Si hay remitos sin precio, al lado del 📷 aparece el tilde <b>sólo los sin precio<\/b>/);
+  assert.match(PANEL, /La tabla de la pantalla no cambia\. El tilde '\r?\n  \+ 'queda puesto para los próximos hasta que lo saques o recargues la página\.<\/li>'/);
+  assert.ok(!/localStorage[^\n]*detSoloSp|detSoloSp[^\n]*localStorage/.test(PANEL), 'no se guarda en el navegador');
 });
