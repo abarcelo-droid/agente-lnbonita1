@@ -73,7 +73,7 @@
 // avisa en las notas.
 
 import {
-  porCliente, referenciaEnCelda, ventanaDe, margenIndice, dispersion, pisoDeClientes, hashTexto, mediana, sumar,
+  aRedondo, cerrarSuma, cerrarSumas, porCliente, referenciaEnCelda, ventanaDe, margenIndice, dispersion, pisoDeClientes, hashTexto, mediana, sumar,
   MIN_BULTOS_COMPARABLES, MIN_CELDAS, COBERTURA_MINIMA, NIVEL_MARGEN, nivelTxt, COLOR,
   fmtNum, fmtPlata, fmtPct, fmtIndice, fmtDia, fmtFecha, corto, esc, escTip,
   escalaLineal, ticksLindos, ejeX, TABLA_ANGOSTA, lineaRef, punto, barraH, texto, anchoTexto, cortarTexto,
@@ -182,7 +182,7 @@ export function armarLotes(ctx, dentro = 'lote') {
       if (x.qP > 0) { c.tot.qP += x.qP; c.tot.imp += x.imp; c.tot.nP++; }
     }
   }
-  return { porLote, celdas, sinPartida: sinP };
+  return { porLote, celdas, sinPartida: cerrarSumas(sinP) };
 }
 
 // ── LOS TEXTOS DEL GLOBITO ──────────────────────────────────────────────────────────
@@ -195,7 +195,7 @@ function tipLote(l) {
   const t = [nombreLote(l), 'Con precio: ' + fechasTxt(l.d0, l.d1)];
   if (l.partido) t.push('El lote se vendió del ' + fechasTxt(l.loteD0, l.loteD1) + ': se compara semana por semana');
   t.push(plural(l.nP, 'cliente', 'clientes') + ' con precio · ' + plural(l.qP, 'bulto', 'bultos') + ' con precio'
-    + (l.q > l.qP ? ' · ' + fmtNum(l.q - l.qP) + ' sin precio' : ''));
+    + (cerrarSuma(l.q - l.qP) > 0 ? ' · ' + fmtNum(l.q - l.qP) + ' sin precio' : ''));
   t.push('Promedio del lote: ' + fmtPlata(l.promedio) + ' por bulto');
   // Con un solo cluster de los que se miran no hay «del que menos al que más» (ver compararLotes).
   if (l.dif != null) t.push('Del que menos pagó (' + fmtPlata(l.min) + ') al que más (' + fmtPlata(l.max) + '): ' + fmtPct(l.dif, 1));
@@ -363,11 +363,11 @@ export function compararLotes(ctx, B) {
     const promedio = e.tot.imp / e.tot.qP;
     const clientes = [], sinPrecio = [];
     for (const [k, x] of e.cli) {
-      if (!(x.qP > 0)) { sinPrecio.push({ clave: k, nombre: ctx.nombre(k), q: x.q }); continue; }
+      if (!(x.qP > 0)) { sinPrecio.push({ clave: k, nombre: ctx.nombre(k), q: cerrarSuma(x.q) }); continue; }
       const ref = refs.get(k) || null;   // null: todos los del lote con precio son suyos
-      const precio = x.imp / x.qP;
-      const p = { clave: k, nombre: ctx.nombre(k), seguido: destacado(k), q: x.q, qP: x.qP, qSin: x.qSin,
-        qRaro: x.qRaro, imp: x.imp, precio, pos: (precio / promedio - 1) * 100, ref: ref ? ref.precio : null,
+      const precio = aRedondo(x.imp / x.qP);   // V1176: dos que pagaron lo mismo, empatados (el orden y el Mín/Máx)
+      const p = { clave: k, nombre: ctx.nombre(k), seguido: destacado(k), q: cerrarSuma(x.q), qP: cerrarSuma(x.qP), qSin: cerrarSuma(x.qSin),
+        qRaro: cerrarSuma(x.qRaro), imp: x.imp, precio, pos: (precio / promedio - 1) * 100, ref: ref ? ref.precio : null,
         vsOtros: ref ? (precio / ref.precio - 1) * 100 : null, nOtros: ref ? ref.nOtros : 0 };
       if (porUnidades) p.de = x.de.map((kk) => ctx.nombreCliente(kk));
       clientes.push(p);
@@ -383,7 +383,9 @@ export function compararLotes(ctx, B) {
       if (sem < pl.ventana) pl.ventana = sem;
       o.porLote.set(c.lote, pl);
     }
-    clientes.sort((a, b) => (b.precio - a.precio) || cmp(a.clave, b.clave));
+    // V1176: los precios, con tolerancia: con una EQ que divide por un número con decimales (÷13,3333), dos que pagaron
+    // lo mismo quedan a un pelo según cómo se partieron sus remitos, y aRedondo no los junta (el precio justo no es redondo).
+    clientes.sort((a, b) => aRedondo(b.precio - a.precio, a.precio) || cmp(a.clave, b.clave));
     // El mínimo, el máximo y la diferencia del lote son ENTRE LOS PUNTOS DEL RENGLÓN: la línea gris va
     // del que menos pagó al que más, y su largo es la diferencia. Con clientes, y con clusters cuando
     // se miran todos o con «Contra» restringido, un lote que se compara tiene siempre dos o más (el de
@@ -398,7 +400,7 @@ export function compararLotes(ctx, B) {
     const max = solo ? null : clientes[0].precio, min = solo ? null : clientes[clientes.length - 1].precio;
     lotes.push({ key: c.key, lote: c.lote, partida: c.partida, item: c.item, familia: c.familia, producto: c.producto,
       env: c.env, envase: c.envase, verEnvase: c.verEnvase, ventana: c.ventana, partido: c.partido, d0: c.d0, d1: c.d1, loteD0: c.loteD0, loteD1: c.loteD1,
-      q: e.tot.q, qP: e.tot.qP, imp: e.tot.imp, nP: e.tot.nP, promedio, min, max, dif: solo ? null : (max - min) / promedio * 100,
+      q: cerrarSuma(e.tot.q), qP: cerrarSuma(e.tot.qP), imp: e.tot.imp, nP: e.tot.nP, promedio, min, max, dif: solo ? null : (max - min) / promedio * 100,
       clientes, sinPrecio, conElegido: clientes.some((x) => x.seguido) });
   }
   return { lotes, porCli };
@@ -478,10 +480,10 @@ const lote = {
       const s = pc.get(o.clave) || { q: 0, qP: 0, qSin: 0, cobPrecio: 0 };
       const porLoteCli = unidades.get(o.clave);
       const x = {
-        clave: o.clave, nombre: o.nombre, seguido: o.seguido, pagado: o.pagado, aRef: o.aRef, qComp: o.qComp,
+        clave: o.clave, nombre: o.nombre, seguido: o.seguido, pagado: o.pagado, aRef: o.aRef, qComp: cerrarSuma(o.qComp),
         nLotes: porLoteCli.length, comparaciones: o.comparaciones,
         q: s.q, qP: s.qP, qSin: s.qSin, cobPrecio: s.cobPrecio,
-        indice: o.pagado / o.aRef * 100, plata: o.pagado - o.aRef,
+        indice: aRedondo(o.pagado / o.aRef * 100), plata: aRedondo(o.pagado - o.aRef, o.aRef),
         cobertura: s.qP > 0 ? o.qComp / s.qP : 0,
         ic: margenIndice(porLoteCli, { semilla: hashTexto(o.clave), sigma: disp }),
       };
@@ -582,10 +584,10 @@ const lote = {
     // renglones trae la partida» y la nota de los bultos sin partida contaban también los suyos. Con
     // clientes, y con clusters cuando no se sacó ninguno, son todos los renglones: lo de siempre.
     const filasMir = porUnidades ? ctx.filas.filter((r) => deLoMirado(r.clave)) : ctx.filas;
-    const sinPMir = !porUnidades ? B.sinPartida : filasMir.reduce((s, r) => {
+    const sinPMir = !porUnidades ? B.sinPartida : cerrarSumas(filasMir.reduce((s, r) => {
       if (sinPartida(r.partida)) { s.filas++; s.q += r.q; if (r.conPrecio) s.qP += r.q; }
       return s;
-    }, { filas: 0, q: 0, qP: 0 });
+    }, { filas: 0, q: 0, qP: 0 }));
     const uno = (ctx.unidades || []).length === 1;
     const deEllos = uno ? 'del cluster elegido' : 'de los clusters elegidos';
     // Con clusters y «Contra: todos», UN cluster alcanza: se compara contra los clientes de afuera de él
@@ -671,7 +673,7 @@ const lote = {
       quien: q,
       resumen: {
         lotesConPrecio, lotesVarios, lotesPartidos, lotesCompartidos, comparaciones: lotes.length,
-        sinPartida: sinPMir, qPTotal, qPComp, cobertura: qPTotal > 0 ? qPComp / qPTotal : 0,
+        sinPartida: sinPMir, qPTotal, qPComp, cobertura: qPTotal > 0 ? aRedondo(qPComp / qPTotal) : 0,
         difTipica: mediana(lotes.map((l) => l.dif)),
         clientesConPrecio: conPrecioComp,
         clientesComp: clientes.length,
@@ -961,7 +963,7 @@ function tablaLotes(d, ancho) {
   for (const l of d.lotes.slice(0, MAX_LOTES_TABLA)) {
     const lineas = l.clientes.map((c) => '<div class="cpr-lote-c">' + linkCli(c.clave, c.nombre) + esc(fmtPct(c.pos, 1, true)) + '</div>').join('')
       + l.sinPrecio.map((c) => '<div class="cpr-lote-c cpr-lote-s"><span>' + esc(c.nombre) + '</span>sin precio</div>').join('');
-    const quien = (p) => l.clientes.filter((c) => c.precio === p).map((c) => c.nombre).join(', ');
+    const quien = (p) => l.clientes.filter((c) => aRedondo(c.precio - p, p) === 0).map((c) => c.nombre).join(', ');   // V1176: con tolerancia, como el orden
     // Un lote con un solo cluster de los que se miran no tiene mínimo, máximo ni diferencia (ver
     // compararLotes): una raya, y el globito dice por qué.
     const raya = { t: '—', tip: 'De los ' + q.varios + ' que se miran, sólo uno llevó este lote: va contra los clientes de afuera' };
@@ -970,7 +972,7 @@ function tablaLotes(d, ancho) {
         + (l.partido ? ' <span class="cpr-lote-s">(por semana)</span>' : '')
         + '<span class="cpr-lote-p">' + esc(productoTxt(l)) + '</span></div>' },
       { h: lineas },
-      { t: fmtNum(l.qP), tip: fmtNum(l.qP) + ' bultos con precio' + (l.q > l.qP ? ' y ' + fmtNum(l.q - l.qP) + ' sin precio' : '') },
+      { t: fmtNum(l.qP), tip: fmtNum(l.qP) + ' bultos con precio' + (cerrarSuma(l.q - l.qP) > 0 ? ' y ' + fmtNum(l.q - l.qP) + ' sin precio' : '') },
       l.dif == null ? raya : { t: fmtPlata(l.min), tip: quien(l.min) },
       l.dif == null ? raya : { t: fmtPlata(l.max), tip: quien(l.max) },
       l.dif == null ? raya : { h: '<b>' + esc(fmtPct(l.dif, 1)) + '</b>' },
@@ -1032,7 +1034,7 @@ function tablaAfuera(d, ancho) {
   const q = d.quien || QUIEN_CLIENTES;
   const filas = d.afuera.map((a) => ({ clave: a.clave, clase: 'cpr-at-afuera', celdas: [
     { h: linkCli(a.clave, a.nombre) },
-    { t: fmtNum(a.q), tip: fmtNum(a.qP) + ' con precio' + (a.q > a.qP ? ' y ' + fmtNum(a.q - a.qP) + ' sin precio' : '') },
+    { t: fmtNum(a.q), tip: fmtNum(a.qP) + ' con precio' + (cerrarSuma(a.q - a.qP) > 0 ? ' y ' + fmtNum(a.q - a.qP) + ' sin precio' : '') },
     { h: '<div class="cpr-lote-l">' + esc(a.motivo) + '</div>' },
   ] }));
   return tablaHtml({

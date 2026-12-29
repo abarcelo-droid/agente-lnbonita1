@@ -10,7 +10,8 @@
 
 import { correrHerramienta, herramienta, catalogo } from './sg_precios_herramientas.js';
 import { crearTablasParametros, kgPorItem, guardarKg, mapaKg, leerCondiciones, guardarCondiciones, CAMPOS_CONDICION,
-  acuerdosDe, aplicarAcuerdo, guardarAcuerdo } from './sg_precios_parametros.js';
+  acuerdosDe, guardarAcuerdo, prepararFilas, listaEquivalencias, guardarEquivalencia, equivalenciasDe, eqDe, factorEq,
+  ajusteBultosPorCliente, bultosConEquivalencia } from './sg_precios_parametros.js';
 import { crearTablasMcba, estadoMcba, importarMcba, leerMcba } from './sg_mcba.js';
 import { lunesDe } from './sg_precios.js';
 import {
@@ -55,8 +56,9 @@ export function leerFilas(db, { desde, hasta, articulo } = {}) {
     args.push(articulo);
   }
   // V1175: con el acuerdo comercial de cada cliente ya descontado: lo que se cobra.
-  return aplicarAcuerdo(db.prepare(`SELECT cliente, clave, remito, fecha, partida, familia, producto, envase, cantidad, precio, total
-      FROM sg_precios_remitos ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY fecha, id`).all(...args), acuerdosDe(db));
+  // V1176: y con la equivalencia de cada producto aplicada: el melón por unidad, por caja.
+  return prepararFilas(db, db.prepare(`SELECT cliente, clave, remito, fecha, partida, familia, producto, envase, cantidad, precio, total
+      FROM sg_precios_remitos ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY fecha, id`).all(...args));
 }
 
 // Lo escondido: lo que mandó el panel (el que sólo puede ver también esconde, aunque no se le
@@ -164,13 +166,29 @@ export function atenderKg(db, q = {}) {
   const por = new Map();
   for (const f of filas) {
     const item = f.familia + '|' + f.producto;
-    if (!por.has(item)) por.set(item, { item, q: 0, envases: [] });
+    if (!por.has(item)) por.set(item, { item, familia: f.familia, producto: f.producto, q: 0, envases: [] });
     const x = por.get(item);
     x.q += Number(f.q) || 0;
     x.envases.push({ envase: f.envase || '', q: Number(f.q) || 0 });
   }
   for (const x of por.values()) x.envases.sort((a, b) => b.q - a.q);
   const lista = kgPorItem(db, [...por.values()]).sort((a, b) => a.familia.localeCompare(b.familia) || (b.q - a.q));
+  // V1176: los kilos y los bultos de acá son los del REMITO (un melón, si se vende por unidad): es lo que dice la
+  // descripción y lo que se carga. Un producto con equivalencia trae además cómo queda en el comparador: sus bultos
+  // pasados (q_eq) y los kilos de ese bulto (kg_eq), que son los que el análisis usa contra el Mercado Central.
+  // La equivalencia se busca con el texto de cada renglón, no partiendo el item (un producto puede traer una barra).
+  const eqs = equivalenciasDe(db);
+  if (eqs.size) {
+    for (const x of lista) {
+      const src = por.get(x.item);
+      const e = src ? eqDe(eqs, src.familia, src.producto) : null;
+      if (!e) continue;
+      const k = factorEq(e.op, e.n);
+      x.eq = { op: e.op, n: e.n };
+      x.q_eq = Math.round(x.q / k * 1e6) / 1e6;
+      x.kg_eq = x.kg != null ? Math.round(x.kg * k * 1e6) / 1e6 : null;
+    }
+  }
   return ok({ productos: lista, faltan: lista.filter((x) => x.kg == null).length });
 }
 export function atenderGuardarKg(db, body = {}, user = null) {
@@ -182,10 +200,11 @@ export function atenderGuardarKg(db, body = {}, user = null) {
 // ── LAS CONDICIONES DE CADA CLIENTE ─────────────────────────────────────────────────
 export function atenderCondiciones(db) {
   const c = leerCondiciones(db);
-  const clientes = db.prepare(`SELECT clave,
+  // V1176: los bultos de cada cliente con la equivalencia de cada producto, como en el mapa.
+  const clientes = bultosConEquivalencia(db.prepare(`SELECT clave,
         (SELECT r2.cliente FROM sg_precios_remitos r2 WHERE r2.clave = r.clave ORDER BY r2.fecha DESC, r2.id DESC LIMIT 1) AS nombre,
         SUM(cantidad) AS bultos
-      FROM sg_precios_remitos r GROUP BY clave ORDER BY bultos DESC`).all();
+      FROM sg_precios_remitos r GROUP BY clave ORDER BY bultos DESC`).all(), ajusteBultosPorCliente(db));
   return ok({
     campos: CAMPOS_CONDICION,
     tasa_mensual_pct: c.tasaMensualPct,
@@ -241,6 +260,19 @@ function contestar(db, r, lista = listaClusters) {
 // V1175: el acuerdo comercial de un cliente, desde la ventana de clusters. Pide 'operar' (PUT).
 export function atenderGuardarAcuerdo(db, body = {}, user = null) {
   return contestar(db, guardarAcuerdo(db, { clave: body.clave, pct: body.pct }, usuarioId(user)));
+}
+
+// ── LA EQUIVALENCIA DE CADA PRODUCTO (V1176) ────────────────────────────────────────
+// Mirarlas es GET ('ver'). Ponerla, cambiarla o sacarla es UN PUT ('operar'), también sacarla —con n vacío—: un
+// DELETE o una dirección que diga «borrar» exigirNivel la lee como ANULAR, y esto es configuración.
+// Contesta la lista entera: la ventana la muestra abajo.
+export function atenderEquivalencias(db) {
+  return ok({ equivalencias: listaEquivalencias(db) });
+}
+export function atenderGuardarEquivalencia(db, body = {}, user = null) {
+  const r = guardarEquivalencia(db, { familia: body.familia, producto: body.producto, op: body.op, n: body.n }, usuarioId(user));
+  if (r.error) return mal(400, r.error);
+  return ok({ ...r, equivalencias: listaEquivalencias(db) });
 }
 export function atenderCrearCluster(db, body = {}, user = null) {
   return contestar(db, crearCluster(db, { nombre: body.nombre, claves: body.claves }, usuarioId(user)));

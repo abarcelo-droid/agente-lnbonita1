@@ -41,8 +41,10 @@ function handler(firma, db) {
   const i = RUTA.indexOf(firma), j = RUTA.indexOf('(req, res) => {', i);
   const re = /\r?\n\}\);/g; re.lastIndex = j;
   const m = re.exec(RUTA);
-  const h = new Function('db', 'acuerdosDe', 'aplicarAcuerdo', 'const FECHA = /^\\d{4}-\\d{2}-\\d{2}$/; function usuarioId(){ return 5; } return '
-    + RUTA.slice(j, m.index + m[0].length - 2) + ';')(db, PAR.acuerdosDe, PAR.aplicarAcuerdo);
+  // V1176: el mapa lee por prepararFilas (el acuerdo y la equivalencia) y GET / pasa los bultos con la equivalencia.
+  const h = new Function('db', 'acuerdosDe', 'prepararFilas', 'ajusteBultosPorCliente', 'bultosConEquivalencia',
+    'const FECHA = /^\\d{4}-\\d{2}-\\d{2}$/; function usuarioId(){ return 5; } return '
+    + RUTA.slice(j, m.index + m[0].length - 2) + ';')(db, PAR.acuerdosDe, PAR.prepararFilas, PAR.ajusteBultosPorCliente, PAR.bultosConEquivalencia);
   return (query) => {
     const res = { code: 200, body: null, status(c) { this.code = c; return this; }, json(o) { this.body = o; return this; } };
     h({ query, user: { id: 5 } }, res);
@@ -76,9 +78,11 @@ test('el mapa (/datos) y la lista de clientes (/) también lo ven descontado', (
 });
 
 test('las herramientas del análisis leen por el mismo lugar', () => {
-  // Una sola lectura de renglones para todo el análisis: la que descuenta.
+  // Una sola lectura de renglones para todo el análisis: la que descuenta (V1176: prepararFilas, que aplica el
+  // acuerdo y además la equivalencia de cada producto).
   const C = leer('src/servicios/sg_precios_consultas.js');
-  assert.match(C, /return aplicarAcuerdo\(db\.prepare\(`SELECT cliente, clave, remito/);
+  assert.match(C, /return prepararFilas\(db, db\.prepare\(`SELECT cliente, clave, remito/);
+  assert.match(leer('src/servicios/sg_precios_parametros.js'), /return aplicarEquivalencia\(aplicarAcuerdo\(filas, acuerdosDe\(db\)\), equivalenciasDe\(db\)\);/);
   assert.equal((C.match(/= leerFilas\(db,/g) || []).length, 1);
 });
 
@@ -211,7 +215,13 @@ test('el manual lo cuenta con su versión', () => {
   const S = M.slice(0, M.indexOf("'</ul>'")).replace(/'\r?\n\s*\+ '/g, '');
   for (const frase of ['con un acuerdo de 7%, un remito a $ 10.000 se ve a $ 9.300',
     'El acuerdo es <b>del cliente</b>, no del cluster', 'Se descuenta <b>en todo el comparador</b>',
-    'Vacío o 0 lo saca', '«Acuerdo (%)»', 'pasando el mouse por un precio se ve el <b>de lista</b>']) {
+    'Vacío o 0 lo saca', 'pasando el mouse por un precio se ve el <b>de lista</b>']) {
     assert.ok(S.includes(frase), 'el manual ya no dice: ' + frase);
   }
+  // V1176: decía que también se cambia en la ventana de condiciones de cada cliente, y esa ventana la abre sólo una
+  // herramienta que la pida (`necesita: ['condiciones']`), y hoy ninguna la pide. El manual no manda a donde no se llega.
+  const hs = fs.readdirSync(path.join(RAIZ, 'src/servicios')).filter((f) => /^sg_precios_h_.*\.js$/.test(f))
+    .map((f) => leer('src/servicios/' + f)).join('\n');
+  const seAbre = /necesita: \[[^\]]*'condiciones'/.test(hs);
+  assert.ok(seAbre || !/condiciones de cada cliente/.test(S), 'el manual manda a la ventana de condiciones, que ninguna herramienta abre');
 });

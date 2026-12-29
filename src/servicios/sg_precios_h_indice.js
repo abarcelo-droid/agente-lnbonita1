@@ -106,7 +106,7 @@
 //     clusters no se puede sumar como si fueran clientes distintos.
 
 import {
-  comparables, celdas, porCliente, referenciaEnCelda, dispersion, sigmaModerada, sorteador, hashTexto,
+  aRedondo, cerrarSuma, comparables, celdas, porCliente, referenciaEnCelda, dispersion, sigmaModerada, sorteador, hashTexto,
   percentil, sumar, zDe, nivelTxt, REMUESTREOS, NIVEL_MARGEN, MIN_CELDAS, MIN_VENTANAS,
   fmtNum, fmtPlata, fmtPlataCorta, fmtPct, fmtIndice,
   escalaLineal, ticksLindos, ejeX, lineaRef, barraH, texto, anchoTexto, cortarTexto, svgDoc, tablaHtml,
@@ -309,7 +309,7 @@ export function margenesJuntos(cs, { semilla = 1, sigma = {}, refR = null } = {}
       if (centro * Math.exp(-h) < lo) { lo = centro * Math.exp(-h); piso = true; }
       if (centro * Math.exp(h) > hi) { hi = centro * Math.exp(h); piso = true; }
     }
-    return { lo, hi, nivel: NIVEL_MARGEN, porVentanas: porVent, piso };
+    return { lo: aRedondo(lo), hi: aRedondo(hi), nivel: NIVEL_MARGEN, porVentanas: porVent, piso };
   };
   return {
     P: corte(vP, pP && pP.I, pP && pP.h),
@@ -501,16 +501,16 @@ const indice = {
       const refR = sinNivel ? null : refRDe(k);
       const aK = porClusters ? sumar(cs, (c) => c.qP * c.d) / sumar(cs, (c) => c.qP) : reg.a.get(k);
       const P = o.indice;
-      const L = l2 > 0 ? l1 / l2 * 100 : null;
-      const F = L != null ? Math.sqrt(P * L) : null;
-      const R = refR != null ? 100 * Math.exp(aK - refR) : null;
+      const L = l2 > 0 ? aRedondo(l1 / l2 * 100) : null;
+      const F = L != null ? aRedondo(Math.sqrt(P * L)) : null;
+      const R = refR != null ? aRedondo(100 * Math.exp(aK - refR)) : null;
       const m = margenesJuntos(cs, { semilla: hashTexto(k), sigma, refR });
       // El margen de Paasche es el de la base (el mismo de la matriz); los otros, del mismo
       // método y de los mismos sorteos.
       const margenes = { P: o.ic, L: m && m.L, F: m && m.F, R: m && m.R };
       const valores = { P, L, F, R };
       const plata = {};
-      for (const x of ['P', 'L', 'F', 'R']) plata[x] = valores[x] == null ? null : x === 'P' ? o.brecha : o.aRef * (valores[x] / 100 - 1);
+      for (const x of ['P', 'L', 'F', 'R']) plata[x] = valores[x] == null ? null : x === 'P' ? o.brecha : aRedondo(o.aRef * (valores[x] / 100 - 1), o.aRef);
       const x = LETRA[formula];
       const firme = firmeDe(margenes[x]);
       medidos.push({
@@ -556,7 +556,7 @@ const indice = {
         const cuenta = !ctx.baseRestringida || ctx.esSeguido(k);
         // Lo de los demás: el total de la base menos lo suyo que está en ella (con clusters, un
         // cliente compartido no se resta dos veces).
-        if (cuenta && cel.tot.q - (x.qB !== undefined ? x.qB : x.q) > 0) otrosSinPrecio.add(k);
+        if (cuenta && cerrarSuma(cel.tot.q - (x.qB !== undefined ? x.qB : x.q)) > 0) otrosSinPrecio.add(k);
       }
     }
     const afuera = sinFormula.map((m) => ({ clave: m.clave, nombre: m.nombre, q: m.q, qP: m.qP, qSin: m.qSin, vv: m.vv, seguido: m.seguido,
@@ -598,7 +598,7 @@ const indice = {
       ? [...pcCli.values()].filter((c) => enUnidad(c.clave) && (!ctx.baseRestringida || ctx.enBase(c.clave)))
       : mirados;
     const qPTot = sumar(miradosCli, (c) => c.qP);
-    const qSinTot = sumar(miradosCli, (c) => c.qSin);
+    const qSinTot = cerrarSuma(sumar(miradosCli, (c) => c.qSin));
     // Lo comparado: con clusters, los bultos de cada cliente en las celdas donde su cluster
     // encontró con quién (una vez aunque esté en dos clusters).
     let qComp = sumar(conIndice, (m) => m.qComp);
@@ -639,9 +639,9 @@ const indice = {
       dispersion,
       canasta: conIndice.filter((m) => m.canasta).sort((a, b) => (Math.abs(b.P - b.L) - Math.abs(a.P - a.L)) || desempate(a, b)),
       provisorios: conIndice.filter((m) => m.provisorio && !m.pocaBase).length,
-      cobertura: qPTot > 0 ? qComp / qPTot : 0, qComp, qSinTot,
+      cobertura: qPTot > 0 ? aRedondo(qComp / qPTot) : 0, qComp, qSinTot,
       // Con clusters, de los clientes (cada uno una vez), como qPTot y qSinTot.
-      qSinValor: sumar(miradosCli, (c) => c.qSinValor),
+      qSinValor: cerrarSuma(sumar(miradosCli, (c) => c.qSinValor)),
       cpd: { convergio: reg.convergio, vueltas: reg.vueltas, delta: reg.delta, grupos: gruposMirados.size,
         tamGrupo: Object.fromEntries([...reg.tamGrupo].filter(([g]) => gruposMirados.has(g))) },
       momento: ctx.momento, base: ctx.base, minOtros: ctx.minOtros,

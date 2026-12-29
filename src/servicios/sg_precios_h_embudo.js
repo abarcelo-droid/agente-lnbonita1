@@ -93,7 +93,7 @@
 // otro cluster» queda para cuando de verdad hay uno solo y no se sacó ninguno.
 
 import {
-  comparables, porCliente, sumar, fmtNum, fmtPlata, fmtPlataCorta, fmtPct, fmtIndice, escalaLineal, escalaLog,
+  aRedondo, cerrarSuma, comparables, porCliente, sumar, fmtNum, fmtPlata, fmtPlataCorta, fmtPct, fmtIndice, escalaLineal, escalaLog,
   ejeX, ejeY, lineaRef, punto, texto, ubicarEtiquetas, svgDoc, tablaHtml, kpi, resultado, COLOR,
   corto, esc, anchoTexto, unidadCelda, NIVEL_MARGEN, zDe as zNivel, MIN_CELDAS, MIN_BULTOS_COMPARABLES,
   TABLA_ANGOSTA,
@@ -123,7 +123,7 @@ const MISMO = { dia: 'un mismo día', semana: 'una misma semana', mes: 'un mismo
 const pocaTxt = (m) => 'menos de ' + MIN_CELDAS + ' ' + unidadCelda(m, MIN_CELDAS) + ' o de ' + MIN_BULTOS_COMPARABLES + ' bultos comparables';
 
 // ══ LAS CUENTAS (puras: se prueban sueltas) ═════════════════════════════════════════
-const salto = (c) => Math.log(c.precio / c.ref);
+const salto = (c) => Math.log(aRedondo(c.precio / c.ref));
 const celdaValida = (c) => c && c.precio > 0 && c.ref > 0 && c.aRef > 0 && Number.isFinite(Math.log(c.precio / c.ref));
 
 // Base efectiva (Kish) de un juego de celdas, pesadas como en el índice.
@@ -626,7 +626,7 @@ const embudo = {
 function tipEmbudo(p, V, fuera, momento) {
   const l = [p.nombre];
   if (p.nClientes != null) l.push('Cluster de ' + fmtNum(p.nClientes) + (p.nClientes === 1 ? ' cliente' : ' clientes') + ' con remitos');
-  l.push(fmtNum(p.q) + ' bultos remitidos' + (p.q > p.qP ? ' (' + fmtNum(p.qP) + ' con precio)' : ''));
+  l.push(fmtNum(p.q) + ' bultos remitidos' + (cerrarSuma(p.q - p.qP) > 0 ? ' (' + fmtNum(p.qP) + ' con precio)' : ''));
   l.push('Precio comparable: ' + fmtIndice(p.indice) + ' (' + fmtPct(p.indice - 100, 1, true) + ' contra los demás)' + (fuera ? ', fuera de escala' : ''));
   l.push('Base: ' + fmtNum(p.nef, 1) + ' (' + fmtNum(p.qComp) + ' bultos en ' + fmtNum(p.nCeldas) + ' ' + unidadCelda(momento, p.nCeldas) + ' comparados)');
   if (p.lim95) l.push('Embudo del ' + P95 + ' con esa base: de ' + fmtIndice(p.lim95.lo) + ' a ' + fmtIndice(p.lim95.hi));

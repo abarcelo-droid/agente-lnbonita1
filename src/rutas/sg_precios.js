@@ -25,7 +25,7 @@ import express from 'express';
 import db from '../servicios/db.js';
 import { validarCargaPrecios, RENGLONES_MAX } from '../servicios/sg_precios.js';
 import { crearTablasClusters } from '../servicios/sg_precios_clusters.js';
-import { crearTablasParametros, acuerdosDe, aplicarAcuerdo } from '../servicios/sg_precios_parametros.js';
+import { crearTablasParametros, acuerdosDe, prepararFilas, ajusteBultosPorCliente, bultosConEquivalencia } from '../servicios/sg_precios_parametros.js';
 
 const router = express.Router();
 
@@ -88,7 +88,7 @@ db.exec(`
 `);
 // Los clusters (V1166) los guarda el análisis; /datos los lee, así que existen también acá.
 crearTablasClusters(db);
-// V1175: el acuerdo comercial vive en las condiciones de cada cliente; el mapa lo descuenta.
+// V1175/V1176: el acuerdo de cada cliente y la equivalencia de cada producto, que el mapa aplica.
 crearTablasParametros(db);
 
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
@@ -110,7 +110,7 @@ router.get('/', requireAuth, (req, res) => {
       'SELECT * FROM sg_precios_cargas ORDER BY id DESC LIMIT 15').all();
     const periodo = db.prepare(
       'SELECT MIN(fecha) AS desde, MAX(fecha) AS hasta, COUNT(*) AS renglones FROM sg_precios_remitos').get();
-    const clientes = db.prepare(`
+    let clientes = db.prepare(`
       SELECT clave,
              (SELECT r2.cliente FROM sg_precios_remitos r2 WHERE r2.clave = r.clave
                ORDER BY r2.fecha DESC, r2.id DESC LIMIT 1) AS nombre,
@@ -128,6 +128,9 @@ router.get('/', requireAuth, (req, res) => {
       const pct = acu.get(c.clave);
       if (pct) { c.acuerdo_pct = pct; c.importe = Math.round((Number(c.importe) || 0) * (1 - pct / 100) * 100) / 100; }
     }
+    // V1176: y sus bultos como los cuenta el mapa, con la equivalencia de cada producto (el melón por unidad, en
+    // cajas). Es lo que ordena la lista y elige los de más volumen: tiene que ser el mismo volumen de las columnas.
+    clientes = bultosConEquivalencia(clientes, ajusteBultosPorCliente(db));
     const seg = uid ? db.prepare(
       'SELECT clave FROM sg_precios_seguidos WHERE usuario_id = ? ORDER BY orden, clave').all(uid) : [];
     const ocu = uid ? db.prepare(
@@ -169,11 +172,12 @@ router.get('/datos', requireAuth, (req, res) => {
       where.push('fecha <= ?'); args.push(String(q.hasta));
     }
     // V1175: con el acuerdo comercial de cada cliente ya descontado: el mapa muestra lo que se cobra.
-    const data = aplicarAcuerdo(db.prepare(`
+    // V1176: y con la equivalencia de cada producto aplicada (precio por el factor, bultos divididos).
+    const data = prepararFilas(db, db.prepare(`
       SELECT id, cliente, clave, remito, fecha, partida, familia, producto, envase, cantidad, precio, total
         FROM sg_precios_remitos
        WHERE ${where.join(' AND ')}
-       ORDER BY familia, producto, fecha, clave, remito`).all(...args), acuerdosDe(db));
+       ORDER BY familia, producto, fecha, clave, remito`).all(...args));
     res.json({ ok: true, data });
   } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
 });

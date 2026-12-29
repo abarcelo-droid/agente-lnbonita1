@@ -60,7 +60,7 @@
 // día, típicamente), hay un aviso. Con «la misma semana» casi no pasa.
 
 import {
-  celdas, comparables, porCliente, referenciaEnCelda, percentil, sumar, fmtNum, fmtPlata, fmtPlataCorta, fmtPct,
+  aRedondo, cerrarSuma, celdas, comparables, porCliente, referenciaEnCelda, percentil, sumar, fmtNum, fmtPlata, fmtPlataCorta, fmtPct,
   ventanaTxt, itemTxt, mesDe, corto, esc, escTip, texto, barraH, svgDoc, tablaHtml, kpi,
   resultado, tipCliente, anchoTexto, cortarTexto, renglones, ticksLindos, COLOR,
 } from './sg_precios_analisis.js';
@@ -114,7 +114,7 @@ function textosDe(ctx) {
 // ── LA CUENTA DE UN CLIENTE ─────────────────────────────────────────────────────────
 // Devuelve null si no se puede explicar, con el motivo en `afuera`.
 function explicarCliente(c, { qT, impT, porProd, suyas, comp, minOtros, momento, envaseDe }) {
-  const qO = qT - c.qP;
+  const qO = cerrarSuma(qT - c.qP);   // V1176: con la EQ, 0 justo y no 5,7e-14 cuando todos los de afuera no tienen precio
   const pd = (impT - c.imp) / qO;
   // La mezcla: el precio de los demás por cada producto, en todo lo mirado (una celda de
   // producto × «todo»), y cuánto pesa cada producto en él y en los demás.
@@ -155,11 +155,11 @@ function explicarCliente(c, { qT, impT, porProd, suyas, comp, minOtros, momento,
   }
   const o = comp.get(c.clave);
   const pc = c.imp / c.qP, r = R / c.qP, e = E / c.qP;
-  const mezcla = r - pd, mom = e - r, precio = pc - e;
+  const mezcla = aRedondo(r - pd, pd), mom = aRedondo(e - r, pd), precio = aRedondo(pc - e, pd);
   aportes.sort((a, b) => (Math.abs(b.aporte) - Math.abs(a.aporte)) || (a.item + '|' + a.env < b.item + '|' + b.env ? -1 : 1));
   // Lo que más empuja la mezcla para su lado, y el mes que más empuja el momento.
   const mezclaPor = Math.abs(mezcla) >= 0.5 ? aportes.find((a) => Math.sign(a.aporte) === Math.sign(mezcla)) || null : null;
-  let momentoMes = null, mejor = 0;
+  let momentoMes = null, mejor = 0.5;   // medio peso en el mes: menos es el residuo de la coma (V1176)
   if (Math.abs(mom) >= 0.5) {
     for (const [mes, v] of [...porMes.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
       if (Math.sign(v) === Math.sign(mom) && Math.abs(v) > mejor) { mejor = Math.abs(v); momentoMes = mes; }
@@ -167,7 +167,7 @@ function explicarCliente(c, { qT, impT, porProd, suyas, comp, minOtros, momento,
   }
   return {
     pc, pd, r, e,
-    dif: pc - pd, mezcla, momento: mom, precio,
+    dif: aRedondo(pc - pd, pd), mezcla, momento: mom, precio,
     sinComp: sinComp / c.qP, qSinComp: qSin,
     indice: o.indice, ic: o.ic, brecha: o.brecha, qComp: o.qComp, nCeldas: o.celdas.length, momentoCmp: o.momento,
     cobertura: o.cobertura, pocaBase: o.pocaBase, firme: o.firme, solido: o.solido,
@@ -288,7 +288,7 @@ function tipResumen(c, enMomento) {
   l.push('· Por el momento: ' + conSigno(c.momento) + (c.momentoMes ? ' — ' + momentoTxt(c) : ''));
   l.push('· Por el precio: ' + conSigno(c.precio) + (c.indice != null ? ' — ' + precioTxt(c) + ', ' + enMomento : ''));
   if (c.brecha != null) l.push((c.brecha >= 0 ? 'De más: ' : 'De menos: ') + fmtPlata(Math.abs(c.brecha)) + ' en lo que se está mirando');
-  l.push(fmtNum(c.qP) + ' bultos con precio' + (c.q > c.qP ? ' (de ' + fmtNum(c.q) + ' remitidos: lo sin precio no entra en esta cuenta)' : ''));
+  l.push(fmtNum(c.qP) + ' bultos con precio' + (cerrarSuma(c.q - c.qP) > 0 ? ' (de ' + fmtNum(c.q) + ' remitidos: lo sin precio no entra en esta cuenta)' : ''));
   if (c.pocaBase) l.push('⚠ Poca base: tomarlo con pinzas');
   else {
     if (c.provisorio) l.push('⚠ Provisorio: ' + fmtPct((1 - (c.cobPrecio || 0)) * 100) + ' de sus bultos todavía no tiene precio');
@@ -429,7 +429,7 @@ const explica = {
         afuera.push({ ...fila, motivo: c.qRaro > 0 && !c.qSin ? 'sus precios quedaron afuera por raros' : 'todo sin precio todavía' });
         continue;
       }
-      if (!(qT - c.qP > 0)) {
+      if (!(cerrarSuma(qT - c.qP) > 0)) {
         afuera.push({ ...fila, pc: c.imp / c.qP, motivo: T.cl ? 'ningún cliente de afuera del cluster tiene precio para comparar' : 'ningún otro cliente tiene precio para comparar' });
         continue;
       }
@@ -472,7 +472,7 @@ const explica = {
       parece: parece ? parece.clave : null,
       pareceMenos: pareceMenos ? pareceMenos.clave : null,
       caso: caso ? caso.clave : null,
-      sinComparar: { q: qSinComp, frac: qPExpl > 0 ? qSinComp / qPExpl : 0 },
+      sinComparar: { q: qSinComp, frac: qPExpl > 0 ? aRedondo(qSinComp / qPExpl) : 0 },
       hayRemitos: pc.size > 0,
       // V1168: con clusters entran sólo los elegidos arriba. Para el vacío: cuántos se sacaron, cuáles
       // quedaron, y si hay remitos de clientes que no están en ninguno de ellos (siguen entre «los
@@ -776,7 +776,7 @@ function vacio(d, ancho = null) {
     // ahí sirve una ventana más ancha. Si no (todo lo suyo sin precio, o nadie de afuera con precio),
     // otras fechas.
     const a = d.afuera[0];
-    const sinCruce = a.qP > 0 && d.general.qP - a.qP > 0;
+    const sinCruce = a.qP > 0 && cerrarSuma(d.general.qP - a.qP) > 0;
     titulo = 'El cluster elegido no se puede explicar';
     txt = '«' + a.nombre + '» tiene remitos, pero no se puede explicar: ' + a.motivo + '. '
       + (sinCruce ? probaCon(d.momento) : 'Probá con otras fechas') + ', o agregá arriba otro cluster.';

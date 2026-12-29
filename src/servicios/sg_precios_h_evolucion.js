@@ -82,7 +82,7 @@
 // comparar. Sí cuenta para saber si a esas semanas les falta liquidar más de la mitad.
 
 import {
-  comparables, celdas, porCliente, margenIndice, sigmaModerada, sorteador, hashTexto, percentil, sumar, mediana,
+  aRedondo, cerrarSuma, comparables, celdas, porCliente, margenIndice, sigmaModerada, sorteador, hashTexto, percentil, sumar, mediana,
   zDe, nivelTxt, REMUESTREOS, NIVEL_MARGEN, MIN_BULTOS_COMPARABLES, MIN_CELDAS, COBERTURA_MINIMA,
   ventanaDe, ventanaTxt, unidadCelda, fmtNum, fmtPlata, fmtPlataCorta, fmtPct, fmtIndice, fmtDia, fmtFecha,
   escalaLineal, ticksLindos, ejeX, ejeY, lineaRef, punto, texto, anchoTexto, cortarTexto, renglones, ubicarEtiquetas, svgDoc,
@@ -125,13 +125,13 @@ export function pendiente(us) {
   const A = sumar(us, (u) => u.aRef);
   if (!(A > 0)) return null;
   let st = 0, sy = 0;
-  for (const u of us) { st += u.aRef * u.t; sy += u.aRef * Math.log(u.imp / u.aRef); }
+  for (const u of us) { st += u.aRef * u.t; sy += u.aRef * Math.log(aRedondo(u.imp / u.aRef)); }
   const tm = st / A, ym = sy / A;
   let sxx = 0, sxy = 0, s2 = 0;
   for (const u of us) {
     const dt = u.t - tm;
     sxx += u.aRef * dt * dt;
-    sxy += u.aRef * dt * (Math.log(u.imp / u.aRef) - ym);
+    sxy += u.aRef * dt * (Math.log(aRedondo(u.imp / u.aRef)) - ym);
     s2 += u.aRef * u.aRef * dt * dt;
   }
   if (!(sxx > A * 1e-9)) return null;
@@ -168,7 +168,7 @@ export function margenTendencia(us, { semilla = 1, sPool = null } = {}) {
 // cada lado (I·σ/√n, con σ el vaivén semanal del cliente completado con el de la cartera y n la
 // base efectiva de cada lado), sumado como se suman dos cosas que no dependen una de la otra.
 export function margenCaida(rec, ant, { semilla = 1, sPool = null, todas = null } = {}) {
-  const ind = (xs) => 100 * sumar(xs, (u) => u.imp) / sumar(xs, (u) => u.aRef);
+  const ind = (xs) => aRedondo(100 * sumar(xs, (u) => u.imp) / sumar(xs, (u) => u.aRef));
   if (!rec.length || !ant.length) return null;
   const Ir = ind(rec), Ia = ind(ant), d = Ir - Ia;
   const rnd = sorteador(semilla), vals = [];
@@ -177,7 +177,7 @@ export function margenCaida(rec, ant, { semilla = 1, sPool = null, todas = null 
     let r1 = 0, r2 = 0, a1 = 0, a2 = 0;
     for (let i = 0; i < kr; i++) { const u = rec[(rnd() * kr) | 0]; r1 += u.imp; r2 += u.aRef; }
     for (let i = 0; i < ka; i++) { const u = ant[(rnd() * ka) | 0]; a1 += u.imp; a2 += u.aRef; }
-    if (r2 > 0 && a2 > 0) vals.push(100 * r1 / r2 - 100 * a1 / a2);
+    if (r2 > 0 && a2 > 0) vals.push(aRedondo(100 * r1 / r2) - aRedondo(100 * a1 / a2));
   }
   if (vals.length < REMUESTREOS / 2) return null;
   vals.sort((x, y) => x - y);
@@ -286,7 +286,8 @@ function analizar(ctx, op = {}) {
       const x = porSem.get(clave + '|' + lunes[i]);
       if (x) { q += x.q; qCon += x.qCon; qSin += x.qSin; }
     }
-    return { q, qCon, qSin, sinLiquidar: q > 0 && qSin / q > 1 - COBERTURA_MINIMA };
+    q = cerrarSuma(q); qCon = cerrarSuma(qCon); qSin = cerrarSuma(qSin);
+    return { q, qCon, qSin, sinLiquidar: q > 0 && aRedondo(qSin / q) > 1 - COBERTURA_MINIMA };
   };
   const sPool = comp.dispersion && comp.dispersion.ventanas;
 
@@ -307,7 +308,7 @@ function analizar(ctx, op = {}) {
     }
     const sems = [...m.values()].sort((a, b) => a.i - b.i);
     let acc = 0;
-    for (const u of sems) { u.brecha = u.imp - u.aRef; acc += u.brecha; u.acumulado = acc; }
+    for (const u of sems) { u.indice = aRedondo(100 * u.imp / u.aRef); u.brecha = aRedondo(u.imp - u.aRef, u.aRef); acc += u.brecha; u.acumulado = acc; }
 
     // ── los puntos: la semana sola o juntando las 3 anteriores ──
     const puntos = sems.map((u) => {
@@ -316,12 +317,12 @@ function analizar(ctx, op = {}) {
       const rem = new Set(), ref = new Set();
       for (const v of vs) { for (const x of v.rem) rem.add(x); for (const x of v.ref) ref.add(x); }
       const cob = cobDe(o.clave, u.i - juntas + 1, u.i);
-      const poca = qComp < MIN_BULTOS_COMPARABLES, unRemito = rem.size < MIN_REMITOS;
+      const poca = cerrarSuma(qComp) < MIN_BULTOS_COMPARABLES, unRemito = rem.size < MIN_REMITOS;
       return {
         i: u.i, lunes: u.lunes, desde: vs[0].lunes, nSem: vs.length,
-        indice: 100 * imp / aRef, imp, aRef, qComp, nProd: sumar(vs, (v) => v.nProd), nRem: rem.size, nRef: ref.size,
+        indice: aRedondo(100 * imp / aRef), imp, aRef, qComp, nProd: sumar(vs, (v) => v.nProd), nRem: rem.size, nRef: ref.size,
         q: cob.q, qCon: cob.qCon, poca, unRemito, sinLiquidar: cob.sinLiquidar, hueco: poca || unRemito || cob.sinLiquidar,
-        semana: { indice: 100 * u.imp / u.aRef, brecha: u.brecha, qComp: u.qComp }, acumulado: u.acumulado,
+        semana: { indice: u.indice, brecha: u.brecha, qComp: u.qComp }, acumulado: u.acumulado,
       };
     });
 
@@ -337,7 +338,7 @@ function analizar(ctx, op = {}) {
 
     // ── las últimas 4 semanas contra lo de antes ──
     const rec = us.filter((u) => u.t >= corte), ant = us.filter((u) => u.t < corte);
-    const ind = (xs) => (xs.length ? 100 * sumar(xs, (u) => u.imp) / sumar(xs, (u) => u.aRef) : null);
+    const ind = (xs) => (xs.length ? aRedondo(100 * sumar(xs, (u) => u.imp) / sumar(xs, (u) => u.aRef)) : null);
     const plataReciente = sumar(sems.filter((u) => u.i >= corte), (u) => u.brecha);
     let caida = null;
     if (rec.length && ant.length >= MIN_SEMANAS_ANTES) {
@@ -346,7 +347,7 @@ function analizar(ctx, op = {}) {
         const qRec = sumar(sems.filter((u) => u.i >= corte), (u) => u.qComp);
         const cob = cobDe(o.clave, corte, n - 1);
         const firme = mc.lo > 0 || mc.hi < 0;
-        const conBase = qRec >= MIN_BULTOS_COMPARABLES;
+        const conBase = cerrarSuma(qRec) >= MIN_BULTOS_COMPARABLES;
         caida = { ...mc, firme, conBase, sinLiquidar: cob.sinLiquidar,
           alerta: mc.d < -CAIDA && mc.hi < 0 && conBase && !cob.sinLiquidar && !o.provisorio };
       }
@@ -356,15 +357,15 @@ function analizar(ctx, op = {}) {
     let racha = null;
     const ult = sems.slice(-SEMANAS_SEGUIDAS);
     if (ult.length === SEMANAS_SEGUIDAS && ult.every((u, j) => j === 0 || u.i === ult[j - 1].i + 1)
-      && ult[ult.length - 1].i >= corte && ult.every((u) => 100 * u.imp / u.aRef < BANDA.lo)) {
+      && ult[ult.length - 1].i >= corte && ult.every((u) => u.indice < BANDA.lo)) {
       const cs = ult.flatMap((u) => u.celdas);
       const ic = margenIndice(cs, { semilla: hashTexto(o.clave), sigma: comp.dispersion });
       const qComp = sumar(ult, (u) => u.qComp);
       const cob = cobDe(o.clave, ult[0].i, ult[ult.length - 1].i);
       const firme = !!(ic && ic.hi < 100);
-      const conBase = qComp >= MIN_BULTOS_COMPARABLES && cs.length >= MIN_CELDAS;
-      racha = { desde: ult[0].lunes, hasta: ult[ult.length - 1].lunes, indices: ult.map((u) => 100 * u.imp / u.aRef),
-        indice: 100 * sumar(ult, (u) => u.imp) / sumar(ult, (u) => u.aRef), ic, qComp, firme, conBase, sinLiquidar: cob.sinLiquidar,
+      const conBase = cerrarSuma(qComp) >= MIN_BULTOS_COMPARABLES && cs.length >= MIN_CELDAS;
+      racha = { desde: ult[0].lunes, hasta: ult[ult.length - 1].lunes, indices: ult.map((u) => u.indice),
+        indice: aRedondo(100 * sumar(ult, (u) => u.imp) / sumar(ult, (u) => u.aRef)), ic, qComp, firme, conBase, sinLiquidar: cob.sinLiquidar,
         alerta: firme && conBase && !cob.sinLiquidar };
     }
 
@@ -385,7 +386,7 @@ function analizar(ctx, op = {}) {
         momento: 'semana', cobertura: o.cobertura, cobPrecio: o.cobPrecio, pocaBase: o.pocaBase, provisorio: o.provisorio, firme: o.firme,
         ...(porUnidades && s.nClientes != null ? { nClientes: s.nClientes } : {}) },
       vv: s.vv || 0,
-      semanas: sems.map((u) => ({ i: u.i, lunes: u.lunes, indice: 100 * u.imp / u.aRef, imp: u.imp, aRef: u.aRef, qComp: u.qComp,
+      semanas: sems.map((u) => ({ i: u.i, lunes: u.lunes, indice: u.indice, imp: u.imp, aRef: u.aRef, qComp: u.qComp,
         nProd: u.nProd, nRem: u.rem.size, nRef: u.ref.size, brecha: u.brecha, acumulado: u.acumulado })),
       puntos, tendencia, caida, racha,
       reciente: ind(rec), antes: ind(ant), nRecientes: rec.length,
@@ -433,7 +434,7 @@ function analizar(ctx, op = {}) {
   for (const cel of C.values()) {
     for (const [k, x] of cel.cli) {
       if (!(x.qP > 0) || medidos.has(k)) continue;
-      if (entra(k) && cel.tot.q - (x.qB != null ? x.qB : x.q) > 0) otrosSinPrecio.add(k);
+      if (entra(k) && cerrarSuma(cel.tot.q - (x.qB != null ? x.qB : x.q)) > 0) otrosSinPrecio.add(k);
     }
   }
   const afuera = [];

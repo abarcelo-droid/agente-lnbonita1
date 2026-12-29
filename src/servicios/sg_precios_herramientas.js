@@ -161,6 +161,9 @@ export function correrHerramienta(id, filas, pedido = {}, { ancho = 900, fuentes
     momento: ctx.momento, base: ctx.basePedida, unidad: ctx.unidad,
     periodo: { desde: ctx.desde, hasta: ctx.hasta },
     familias: ctx.familias, productos: ctx.productos,
+    // V1176: los productos con equivalencia de lo que se mira ([{ familia, producto, op, n }]): sus precios y
+    // bultos vienen pasados, y la pantalla lo dice arriba de cualquier herramienta.
+    eqs: ctx.eqs || [],
     // Va en la cabeza para que lo traigan todas las salidas, también la que no corre nada.
     articulo: ctx.articulo, articuloNoExiste: ctx.articuloNoExiste,
   };

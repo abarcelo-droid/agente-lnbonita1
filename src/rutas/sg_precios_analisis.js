@@ -25,13 +25,16 @@
 // misma razón. Un producto viaja como { familia, producto }, el texto tal cual de los renglones.
 // El análisis los usa con &articulo=<id> en GET / (sólo los productos de ese grupo). Lo clava
 // test/sg_precios_articulos.test.mjs, también con exigirNivel de verdad.
+//
+// LA EQUIVALENCIA DE UN PRODUCTO (V1176): GET /equivalencias ('ver') y PUT /equivalencia ('operar'), también para
+// sacarla (n vacío): ni DELETE ni «borrar», por lo mismo. La aplica prepararFilas a cada renglón que se lee.
 import express from 'express';
 import db from '../servicios/db.js';
 import {
   crearTablasAnalisis, atenderCatalogo, atenderAnalisis, atenderKg, atenderGuardarKg,
   atenderCondiciones, atenderGuardarCondiciones, atenderMcbaEstado, atenderMcbaImportar,
   atenderClusters, atenderCrearCluster, atenderRenombrarCluster, atenderBorrarCluster,
-  atenderPonerCliente, atenderSacarCliente, atenderGuardarAcuerdo,
+  atenderPonerCliente, atenderSacarCliente, atenderGuardarAcuerdo, atenderEquivalencias, atenderGuardarEquivalencia,
   atenderArticulos, atenderCrearArticulo, atenderRenombrarArticulo, atenderBorrarArticulo,
   atenderPonerProducto, atenderSacarProducto,
 } from '../servicios/sg_precios_consultas.js';
@@ -64,6 +67,8 @@ router.put('/kg', requireAuth, (req, res) => mandar(res, () => atenderGuardarKg(
 router.get('/condiciones', requireAuth, (req, res) => mandar(res, () => atenderCondiciones(db)));
 router.put('/condiciones', requireAuth, (req, res) => mandar(res, () => atenderGuardarCondiciones(db, req.body || {}, req.user)));
 router.put('/acuerdo', requireAuth, (req, res) => mandar(res, () => atenderGuardarAcuerdo(db, req.body || {}, req.user)));
+router.get('/equivalencias', requireAuth, (req, res) => mandar(res, () => atenderEquivalencias(db)));
+router.put('/equivalencia', requireAuth, (req, res) => mandar(res, () => atenderGuardarEquivalencia(db, req.body || {}, req.user)));
 router.get('/clusters', requireAuth, (req, res) => mandar(res, () => atenderClusters(db)));
 router.post('/clusters', requireAuth, (req, res) => mandar(res, () => atenderCrearCluster(db, req.body || {}, req.user)));
 router.put('/clusters/:id', requireAuth, (req, res) => mandar(res, () => atenderRenombrarCluster(db, req.params.id, req.body || {})));

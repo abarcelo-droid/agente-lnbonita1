@@ -75,7 +75,7 @@
 //     mano, en cambio, sigue como siempre: el volumen y las clases cuentan a todos.
 
 import {
-  comparables, porCliente, valorDeBulto, kgDeFila, celdas, margenIndice, hashTexto, ventanaDe, sumar,
+  aRedondo, cerrarSuma, cerrarSumas, comparables, porCliente, valorDeBulto, kgDeFila, celdas, margenIndice, hashTexto, ventanaDe, sumar,
   fmtNum, fmtPlata, fmtPlataCorta, fmtPct, fmtIndice, fmtFecha, esc, escTip, COLOR, colorDesvio,
   escalaLineal, ejeX, lineaRef, punto, barraH, texto, anchoTexto, cortarTexto, svgDoc, tablaHtml,
   TABLA_ANGOSTA, kpi, resultado, sinDatos, tipCliente, unidadCelda, NIVEL_MARGEN, nivelTxt,
@@ -228,10 +228,11 @@ export function indicesDeClase(ctx, clase, disp = null) {
       const c = pc.get(k);
       if (c) { o.q += c.q; o.qP += c.qP; }
     }
+    cerrarSumas(o);
     o.momento = ctx.momento;
-    o.indice = o.aRef > 0 ? o.pagado / o.aRef * 100 : null;
-    o.brecha = o.aRef > 0 ? o.pagado - o.aRef : null;
-    o.cobPrecio = o.q > 0 ? o.qP / o.q : 0;
+    o.indice = o.aRef > 0 ? aRedondo(o.pagado / o.aRef * 100) : null;
+    o.brecha = o.aRef > 0 ? aRedondo(o.pagado - o.aRef, o.aRef) : null;
+    o.cobPrecio = o.q > 0 ? aRedondo(o.qP / o.q) : 0;
     o.cobertura = o.qP > 0 ? o.qComp / o.qP : 0;
     o.ic = o.indice == null ? null : margenIndice(o.cs, { semilla: hashTexto('pareto|clase ' + K), sigma: disp });
     o.pocaBase = o.qComp < MIN_BULTOS_COMPARABLES || o.cs.length < MIN_CELDAS;
@@ -260,10 +261,10 @@ function porGrupo(ctx, eje, dim, claseTotal, enEscalera = () => true) {
   }
   const lista = [];
   for (const [g, porCli] of m) {
-    const orden = [...porCli.entries()].filter(([, v]) => v > 0)
+    const orden = [...porCli.entries()].map(([k, v]) => [k, cerrarSuma(v)]).filter(([, v]) => v > 0)
       .sort((a, b) => (b[1] - a[1]) || cmpTxt(ctx.nombre(a[0]), ctx.nombre(b[0])) || cmpTxt(a[0], b[0]));
     const xs = orden.map(([, v]) => v);
-    const tot = sumar(xs);
+    const tot = cerrarSuma(sumar(xs));   // V1176: el total de la familia, cerrado: a igual volumen redondo va por nombre
     const cA = corteVolumen(xs, 'pareto'), cB = corteAcumulado(xs, CORTE_B);
     const letras = new Map(orden.map(([k, v]) => [k, claseDe(v, cA, cB)]));
     const nA = orden.filter(([k]) => letras.get(k) === 'A').length;
@@ -433,7 +434,7 @@ const pareto = {
       familias: new Set(filasEsc.map((r) => r.familia)).size,
       productos: new Set(filasEsc.map((r) => r.item)).size,
       nFilas: filasEsc.length, desde: ctx.desde, hasta: ctx.hasta, semanasTot,
-      qTot: sumar(todos, (c) => c.q), qSinKg: sumar(todos, (c) => c.qSinKg), qSinValor: sumar(todos, (c) => c.qSinValor),
+      qTot: cerrarSuma(sumar(todos, (c) => c.q)), qSinKg: cerrarSuma(sumar(todos, (c) => c.qSinKg)), qSinValor: cerrarSuma(sumar(todos, (c) => c.qSinValor)),
     };
   },
 
@@ -505,7 +506,7 @@ function tipDe(d, c, E) {
   if (c.o && c.o.indice != null && c.estado !== 'noEleg') return tipCliente(c.o, extra);
   // Un cluster dice cuántos clientes junta (lo mismo que tipCliente cuando hay índice).
   const cuantos = c.nClientes != null ? ['Cluster de ' + plural(c.nClientes, 'cliente', 'clientes') + ' con remitos'] : [];
-  return [c.nombre, ...cuantos, fmtNum(c.q) + ' bultos remitidos' + (c.q > c.qP ? ' (' + fmtNum(c.qP) + ' con precio)' : ''), ...extra,
+  return [c.nombre, ...cuantos, fmtNum(c.q) + ' bultos remitidos' + (cerrarSuma(c.q - c.qP) > 0 ? ' (' + fmtNum(c.qP) + ' con precio)' : ''), ...extra,
     'Sin precio comparable: ' + c.motivo].join('\n');
 }
 // El porcentaje al lado de la barra: a la derecha si entra; si no, a la izquierda; si tampoco,

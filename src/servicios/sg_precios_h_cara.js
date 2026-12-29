@@ -89,7 +89,7 @@
 // Con clusters, desde la V1168 «Contra» no cambia quiénes van: los elegidos arriba, siempre.
 
 import {
-  celdas, comparables, porCliente, ventanaDe, margenIndice, dispersion, pisoDeClientes, hashTexto,
+  aRedondo, cerrarSuma, celdas, comparables, porCliente, ventanaDe, margenIndice, dispersion, pisoDeClientes, hashTexto,
   MIN_BULTOS_COMPARABLES, MIN_CELDAS, COBERTURA_MINIMA, NIVEL_MARGEN, nivelTxt, unidadCelda,
   fmtNum, fmtPct, itemTxt, corto, esc, escTip, texto, svgDoc, tablaHtml, kpi, resultado, sinDatos,
   tipCliente, colorDesvio, COLOR, anchoTexto, cortarTexto,
@@ -242,11 +242,11 @@ function cerrar(o, disp, provisorio) {
   }
   const n = o.cs.length;
   const ic = margenIndice(o.cs, { semilla: hashTexto(o.a + '|' + o.b), sigma: disp });
-  const pocaBase = n < MIN_CELDAS || w < MIN_BULTOS_COMPARABLES;
+  const pocaBase = n < MIN_CELDAS || cerrarSuma(w) < MIN_BULTOS_COMPARABLES;
   const firme = !!(ic && (ic.lo > 100 || ic.hi < 100));
   return {
     a: o.a, b: o.b, sA, sB, w, n, ic, pocaBase, firme, provisorio, solido: !pocaBase && firme && !provisorio,
-    items: [...items.values()].sort((x, y) => (y.w - x.w) || (x.item < y.item ? -1 : 1)),
+    items: [...items.values()].map((it) => ({ ...it, w: cerrarSuma(it.w) })).sort((x, y) => (y.w - x.w) || (x.item < y.item ? -1 : 1)),   // V1176: cerrados
   };
 }
 
@@ -277,11 +277,11 @@ function elegir(ctx, pc) {
 function visto(par, desdeA) {
   const s1 = desdeA ? par.sA : par.sB, s2 = desdeA ? par.sB : par.sA;
   return {
-    rel: s2 > 0 ? s1 / s2 * 100 : null,
+    rel: s2 > 0 ? aRedondo(s1 / s2 * 100) : null,
     // El margen al revés es el inverso (10.000 / …): lo de abajo pasa arriba. Conserva nivel,
     // porVentanas y piso, que dicen cómo se armó.
     ic: !par.ic ? null : desdeA ? { ...par.ic } : { ...par.ic, lo: 10000 / par.ic.hi, hi: 10000 / par.ic.lo },
-    items: par.items.map((it) => ({ item: it.item, n: it.n, w: it.w, rel: (desdeA ? it.sA / it.sB : it.sB / it.sA) * 100 })),
+    items: par.items.map((it) => ({ item: it.item, n: it.n, w: it.w, rel: aRedondo((desdeA ? it.sA / it.sB : it.sB / it.sA) * 100) })),
   };
 }
 
@@ -377,9 +377,10 @@ const cara = {
         if (p.pocaBase) { A.pocas++; B.pocas++; continue; }
         const [x, y] = p.a === A.clave ? [A, B] : [B, A];   // x es el «a» del par
         x.conBase++; y.conBase++;
-        if (p.sA > p.sB) { x.gana++; y.pierde++; if (p.solido) { x.firmesGana++; y.firmesPierde++; } }
-        else if (p.sA < p.sB) { y.gana++; x.pierde++; if (p.solido) { y.firmesGana++; x.firmesPierde++; } }
-        const l = Math.log(p.sA / p.sB);
+        const dif = aRedondo(p.sA - p.sB, p.sB);   // 0 justo si pagaron lo mismo (V1176)
+        if (dif > 0) { x.gana++; y.pierde++; if (p.solido) { x.firmesGana++; y.firmesPierde++; } }
+        else if (dif < 0) { y.gana++; x.pierde++; if (p.solido) { y.firmesGana++; x.firmesPierde++; } }
+        const l = Math.log(aRedondo(p.sA / p.sB));
         x._logs.push(l); y._logs.push(-l);
       }
     }

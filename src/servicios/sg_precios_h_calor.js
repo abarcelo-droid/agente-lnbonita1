@@ -54,7 +54,7 @@
 // roja ENTERA: en cada semana, el que más paga siempre paga más que el promedio de los demás.
 
 import {
-  comparables, porCliente, valorDeBulto, ventanaDe, ventanaTxt, margenIndice, hashTexto, MIN_CELDAS,
+  aRedondo, cerrarSuma, cerrarSumas, comparables, porCliente, valorDeBulto, ventanaDe, ventanaTxt, margenIndice, hashTexto, MIN_CELDAS,
   NIVEL_MARGEN, nivelTxt, COBERTURA_MINIMA, anchoTexto, cortarTexto, renglones,
   fmtNum, fmtPlata, fmtPct, fmtIndice, fmtDia, colorDesvio, COLOR, esc, escTip, texto, svgDoc,
   tablaHtml, kpi, resultado, sinDatos, tipCliente, corto,
@@ -143,10 +143,10 @@ function casillero(x, y, semilla, sigma) {
   if (y && y.aRef > 0) {
     // El margen, el MISMO del índice general: semanas enteras, piso de la cartera, 95%, semilla fija.
     const ic = y.celdas.length >= MIN_CELDAS ? margenIndice(y.celdas, { semilla: hashTexto(semilla), sigma }) : null;
-    const provisorio = x.qP / x.q < COBERTURA_MINIMA;
+    const provisorio = aRedondo(x.qP / x.q) < COBERTURA_MINIMA;
     const duda = y.qComp < MIN_BULTOS_CASILLERO ? 'base' : provisorio ? 'provisorio' : '';
     return { ...rem, estado: duda ? 'poca' : 'medido', duda, provisorio, qComp: y.qComp,
-      imp: y.imp, aRef: y.aRef, indice: y.imp / y.aRef * 100, brecha: y.imp - y.aRef,
+      imp: y.imp, aRef: y.aRef, indice: aRedondo(y.imp / y.aRef * 100), brecha: aRedondo(y.imp - y.aRef, y.aRef),
       ventanas: y.ventanas.size, nCeldas: y.celdas.length, ic, firme: !!(ic && (ic.lo > 100 || ic.hi < 100)) };
   }
   return { ...rem, estado: x.qP > 0 ? 'sinref' : 'sinprecio', qComp: 0 };
@@ -263,6 +263,8 @@ const calor = {
         if (r.conPrecio) x.qP += r.q; else if (r.raro) x.qRaro += r.q; else x.qSin += r.q;
       }
     }
+    for (const c of cols.values()) cerrarSumas(c);
+    for (const m of rem.values()) for (const x of m.values()) cerrarSumas(x);
 
     // 2) Lo comparable: las celdas de comparables() (producto × momento, contra los demás sin
     //    él), sumadas por columna. Nada se recalcula: la referencia de cada celda es la de la base.
@@ -277,6 +279,7 @@ const calor = {
         if (!y) { y = { imp: 0, aRef: 0, qComp: 0, celdas: [], ventanas: new Set() }; m.set(k, y); }
         y.imp += c.imp; y.aRef += c.aRef; y.qComp += c.qP; y.celdas.push(c); y.ventanas.add(c.ventana);
       }
+      for (const y of m.values()) y.qComp = cerrarSuma(y.qComp);
       comparado.set(o.clave, m);
     }
 
@@ -602,7 +605,7 @@ function tipCasillero(cl, col, cs, d) {
     l.push('Comparable: ' + fmtNum(cs.qComp) + ' bultos' + (vn ? ' en ' + cs.ventanas + ' ' + (cs.ventanas === 1 ? vn[0] : vn[1]) : ''));
     l.push((cs.brecha >= 0 ? 'Pagó de más: ' : 'Pagó de menos: ') + fmtPlata(Math.abs(cs.brecha)));
     if (cs.qSin > 0) l.push('Además llevó ' + fmtNum(cs.qSin) + ' bultos sin precio todavía (no cuentan en el precio)');
-    if (cs.qP > cs.qComp) l.push(fmtNum(cs.qP - cs.qComp) + ' bultos con precio no tuvieron con quién compararse');
+    if (cerrarSuma(cs.qP - cs.qComp) > 0) l.push(fmtNum(cs.qP - cs.qComp) + ' bultos con precio no tuvieron con quién compararse');
     if (cs.duda === 'base') l.push('⚠ Poca base: menos de ' + MIN_BULTOS_CASILLERO + ' bultos para comparar. No decidir con esto.');
     else if (cs.duda === 'provisorio') l.push('⚠ Provisorio: ' + fmtPct((1 - cs.qP / cs.q) * 100) + ' de lo que llevó todavía no tiene precio. No decidir con esto.');
   }
