@@ -62,7 +62,7 @@
 // primero no tiene por qué parecerse a lo que falta (se dibuja hueco y se dice).
 
 import { lunesDe } from './sg_precios.js';
-import { kgDeTexto } from './sg_precios_parametros.js';
+import { kgDeTexto, factorEq } from './sg_precios_parametros.js';
 
 export const MIN_BULTOS_COMPARABLES = 20;   // menos que esto, «poca base»
 export const MIN_CELDAS = 3;                // menos celdas que esto, no hay margen posible
@@ -192,6 +192,12 @@ export function normalizarFila(r) {
     conPrecio,
     imp: conPrecio ? (total > 0 ? total : precio * q) : 0,
     precio,
+    // V1176: la equivalencia del producto (aplicarEquivalencia ya pasó q y el precio a la unidad de comparar): por
+    // cuánto se multiplicó el precio (1 sin equivalencia). Los kilos de un bulto del remito se multiplican por
+    // eso (kgDeFila), y la cabeza de cada herramienta dice qué productos la tienen.
+    eq: Number(r && r.eq_n) > 0 ? factorEq(r.eq_op, r.eq_n) : 1,
+    eqOp: r && r.eq_op ? (r.eq_op === '/' ? '/' : 'x') : null,
+    eqN: Number(r && r.eq_n) > 0 ? Number(r.eq_n) : null,
   };
 }
 
@@ -299,7 +305,7 @@ export function armarContexto(filasCrudas, opc = {}) {
   const segSet = new Set(seguidos0);
   const minOtros = Math.max(1, Math.min(10, Math.floor(Number(opc.minOtros) || 1)));
   const nombres = new Map(), ultimaVez = new Map();
-  const fam = new Map(), prod = new Map();
+  const fam = new Map(), prod = new Map(), eqVistas = new Map();
   const filas = [];
   let desde = null, hasta = null;
   for (const r0 of filasCrudas || []) {
@@ -317,6 +323,9 @@ export function armarContexto(filasCrudas, opc = {}) {
       ultimaVez.set(r.clave, r.fecha); nombres.set(r.clave, r.nombre);
     }
     fam.set(r.familia, (fam.get(r.familia) || 0) + r.q);
+    // V1176: los productos con equivalencia de lo que se mira (sin lo escondido, adentro del grupo), de todas las
+    // familias: la pantalla dice cuáles son y los marca en el desplegable de productos.
+    if (r.eqOp && !eqVistas.has(r.item)) eqVistas.set(r.item, { familia: r.familia, producto: r.producto, op: r.eqOp, n: r.eqN });
     if (opc.familia && r.familia !== opc.familia) continue;
     prod.set(r.producto, (prod.get(r.producto) || 0) + r.q);
     if (opc.producto && r.producto !== opc.producto) continue;
@@ -324,7 +333,8 @@ export function armarContexto(filasCrudas, opc = {}) {
     if (!desde || r.fecha < desde) desde = r.fecha;
     if (!hasta || r.fecha > hasta) hasta = r.fecha;
   }
-  const lista = (m) => [...m.entries()].sort((a, b) => (b[1] - a[1]) || a[0].localeCompare(b[0]))
+  // V1176: los bultos, cerrados: a igual volumen redondo decide el nombre, no el resto de la EQ.
+  const lista = (m) => [...m.entries()].map(([v, n]) => [v, cerrarSuma(n)]).sort((a, b) => (b[1] - a[1]) || a[0].localeCompare(b[0]))
     .map(([v, n]) => ({ v, n }));
   // El grupo que se mira: cuántos productos tiene y cuántos aparecen en lo que se mira.
   let articulo = null;
@@ -475,6 +485,8 @@ export function armarContexto(filasCrudas, opc = {}) {
     desde, hasta,
     familias: lista(fam),
     productos: opc.familia ? lista(prod) : [],
+    eqs: [...eqVistas.values()].sort((a, b) => (a.familia < b.familia ? -1 : a.familia > b.familia ? 1 : 0)
+      || (a.producto < b.producto ? -1 : a.producto > b.producto ? 1 : 0)),
     seguidos,
     esSeguido,
     nombre,
@@ -626,7 +638,9 @@ export function apartarRaros(filas) {
     const med = mediana(rs.map((x) => x.imp / x.q));
     for (const r of rs) {
       const p = r.imp / r.q;
-      if (med > 0 && (p > med * RARO_VECES || p < med / RARO_VECES)) fuera.push({ r, med, p });
+      // V1176: el justo queda adentro, con un margen relativo: con la EQ, el precio por bulto pasado (lo cobrado dividido por
+      // cantidad / k) cae un pelo arriba del triple o abajo del tercio según cómo se partieron los remitos.
+      if (med > 0 && (p > med * RARO_VECES * (1 + 1e-12) || p < med / RARO_VECES * (1 - 1e-12))) fuera.push({ r, med, p });
     }
   }
   for (const { r, med, p } of fuera) {
@@ -705,7 +719,8 @@ export function porCliente(ctx) {
     for (const c of m.values()) {
       c.remitos = c._rem.size; c.dias = c._dias.size; c.items = c._items.size;
       c.precioMedio = c.qP > 0 ? c.imp / c.qP : null;
-      c.cobPrecio = c.q > 0 ? c.qP / c.q : 0;
+      cerrarSumas(c);
+      c.cobPrecio = c.q > 0 ? aRedondo(c.qP / c.q) : 0;
       if (porUnidades) { c.nClientes = c._cli.size; delete c._cli; }
       delete c._rem; delete c._dias; delete c._items;
     }
@@ -721,17 +736,26 @@ export const porUnidad = porCliente;
 // ctx.fuentes.kg, si la herramienta lo pidió con `necesita: ['kg']`); si no hay, lo que dice el
 // envase del renglón («CAJA 10 KG») o, si tampoco, la descripción del producto: la misma regla
 // con que esa ventana propone. Sin nada de eso, null: ese bulto no se puede pasar a kilos.
+// V1176: esos kilos son los de UN BULTO DEL REMITO (un melón, si se vende por unidad). Con una equivalencia, el
+// bulto del renglón ya es otro (r.q vino dividido por r.eq): sus kilos son los del remito por r.eq, y así los
+// kilos de un renglón y el precio por kilo quedan iguales que sin la equivalencia. Se multiplica acá, por renglón
+// y FUERA de lo guardado por texto: esa clave (envase|producto) no tiene la familia, y dos productos con el
+// mismo texto pueden tener equivalencias distintas. En ningún otro lado: sería ×eq dos veces.
 export function kgDeFila(ctx) {
   return memo(ctx, 'kgDeFila', () => {
     const f = ctx.fuentes && ctx.fuentes.kg;
     const cargado = f instanceof Map ? f : new Map(Object.entries(f || {}));
     const porTexto = new Map();
-    return (r) => {
+    const delRemito = (r) => {
       const g = Number(cargado.get(r.item));
       if (g > 0) return g;
       const k = (r.envase || '') + '|' + (r.producto || '');
       if (!porTexto.has(k)) porTexto.set(k, kgDeTexto(r.envase, r.producto));
       return porTexto.get(k);
+    };
+    return (r) => {
+      const kg = delRemito(r);
+      return kg != null && r.eq > 0 && r.eq !== 1 ? kg * r.eq : kg;
     };
   });
 }
@@ -854,11 +878,12 @@ export function comparables(ctx, momento = ctx.momento, base = ctx.base, minOtro
       const s = pc.get(o.clave) || { qP: 0, q: 0, qSin: 0, qRaro: 0 };
       o.qP = s.qP; o.q = s.q; o.qSin = s.qSin; o.qRaro = s.qRaro;
       if (s.nClientes != null) o.nClientes = s.nClientes;
+      o.qComp = cerrarSuma(o.qComp);
       o.momento = momento;
-      o.indice = o.aRef > 0 ? o.pagado / o.aRef * 100 : null;
-      o.brecha = o.aRef > 0 ? o.pagado - o.aRef : null;
-      o.cobertura = s.qP > 0 ? o.qComp / s.qP : 0;
-      o.cobPrecio = s.q > 0 ? s.qP / s.q : 0;
+      o.indice = o.aRef > 0 ? aRedondo(o.pagado / o.aRef * 100) : null;
+      o.brecha = o.aRef > 0 ? aRedondo(o.pagado - o.aRef, o.aRef) : null;
+      o.cobertura = s.qP > 0 ? aRedondo(o.qComp / s.qP) : 0;
+      o.cobPrecio = s.q > 0 ? aRedondo(s.qP / s.q) : 0;
       o.ventanas = new Set(o.celdas.map((c) => c.ventana)).size;
       o.ic = o.indice == null ? null : margenIndice(o.celdas, { semilla: hashTexto(o.clave), sigma: disp });
       o.pocaBase = o.qComp < MIN_BULTOS_COMPARABLES || o.celdas.length < MIN_CELDAS;
@@ -888,8 +913,8 @@ export function dispersion(porCli) {
       const A = sumar(xs, (x) => x.aRef);
       if (xs.length < 2 || !(A > 0)) continue;
       const A2 = sumar(xs, (x) => x.aRef * x.aRef);
-      const m = sumar(xs, (x) => x.aRef * Math.log(x.imp / x.aRef)) / A;
-      for (const x of xs) { const d = Math.log(x.imp / x.aRef) - m; num += x.aRef * d * d; }
+      const m = sumar(xs, (x) => x.aRef * Math.log(aRedondo(x.imp / x.aRef))) / A;
+      for (const x of xs) { const d = Math.log(aRedondo(x.imp / x.aRef)) - m; num += x.aRef * d * d; }
       den += A - A2 / A;
     }
     return den > 0 ? Math.sqrt(num / den) : null;
@@ -969,9 +994,9 @@ export function sigmaModerada(u, sPool, d0 = PESO_CARTERA) {
   const A = sumar(u, (x) => x.aRef), A2 = sumar(u, (x) => x.aRef * x.aRef);
   if (!(A > 0 && A2 > 0)) return sPool;
   const dOwn = Math.max(0, A * A / A2 - 1);
-  const m = sumar(u, (x) => x.aRef * Math.log(x.imp / x.aRef)) / A;
+  const m = sumar(u, (x) => x.aRef * Math.log(aRedondo(x.imp / x.aRef))) / A;
   let num = 0;
-  for (const x of u) { const dd = Math.log(x.imp / x.aRef) - m; num += x.aRef * dd * dd; }
+  for (const x of u) { const dd = Math.log(aRedondo(x.imp / x.aRef)) - m; num += x.aRef * dd * dd; }
   const den = A - A2 / A;
   const sOwn2 = den > 0 ? num / den : 0;
   if (!(sPool > 0)) return dOwn > 0 ? Math.sqrt(sOwn2) : 0;
@@ -1005,7 +1030,7 @@ export function margenIndice(cs, { B = REMUESTREOS, nivel = NIVEL_MARGEN, semill
     if (I * Math.exp(-h) < lo) { lo = I * Math.exp(-h); piso = true; }
     if (I * Math.exp(h) > hi) { hi = I * Math.exp(h); piso = true; }
   }
-  return { lo, hi, nivel, porVentanas: porVent, piso };
+  return { lo: aRedondo(lo), hi: aRedondo(hi), nivel, porVentanas: porVent, piso };
 }
 
 // ── Utilidades de cuenta ────────────────────────────────────────────────────────────
@@ -1016,6 +1041,43 @@ export function mediana(vs) {
   return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
 }
 export function sumar(vs, f = (x) => x) { let s = 0; for (const v of vs || []) s += Number(f(v)) || 0; return s; }
+
+// V1176: CERRAR UNA SUMA DE BULTOS. Con una equivalencia, el bulto de un renglón es cantidad / n sin redondear
+// (10 melones con ×7 son 10/7 cajas). Sumados, esos números arrastran un residuo de la coma flotante: 210 melones
+// que vuelven en dos devoluciones de 149 y 61 dan 0,0000000000000018 cajas (o -0,0000000000000009, según el orden
+// de los remitos) y no 0; 2 + 115 + 23 melones dan 19,999999999999996 cajas y no 20. Una suma se cierra cuando se
+// USA (para decidir si hay, compararla con un mínimo o con otra suma, dividir por ella o mostrarla), nunca un
+// sumando que se sigue sumando. Cerrar es llevarla al millonésimo SÓLO si está a menos de una milmillonésima de él
+// (el residuo de sumar bultos es mucho menos), y sin -0: lo que no es redondo (540/7 = 77,142857142857…) queda
+// exacto, así los cocientes no se mueven (10/7 contra 20/7 sigue siendo 0,5 justo). Un bulto de verdad (cantidad /
+// n, con n hasta 999) nunca está tan cerca del millonésimo sin estar en él.
+const alMillonesimo = (v) => { const r = Math.round(v * 1e6) / 1e6; return r === 0 ? 0 : r; };
+export function cerrarSuma(v) {
+  const r = alMillonesimo(v);
+  return Math.abs(v - r) <= 1e-9 ? r : v;
+}
+// Las sumas de un acumulador ya terminado. Los bultos se cierran como arriba; lo valorizado y los kilos (plata y
+// kilos, que nunca se dividen contra un umbral) van al millonésimo. Si el acumulador reparte TODO lo remitido en con
+// precio, raro y sin precio, lo remitido es la suma de las tres partes ya cerradas: así «77 remitidos» y «77 con
+// precio» son el mismo número cuando lo sin precio se canceló (210 − 149 − 61). La plata cobrada (imp) no se toca.
+const SUMAS_DE_BULTOS = ['q', 'qP', 'qSin', 'qRaro', 'qCon', 'qComp', 'qSinValor', 'qSinKg'];
+const SUMAS_DE_PLATA = ['vv', 'kg'];
+export function cerrarSumas(o) {
+  for (const k of SUMAS_DE_BULTOS) if (typeof o[k] === 'number') o[k] = cerrarSuma(o[k]);
+  for (const k of SUMAS_DE_PLATA) if (typeof o[k] === 'number') o[k] = alMillonesimo(o[k]);
+  if ([o.q, o.qP, o.qSin, o.qRaro].every((x) => typeof x === 'number')) o.q = cerrarSuma(o.qP + o.qSin + o.qRaro);
+  return o;
+}
+// Lo que sale de dividir o restar esas sumas (un índice, la plata de más o de menos, un margen, la relación de dos
+// clientes, la parte con precio) queda a un pelo de un número redondo cuando en exacto ES redondo: un cliente que paga
+// lo mismo que los demás tiene índice 100 justo y plata 0, pero con la EQ da 99,99999999999996 y −0,0000000002 según
+// el orden de los remitos, y eso lo cambia de cuadrante. Va a ese número redondo (al millonésimo) sólo si está a menos
+// de una billonésima de la escala de la cuenta (lo comparado, para la plata); si no, queda exacto como estaba.
+export function aRedondo(v, escala = v) {
+  if (!Number.isFinite(v)) return v;
+  const r = alMillonesimo(v);
+  return Math.abs(v - r) <= 1e-12 * Math.max(1, Math.abs(escala)) ? r : v;
+}
 
 // ══ LAS PIEZAS DEL DIBUJO ═════════════════════════════════════════════════════════
 // Los gráficos se dibujan ACÁ, en SVG, y el panel sólo los pega: así se prueban en Node
@@ -1351,7 +1413,7 @@ export function tipCliente(o, extra = []) {
   const l = [o.nombre];
   // Un cluster (comparables/porUnidad con clusters traen nClientes): cuántos clientes junta.
   if (o.nClientes != null) l.push('Cluster de ' + fmtNum(o.nClientes) + (o.nClientes === 1 ? ' cliente' : ' clientes') + ' con remitos');
-  if (o.q != null) l.push(fmtNum(o.q) + ' bultos remitidos' + (o.qP != null && o.q > o.qP ? ' (' + fmtNum(o.qP) + ' con precio)' : ''));
+  if (o.q != null) l.push(fmtNum(o.q) + ' bultos remitidos' + (o.qP != null && cerrarSuma(o.q - o.qP) > 0 ? ' (' + fmtNum(o.qP) + ' con precio)' : ''));
   if (o.indice != null) {
     l.push('Precio comparable: ' + fmtIndice(o.indice) + ' (' + fmtPct(o.indice - 100, 1, true) + ' contra los demás)');
     if (o.ic) l.push('Margen de error: entre ' + fmtIndice(o.ic.lo) + ' y ' + fmtIndice(o.ic.hi));

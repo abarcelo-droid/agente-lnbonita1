@@ -69,7 +69,7 @@
 // barra de «todos sus productos». El resto está en la tabla, y el dibujo dice cuántos son.
 
 import {
-  comparables, celdas, porCliente, margenIndice, dispersion, pisoDeClientes, hashTexto, porVentana, ventanaDe, ventanaTxt, itemTxt,
+  aRedondo, cerrarSuma, cerrarSumas, comparables, celdas, porCliente, margenIndice, dispersion, pisoDeClientes, hashTexto, porVentana, ventanaDe, ventanaTxt, itemTxt,
   MIN_BULTOS_COMPARABLES, MIN_CELDAS, COBERTURA_MINIMA, NIVEL_MARGEN, nivelTxt,
   fmtNum, fmtPlata, fmtPlataCorta, fmtPct, fmtIndice, fmtDia,
   escalaLineal, ticksLindos, ejeX, ejeY, lineaRef, barraH, punto, texto, anchoTexto, cortarTexto, svgDoc,
@@ -244,9 +244,10 @@ export function clientesDelCluster(ctx, clave, suyos, pcUna, o, C) {
   const lista = [...xs.values()];
   const vvCl = sumar(lista, (y) => y.vv);
   for (const y of lista) {
+    y.qComp = cerrarSuma(y.qComp);
     y.parte = vvCl > 0 ? y.vv / vvCl : null;
-    y.indice = y.aRef > 0 ? y.pagado / y.aRef * 100 : null;
-    y.brecha = y.aRef > 0 ? y.pagado - y.aRef : null;
+    y.indice = y.aRef > 0 ? aRedondo(y.pagado / y.aRef * 100) : null;
+    y.brecha = y.aRef > 0 ? aRedondo(y.pagado - y.aRef, y.aRef) : null;
     y.pocaBase = y.qComp < MIN_BULTOS_COMPARABLES;
   }
   lista.sort((a, b) => (b.vv - a.vv) || (b.q - a.q) || cmpTxt(a.clave, b.clave));
@@ -351,6 +352,7 @@ const ficha = {
       if (!w) { w = { ventana: v, q: 0, qP: 0, qSin: 0, qRaro: 0, sinRef: sinRef() }; vents.set(v, w); }
       sumarA(w, r);
     }
+    for (const x of [...prods.values(), ...vents.values()]) cerrarSumas(x);
 
     // 2. Lo comparado: LAS celdas de comparables() (las de la matriz), repartidas por producto. Y
     //    contra quiénes: los demás con precio en esas celdas (con «sólo los elegidos», elegidos).
@@ -376,7 +378,7 @@ const ficha = {
         if (!yo || !(yo.qP > 0) || comparadas.has(cel.key)) continue;
         let otros = 0, conPrecio = 0;
         for (const [k, x] of cel.clientes || cel.cli) {
-          if (!esOtro(k) || !(x.q > 0)) continue;
+          if (!esOtro(k) || !(cerrarSuma(x.q) > 0)) continue;
           otros++;
           if (x.qP > 0) conPrecio++;
         }
@@ -407,20 +409,20 @@ const ficha = {
     const productos = [...prods.values()].map((p) => {
       const envase = [...p._envases.entries()].sort((a, b) => (b[1] - a[1]) || cmpTxt(a[0], b[0]))[0][0];
       const cs = p._celdas;
-      const pagado = sumar(cs, (x) => x.imp), aRef = sumar(cs, (x) => x.aRef), qComp = sumar(cs, (x) => x.qP);
+      const pagado = sumar(cs, (x) => x.imp), aRef = sumar(cs, (x) => x.aRef), qComp = cerrarSuma(sumar(cs, (x) => x.qP));
       const out = { key: p.key, item: p.item, env: p.env, familia: p.familia, producto: p.producto, envase,
         otroEnvase: porItem.get(p.item) > 1,
         q: p.q, qP: p.qP, qSin: p.qSin, qRaro: p.qRaro, qComp, nCeldas: cs.length, otros: p._otros.size,
         pagado, aRef, indice: null, brecha: null, suPrecio: null, demas: null, ic: null,
         pocaBase: true, provisorio: false, firme: false, solido: false, razon: null, motivo: null };
       if (aRef > 0 && qComp > 0) {
-        out.indice = pagado / aRef * 100;
-        out.brecha = pagado - aRef;
+        out.indice = aRedondo(pagado / aRef * 100);
+        out.brecha = aRedondo(pagado - aRef, aRef);
         out.suPrecio = pagado / qComp;
         out.demas = aRef / qComp;
         out.ic = margenIndice(cs, { semilla: hashTexto(clave + '|' + p.key), sigma: disp });
         out.pocaBase = qComp < MIN_BULTOS_COMPARABLES || cs.length < MIN_CELDAS;
-        out.provisorio = p.q > 0 && p.qP / p.q < COBERTURA_MINIMA;
+        out.provisorio = p.q > 0 && aRedondo(p.qP / p.q) < COBERTURA_MINIMA;
         out.firme = !!(out.ic && (out.ic.lo > 100 || out.ic.hi < 100));
         out.solido = !out.pocaBase && out.firme && !out.provisorio;
       } else {
@@ -445,12 +447,12 @@ const ficha = {
       const hay = !!(x && x.aRef > 0);
       const razon = hay ? null : razonDe(w, d);
       return { ventana: w.ventana, q: w.q, qP: w.qP, qSin: w.qSin, qRaro: w.qRaro,
-        qComp: x ? x.qP : 0, nProd: nProd.get(w.ventana) || 0, imp: x ? x.imp : 0, aRef: x ? x.aRef : 0,
-        indice: hay ? x.imp / x.aRef * 100 : null, brecha: hay ? x.imp - x.aRef : null,
-        pocaBase: hay ? x.qP < MIN_BULTOS_COMPARABLES : true,
+        qComp: x ? cerrarSuma(x.qP) : 0, nProd: nProd.get(w.ventana) || 0, imp: x ? x.imp : 0, aRef: x ? x.aRef : 0,
+        indice: hay ? aRedondo(x.imp / x.aRef * 100) : null, brecha: hay ? aRedondo(x.imp - x.aRef, x.aRef) : null,
+        pocaBase: hay ? cerrarSuma(x.qP) < MIN_BULTOS_COMPARABLES : true,
         // La regla del cliente entero, en su semana: más de la mitad sin un precio que sirva
         // (sin liquidar o raro) y el punto de esa semana es provisorio, hueco.
-        provisorio: hay && w.q > 0 && w.qP / w.q < COBERTURA_MINIMA,
+        provisorio: hay && w.q > 0 && aRedondo(w.qP / w.q) < COBERTURA_MINIMA,
         une: false, razon, motivo: hay ? null : motivoDe(razon, d) };
     });
     // La línea une cada ventana con índice con la anterior con índice sólo si son seguidas.
@@ -846,7 +848,7 @@ function tipProducto(p, d) {
   if (p.ic) l.push('Margen de error: entre ' + fmtIndice(p.ic.lo) + ' y ' + fmtIndice(p.ic.hi));
   l.push((p.brecha >= 0 ? 'Pagó de más: ' : 'Pagó de menos: ') + fmtPlata(Math.abs(p.brecha)));
   l.push('Comparado: ' + fmtNum(p.qComp) + ' bultos en ' + ventanasTxt(d.momento, p.nCeldas) + ', contra ' + clientesTxt(p.otros));
-  if (p.qP > p.qComp) l.push(fmtNum(p.qP - p.qComp) + ' bultos con precio no tuvieron con quién compararse');
+  if (cerrarSuma(p.qP - p.qComp) > 0) l.push(fmtNum(p.qP - p.qComp) + ' bultos con precio no tuvieron con quién compararse');
   if (p.qSin > 0) l.push(fmtNum(p.qSin) + ' bultos sin precio todavía: cuentan en el volumen, no en el precio');
   if (p.qRaro > 0) l.push(fmtNum(p.qRaro) + ' bultos con un precio raro, afuera del precio');
   if (p.pocaBase) l.push('⚠ Poca base: tomarlo con pinzas');
@@ -991,7 +993,7 @@ function tipVentana(w, d) {
   l.push('Precio comparable: ' + fmtIndice(w.indice) + ' (' + fmtPct(w.indice - 100, 1, true) + ' contra los demás)');
   l.push((w.brecha >= 0 ? 'Pagó de más: ' : 'Pagó de menos: ') + fmtPlata(Math.abs(w.brecha)));
   l.push('Comparado: ' + fmtNum(w.qComp) + ' bultos en ' + productosTxt(w.nProd));
-  if (w.q > w.qComp) l.push('Remitido ' + ESA[d.momento] + ': ' + fmtNum(w.q) + ' bultos' + (w.qSin > 0 ? ' (' + fmtNum(w.qSin) + ' sin precio todavía)' : ''));
+  if (cerrarSuma(w.q - w.qComp) > 0) l.push('Remitido ' + ESA[d.momento] + ': ' + fmtNum(w.q) + ' bultos' + (w.qSin > 0 ? ' (' + fmtNum(w.qSin) + ' sin precio todavía)' : ''));
   if (w.pocaBase) l.push('⚠ Poca base: menos de ' + MIN_BULTOS_COMPARABLES + ' bultos comparados ' + ESA[d.momento]);
   if (w.provisorio) l.push('⚠ Provisorio: ' + fmtPct((1 - w.qP / w.q) * 100) + ' de lo que llevó ' + ESA[d.momento] + ' todavía no tiene precio' + (w.qRaro > 0 ? ' o lo tiene raro' : ''));
   return l.join('\n');

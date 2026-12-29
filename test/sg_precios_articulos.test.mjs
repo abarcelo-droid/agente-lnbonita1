@@ -675,7 +675,7 @@ function datos(db, query) {
   const re = /\r?\n\}\);/g;
   re.lastIndex = j;
   const m = re.exec(RUTA);
-  const h = new Function('db', 'acuerdosDe', 'aplicarAcuerdo', 'const FECHA = /^\\d{4}-\\d{2}-\\d{2}$/; return ' + RUTA.slice(j, m.index + m[0].length - 2) + ';')(db, PAR.acuerdosDe, PAR.aplicarAcuerdo);
+  const h = new Function('db', 'prepararFilas', 'const FECHA = /^\\d{4}-\\d{2}-\\d{2}$/; return ' + RUTA.slice(j, m.index + m[0].length - 2) + ';')(db, PAR.prepararFilas);
   const res = { code: 200, body: null, status(c) { this.code = c; return this; }, json(o) { this.body = o; return this; } };
   h({ query, user: { id: 5 } }, res);
   assert.equal(res.code, 200, JSON.stringify(res.body));

@@ -101,7 +101,7 @@
 //     remitos, y «elegí más arriba» para cuando se sacó alguno que los tiene (volver a elegirlo sirve).
 
 import {
-  porCliente, kgDeFila, valorDeBulto, ventanaDe, ventanaTxt, itemTxt, referenciaEnCelda, dispersion, pisoDeClientes, margenIndice, hashTexto,
+  aRedondo, cerrarSuma, porCliente, kgDeFila, valorDeBulto, ventanaDe, ventanaTxt, itemTxt, referenciaEnCelda, dispersion, pisoDeClientes, margenIndice, hashTexto,
   mediana, sumar, MIN_BULTOS_COMPARABLES, MIN_CELDAS, COBERTURA_MINIMA, NIVEL_MARGEN, nivelTxt,
   fmtNum, fmtPlata, fmtPlataCorta, fmtPct, fmtIndice, fmtDia, fmtFecha, esc, escTip, COLOR,
   escalaLineal, ejeX, ejeY, lineaRef, punto, texto, anchoTexto, cortarTexto, renglones, svgDoc, tablaHtml,
@@ -218,7 +218,7 @@ export function referenciasMcba(filas) {
 // mercado · vvP y vvM: lo mismo en VOLUMEN VALORIZADO (cada bulto a lo que valía esa semana), que es
 // como se suman frutas distintas · kgPiso, kgDebajo: los kilos con mínimo del mercado y los de abajo.
 const cuenta = () => ({ qP: 0, qSinKg: 0, kgP: 0, kgSinMercado: 0, q: 0, kg: 0, P: 0, V: 0, vvP: 0, vvM: 0, kgPiso: 0, kgDebajo: 0 });
-const nivelDe = (x) => (x && x.V > 0 ? x.P / x.V * 100 : null);
+const nivelDe = (x) => (x && x.V > 0 ? aRedondo(x.P / x.V * 100) : null);   // V1176: cerrado: vendido justo a la moda es 100, no 99,99…
 const desempate = (a, b) => (a.clave < b.clave ? -1 : a.clave > b.clave ? 1 : 0);
 const clientesTxt = (n) => fmtNum(n) + (n === 1 ? ' cliente' : ' clientes');
 // «3 clientes» o «3 clusters», según lo que se compara (d.u1 / d.uN; sin eso, clientes).
@@ -383,7 +383,7 @@ const mcba = {
       if (!ref) { for (const x of todas) x.kgSinMercado += kg; fa.semanasSin.add(lunes); continue; }
       const V = kg * ref.moda;
       if (ref.saltoMezcla) saltos.set(ref.especie + '|' + lunes, { familia: r.familia, lunes, mezcla: ref.mezcla });
-      const debajo = ref.piso != null && r.imp / kg < ref.piso;
+      const debajo = ref.piso != null && aRedondo(r.imp / kg) < ref.piso;   // V1176: justo en el piso no es «debajo» (con la EQ, los kilos tienen resto)
       for (const x of todas) {
         x.q += r.q; x.kg += kg; x.P += r.imp; x.V += V; x.vvM += vv;
         if (ref.piso != null) { x.kgPiso += kg; if (debajo) x.kgDebajo += kg; }
@@ -454,12 +454,12 @@ const mcba = {
     for (const [k, cs] of conCeldas) {
       const s = pc.get(k) || {}, cl = clis.get(k);
       const pagado = sumar(cs, (c) => c.imp), aRef = sumar(cs, (c) => c.aRef), V = sumar(cs, (c) => c.V);
-      const qComp = sumar(cs, (c) => c.qP);
+      const qComp = cerrarSuma(sumar(cs, (c) => c.qP));
       const ic = margenIndice(cs, { semilla: hashTexto(k), sigma: disp });
       const pocaBase = qComp < MIN_BULTOS_COMPARABLES || cs.length < MIN_CELDAS;
-      const cobPrecio = s.q > 0 ? s.qP / s.q : 0;
+      const cobPrecio = s.q > 0 ? aRedondo(s.qP / s.q) : 0;
       const provisorio = cobPrecio < COBERTURA_MINIMA;
-      const indice = pagado / aRef * 100;
+      const indice = aRedondo(pagado / aRef * 100);
       const firme = !!(ic && (ic.lo > 100 || ic.hi < 100));
       medidos.push({
         clave: k, nombre: ctx.nombre(k), seguido: destacar && ctx.esSeguido(k),
@@ -468,11 +468,11 @@ const mcba = {
         celdas: cs, ventanas: new Set(cs.map((c) => c.ventana)).size,
         pagado, aRef, V, kgComp: sumar(cs, (c) => c.kg), qComp,
         indice, dot: pagado / V * 100, tick: aRef / V * 100,
-        brecha: pagado - aRef, ic, pocaBase, provisorio, cobPrecio,
+        brecha: aRedondo(pagado - aRef, aRef), ic, pocaBase, provisorio, cobPrecio,
         cobertura: s.qP > 0 ? qComp / s.qP : 0,
         firme, solido: !pocaBase && firme && !provisorio,
         nivel: nivelDe(cl), kgPiso: cl.kgPiso, kgDebajo: cl.kgDebajo,
-        pctDebajo: cl.kgPiso > 0 ? cl.kgDebajo / cl.kgPiso : null,
+        pctDebajo: cl.kgPiso > 0 ? aRedondo(cl.kgDebajo / cl.kgPiso) : null,   // V1176: cerrada: el 25% justo no es «más del 25%»
       });
     }
     medidos.sort((a, b) => (b.indice - a.indice) || desempate(a, b));
@@ -496,7 +496,7 @@ const mcba = {
       if (conCeldas.has(s.clave)) continue;
       const cl = clis.get(s.clave) || cuenta();
       afuera.push({ clave: s.clave, nombre: s.nombre, q: s.q, qP: s.qP, qSin: s.qSin, seguido: destacar && ctx.esSeguido(s.clave),
-        nivel: nivelDe(cl), kg: cl.kg, pctDebajo: cl.kgPiso > 0 ? cl.kgDebajo / cl.kgPiso : null, motivo: motivoAfuera(cl, s, ctx) });
+        nivel: nivelDe(cl), kg: cl.kg, pctDebajo: cl.kgPiso > 0 ? aRedondo(cl.kgDebajo / cl.kgPiso) : null, motivo: motivoAfuera(cl, s, ctx) });
     }
     afuera.sort((a, b) => (b.q - a.q) || desempate(a, b));
 
@@ -521,7 +521,7 @@ const mcba = {
       }
       const puntos = semanas.map((l) => {
         const w = se.semanas.get(l);
-        return w ? { ...w, indice: w.P / w.V * 100, poco: w.q < MIN_BULTOS_COMPARABLES } : null;
+        return w ? { ...w, indice: w.P / w.V * 100, poco: cerrarSuma(w.q) < MIN_BULTOS_COMPARABLES } : null;
       });
       const con = puntos.filter(Boolean);
       const punta = (xs) => (xs.length ? sumar(xs, (p) => p.P) / sumar(xs, (p) => p.V) * 100 : null);
@@ -570,10 +570,10 @@ const mcba = {
       desde: ctx.desde, hasta: ctx.hasta,
       hayFilas: ctx.filas.length > 0,
       // Los productos con precio que no tienen kilos por bulto, de más bultos a menos: cuáles cargar.
-      sinKg: [...sinKg.entries()].sort((a, b) => (b[1] - a[1]) || (a[0] < b[0] ? -1 : 1)).map(([item, q]) => ({ item, q })),
+      sinKg: [...sinKg.entries()].map(([item, q]) => [item, cerrarSuma(q)]).sort((a, b) => (b[1] - a[1]) || (a[0] < b[0] ? -1 : 1)).map(([item, q]) => ({ item, q })),   // V1176: cerrados
       hayMcba: refs.size > 0,
       estado: fu.mcbaEstado || null,
-      cartera: { ...cartera, nivel: nivelDe(cartera), pctDebajo: cartera.kgPiso > 0 ? cartera.kgDebajo / cartera.kgPiso : null },
+      cartera: { ...cartera, nivel: nivelDe(cartera), pctDebajo: cartera.kgPiso > 0 ? aRedondo(cartera.kgDebajo / cartera.kgPiso) : null },
       familias,
       medidos, mostrados, afuera, noElegidos, enCuenta, ocultos: medidos.length - mostrados.length,
       porFamilia, semanas, series: listaSeries,
@@ -625,7 +625,7 @@ const mcba = {
 function ordenProductos(filas) {
   const m = new Map();
   for (const r of filas) { const k = r.item + '|' + r.env; m.set(k, (m.get(k) || 0) + r.q); }
-  return [...m.entries()].sort((a, b) => (b[1] - a[1]) || (a[0] < b[0] ? -1 : 1)).map((x) => x[0]);
+  return [...m.entries()].map(([k, v]) => [k, cerrarSuma(v)]).sort((a, b) => (b[1] - a[1]) || (a[0] < b[0] ? -1 : 1)).map((x) => x[0]);   // V1176: cerrados
 }
 function nombreProducto(se) { return se.producto + (se.envase && !se.producto.includes(se.envase) ? ' · ' + se.envase : ''); }
 // Todos los lunes de una punta a la otra (las semanas sin dato también: la línea se corta ahí).

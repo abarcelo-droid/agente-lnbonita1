@@ -22,6 +22,19 @@
 //    otras NO espera a la herramienta de bolsillo: se descuenta de cada renglón en cuanto sale de la base
 //    (aplicarAcuerdo), así el mapa, los promedios, las herramientas, la ficha y la foto ven el precio cobrado.
 //
+// 4. LA EQUIVALENCIA DE CADA PRODUCTO (V1176). Pablo, 27/12/2026: «hay productos que están puestos por
+//    "unidad" los precios de sistema, pero yo necesito verlo por caja. Agregame un botón en cada producto
+//    para hacer una Equivalencia (EQ): el precio se multiplica o divide "x" cantidad de veces (yo lo
+//    parametrizo producto por producto) para que sea comparable con el resto. El melón por unidad lo puedo
+//    multiplicar por 7 y me queda el precio por caja; debés recordarlo para ese producto en las
+//    comparaciones». Es del PRODUCTO —la pareja (familia, producto) tal cual la del renglón del mapa— y se
+//    aplica, como el acuerdo, a cada renglón en cuanto sale de la base (aplicarEquivalencia).
+//
+//    LOS BULTOS VAN AL REVÉS QUE EL PRECIO, Y LA PLATA NO SE TOCA. 3.304 unidades a $ 5.300 con ×7 son 472
+//    cajas a $ 37.100: lo cobrado es lo mismo. Multiplicar sólo el precio dejaría al producto pesando siete
+//    veces de más en cada promedio pesado por bultos y en el volumen de cada columna, y el total de un remito
+//    ya no sería el del papel.
+//
 // Son datos del NEGOCIO, no de cada usuario: los ve todo el que mira el comparador y los
 // cambia el que puede operar (PUT). Sin FK hacia otras tablas (regla del repo).
 //
@@ -52,6 +65,17 @@ export function crearTablasParametros(db) {
       tasa_mensual_pct REAL NOT NULL DEFAULT 0,
       usuario_id INTEGER,
       actualizado_en TEXT DEFAULT (datetime('now','localtime'))
+    );
+    -- V1176: la equivalencia de un producto. La pareja va en dos columnas y no en 'FAMILIA|PRODUCTO': un
+    -- producto puede traer una barra en el texto, y partirlo después lo cortaría mal.
+    CREATE TABLE IF NOT EXISTS sg_precios_equivalencias (
+      familia TEXT NOT NULL,
+      producto TEXT NOT NULL,
+      op TEXT NOT NULL,                    -- 'x': el precio se multiplica; '/': se divide
+      n REAL NOT NULL,                     -- por cuánto
+      usuario_id INTEGER,
+      actualizado_en TEXT DEFAULT (datetime('now','localtime')),
+      PRIMARY KEY (familia, producto)
     );
   `);
   // V1175: el acuerdo comercial, en una base que ya tenía la tabla.
@@ -231,4 +255,140 @@ export function guardarAcuerdo(db, { clave, pct } = {}, usuarioId) {
   const f = db.prepare('SELECT * FROM sg_precios_condiciones WHERE clave = ?').get(k);
   if (f && CAMPOS_CONDICION.every((c) => !Number(f[c.id])) && !f.nota) db.prepare('DELETE FROM sg_precios_condiciones WHERE clave = ?').run(k);
   return { clave: k, acuerdo_pct: pctOk };
+}
+
+// ── LA EQUIVALENCIA DE CADA PRODUCTO (V1176) ────────────────────────────────────────
+// Por cuánto se multiplica o se divide: de 0,01 a 1.000. ×1 (o ÷1) no cambia nada: es «sin equivalencia».
+export const EQ_MIN = 0.01;
+export const EQ_MAX = 1000;
+// El factor del PRECIO: ×7 → 7, ÷2 → 0,5. Los bultos se dividen por él (y los kilos de un bulto se multiplican).
+export function factorEq(op, n) { return op === '/' ? 1 / Number(n) : Number(n); }
+const claveEq = (familia, producto) => String(familia) + '\u0001' + String(producto);
+
+// La equivalencia de cada producto que tiene una: Map → { familia, producto, op, n }. Una base sin la tabla no
+// tiene ninguna (la ruta del mapa puede arrancar antes que la del análisis).
+export function equivalenciasDe(db) {
+  try {
+    const m = new Map();
+    for (const r of db.prepare('SELECT familia, producto, op, n FROM sg_precios_equivalencias').all()) {
+      const n = Number(r.n);
+      if (n > 0 && n !== 1) m.set(claveEq(r.familia, r.producto), { familia: r.familia, producto: r.producto, op: r.op === '/' ? '/' : 'x', n });
+    }
+    return m;
+  } catch (e) { return new Map(); }
+}
+// La de un producto, buscada por su texto tal cual (nunca partiendo 'FAMILIA|PRODUCTO': un producto puede
+// traer una barra). null si no tiene.
+export function eqDe(eqs, familia, producto) {
+  return (eqs && eqs.get(claveEq(familia, producto))) || null;
+}
+
+// Pasa cada renglón de un producto con equivalencia a su unidad de comparar, EN EL LUGAR: el precio (y el de
+// lista, si hubo acuerdo) por el factor; los bultos divididos por él; el total, igual. Guarda cómo era sin la
+// equivalencia (cantidad_orig: los bultos del remito; precio_orig: su precio por bulto, con el acuerdo ya
+// descontado si el cliente tiene uno, como todo precio del comparador) y la equivalencia (eq_op, eq_n), para
+// poder mostrar el remito y decir de dónde salió el número. Un renglón sin precio sigue sin precio, pero sus
+// bultos también se pasan.
+//
+// Los bultos van SIN redondear: 10 ÷ 7 redondeado a seis decimales es 1,428571, y catorce de ésos suman
+// 19,999994 en vez de 20, justo debajo del mínimo de «poca base». El precio va a centavos, como siempre, pero un
+// precio que es de verdad no se vuelve cero por redondear: eso lo haría «sin precio».
+// Un renglón que ya pasó por acá no se vuelve a pasar: convertido dos veces sería ×49.
+export function aplicarEquivalencia(filas, eqs) {
+  if (!eqs || !eqs.size) return filas;
+  for (const f of filas) {
+    if (f.eq_op) continue;
+    const e = eqs.get(claveEq(f.familia, f.producto));
+    if (!e) continue;
+    const k = factorEq(e.op, e.n);
+    f.eq_op = e.op;
+    f.eq_n = e.n;
+    f.cantidad_orig = f.cantidad;
+    f.precio_orig = f.precio;
+    f.cantidad = (Number(f.cantidad) || 0) / k;
+    if (Number(f.precio) > 0) f.precio = centavosSinCero(Number(f.precio) * k);
+    if (Number(f.precio_lista) > 0) f.precio_lista = centavosSinCero(Number(f.precio_lista) * k);
+  }
+  return filas;
+}
+function centavosSinCero(v) { const c = r2(v); return c > 0 ? c : v; }
+
+// Todo lo que lee renglones del comparador pasa por acá: primero el acuerdo del cliente, después la equivalencia
+// del producto (el orden da igual, los dos multiplican). Un solo lugar, para que ninguna lectura nueva se olvide
+// de una de las dos.
+export function prepararFilas(db, filas) {
+  return aplicarEquivalencia(aplicarAcuerdo(filas, acuerdosDe(db)), equivalenciasDe(db));
+}
+
+// LOS BULTOS QUE SE SUMAN EN SQL. La lista de clientes del mapa, la de los clusters y la de las condiciones suman
+// la cantidad cruda de cada cliente; con una equivalencia, esos bultos tienen que ser los mismos que ve el mapa:
+// si no, el cliente que se lleva melón por unidad aparece siete veces más grande en la lista que en el mapa. Esto
+// dice cuánto hay que sumarle (o restarle) a lo crudo de cada cliente. Una sola lectura, de los productos que
+// tienen equivalencia, y ninguna si no hay. Va con un JOIN contra la tabla y no con un «(familia = ? AND
+// producto = ?) OR …» por equivalencia: con mil, ese OR pasa la profundidad que SQLite le deja a una expresión, y
+// entonces no abriría ni el mapa.
+export function ajusteBultosPorCliente(db) {
+  const eqs = equivalenciasDe(db), aj = new Map();
+  if (!eqs.size) return aj;
+  const filas = db.prepare(`SELECT r.clave, r.familia, r.producto, SUM(r.cantidad) AS q FROM sg_precios_remitos r
+      JOIN sg_precios_equivalencias e ON e.familia = r.familia AND e.producto = r.producto
+      GROUP BY r.clave, r.familia, r.producto`).all();
+  for (const r of filas) {
+    const e = eqDe(eqs, r.familia, r.producto);
+    if (!e) continue;
+    const q = Number(r.q) || 0;
+    aj.set(r.clave, (aj.get(r.clave) || 0) + q / factorEq(e.op, e.n) - q);
+  }
+  return aj;
+}
+// Los bultos crudos de cada cliente más su ajuste, y la lista vuelta a ordenar de más a menos (a igual volumen, el
+// orden que traía). Para las tres listas de arriba.
+export function bultosConEquivalencia(lista, aj, campo = 'bultos') {
+  if (!aj || !aj.size) return lista;
+  for (const c of lista) {
+    const d = aj.get(c.clave);
+    if (d) c[campo] = Math.round(((Number(c[campo]) || 0) + d) * 1e6) / 1e6;
+  }
+  return lista.map((c, i) => ({ c, i })).sort((a, b) => ((Number(b.c[campo]) || 0) - (Number(a.c[campo]) || 0)) || (a.i - b.i))
+    .map((x) => x.c);
+}
+
+// Las equivalencias cargadas, para la ventana: la lista entera, por familia y producto.
+export function listaEquivalencias(db) {
+  try {
+    return db.prepare('SELECT familia, producto, op, n, actualizado_en FROM sg_precios_equivalencias ORDER BY familia, producto').all()
+      .filter((r) => Number(r.n) > 0 && Number(r.n) !== 1)
+      .map((r) => ({ familia: r.familia, producto: r.producto, op: r.op === '/' ? '/' : 'x', n: Number(r.n), actualizado_en: r.actualizado_en || null }));
+  } catch (e) { return []; }
+}
+
+// Guarda la equivalencia de UN producto. n vacío, 0 o 1 la saca.
+// La familia y el producto llegan como TEXTO, el de los renglones (como en los artículos de interés): una lista o
+// un objeto no es un producto. Para PONER una, el producto tiene que estar en lo cargado, letra por letra: si no,
+// no cambiaría nada y no se vería en ningún renglón. Para SACARLA no: una carga nueva puede haber dejado afuera
+// al producto, y su equivalencia tiene que poder irse igual.
+export function guardarEquivalencia(db, { familia, producto, op, n } = {}, usuarioId) {
+  const txt = (s) => (s == null ? '' : typeof s === 'string' ? s.trim() : null);
+  const fam = txt(familia), prod = txt(producto);
+  if (fam === null || prod === null) return { error: 'Hay un producto que no se reconoce' };
+  if (!fam || !prod || fam.length > 200 || prod.length > 300) return { error: 'Falta el producto' };
+  const o = op === '/' || op === '÷' ? '/' : op === 'x' || op === '×' || op === '*' || op == null || op === '' ? 'x' : null;
+  if (!o) return { error: 'La equivalencia multiplica o divide el precio' };
+  const v = n === '' || n == null ? 0 : typeof n === 'number' || typeof n === 'string' ? Number(String(n).trim().replace(',', '.')) : NaN;
+  if (!Number.isFinite(v) || v < 0 || (v > 0 && (v < EQ_MIN || v > EQ_MAX))) {
+    return { error: 'La equivalencia tiene que ser un número entre 0,01 y 1.000' };
+  }
+  const nOk = Math.round(v * 10000) / 10000;
+  if (!nOk || nOk === 1) {
+    db.prepare('DELETE FROM sg_precios_equivalencias WHERE familia = ? AND producto = ?').run(fam, prod);
+    return { familia: fam, producto: prod, op: null, n: null };
+  }
+  if (!db.prepare('SELECT 1 AS si FROM sg_precios_remitos WHERE familia = ? AND producto = ? LIMIT 1').get(fam, prod)) {
+    return { error: 'Ese producto no está en lo cargado' };
+  }
+  db.prepare(`INSERT INTO sg_precios_equivalencias (familia, producto, op, n, usuario_id, actualizado_en)
+      VALUES (?, ?, ?, ?, ?, datetime('now','localtime'))
+    ON CONFLICT(familia, producto) DO UPDATE SET op = excluded.op, n = excluded.n, usuario_id = excluded.usuario_id,
+      actualizado_en = excluded.actualizado_en`).run(fam, prod, o, nOk, usuarioId || null);
+  return { familia: fam, producto: prod, op: o, n: nOk };
 }

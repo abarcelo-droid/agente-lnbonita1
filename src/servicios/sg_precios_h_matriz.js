@@ -62,7 +62,7 @@
 // otro cluster» queda para cuando de verdad hay uno solo y no se sacó ninguno.
 
 import {
-  comparables, porCliente, mediana, sumar, fmtNum, fmtPlata, fmtPlataCorta, fmtPct, fmtIndice,
+  cerrarSuma, comparables, porCliente, mediana, sumar, fmtNum, fmtPlata, fmtPlataCorta, fmtPct, fmtIndice,
   escalaLineal, escalaLog, ejeX, ejeY, lineaRef, punto, texto, ubicarEtiquetas, svgDoc, tablaHtml,
   kpi, resultado, sinDatos, tipCliente, COLOR, corto, esc, anchoTexto, NIVEL_MARGEN, nivelTxt,
   TABLA_ANGOSTA,
@@ -103,7 +103,9 @@ export function corteVolumen(xs, modo = 'mediana') {
 }
 
 export function cuadranteDe(x, indice, corteX) {
-  const alto = x >= corteX;
+  // V1176: con la EQ, dos clientes con los mismos bultos en exacto (1.060 melones a ×7, en remitos distintos) pueden
+  // diferir en el último decimal, y la mediana cae entre los dos: se compara la resta cerrada, como sin la EQ.
+  const alto = cerrarSuma(x - corteX) >= 0;
   if (indice >= 100) return alto ? 'cuidar' : 'crecer';
   return alto ? 'negociar' : 'revisar';
 }
@@ -289,9 +291,9 @@ const matriz = {
       nElegidosConRemitos: todos.filter((c) => ctx.esSeguido(c.clave)).length,
       compartidos: compartidos.size,
       familias,
-      qTot: sumar(miradosVol, (c) => c.q),
-      qSinKg: sumar(miradosVol, (c) => c.qSinKg),
-      qSinValor: sumar(miradosVol, (c) => c.qSinValor),
+      qTot: cerrarSuma(sumar(miradosVol, (c) => c.q)),
+      qSinKg: cerrarSuma(sumar(miradosVol, (c) => c.qSinKg)),
+      qSinValor: cerrarSuma(sumar(miradosVol, (c) => c.qSinValor)),
     };
   },
 
@@ -346,7 +348,7 @@ const matriz = {
     // Las dos líneas que parten la matriz. La vertical va ENTRE el último de los chicos y el
     // primero de los grandes, así ningún punto queda encima de la línea sin saber de qué lado
     // está. Su rótulo va arriba, afuera del dibujo: adentro chocaba con los cuadrantes.
-    const grandes = xs.filter((x) => x >= d.corteX), chicos = xs.filter((x) => x < d.corteX);
+    const grandes = xs.filter((x) => cerrarSuma(x - d.corteX) >= 0), chicos = xs.filter((x) => cerrarSuma(x - d.corteX) < 0);
     let xLinea = d.corteX;
     if (grandes.length && chicos.length) {
       const a = Math.min(...grandes), b = Math.max(...chicos);

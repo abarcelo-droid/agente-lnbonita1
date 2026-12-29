@@ -36,6 +36,7 @@
 // node:sqlite en memoria) y NUNCA tiran: devuelven { error } con un texto para la pantalla.
 
 import { limpiarNombre, claveNombre, NOMBRE_MAX } from './sg_precios_clusters.js';
+import { equivalenciasDe, eqDe, factorEq } from './sg_precios_parametros.js';
 
 export { NOMBRE_MAX };
 export const GRUPOS_MAX = 50;        // grupos vivos a la vez
@@ -182,10 +183,19 @@ export function leerArticulo(db, id) {
 
 // Los productos para armar los grupos: todos los que tienen remitos en lo cargado, con los bultos
 // de todo lo cargado (los que más se mueven primero). [{ familia, producto, bultos }]
+// V1176: los bultos de un producto con equivalencia, pasados (el melón por unidad, en cajas), como en el mapa; y
+// la lista vuelta a ordenar de más a menos, con el mismo desempate que la consulta.
 export function productosParaArticulos(db) {
-  return seguro(db, () => db.prepare(`SELECT familia, producto, SUM(cantidad) AS bultos FROM sg_precios_remitos
+  return seguro(db, () => {
+    const eqs = equivalenciasDe(db);
+    const lista = db.prepare(`SELECT familia, producto, SUM(cantidad) AS bultos FROM sg_precios_remitos
       GROUP BY familia, producto ORDER BY bultos DESC, familia, producto`).all()
-    .map((p) => ({ familia: p.familia, producto: p.producto, bultos: Number(p.bultos) || 0 })), { leyendo: true });
+      .map((p) => {
+        const e = eqDe(eqs, p.familia, p.producto), q = Number(p.bultos) || 0;
+        return { familia: p.familia, producto: p.producto, bultos: e ? Math.round(q / factorEq(e.op, e.n) * 1e6) / 1e6 : q };
+      });
+    return eqs.size ? lista.sort((a, b) => (b.bultos - a.bultos) || cmpProducto(a, b)) : lista;
+  }, { leyendo: true });
 }
 
 // ── CREAR ───────────────────────────────────────────────────────────────────────────

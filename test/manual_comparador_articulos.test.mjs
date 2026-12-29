@@ -121,10 +121,10 @@ const toasts = (p) => p.llamadas.filter((x) => x[0] === 'toast');
 
 const HELPERS = ['cprClPorClave', 'cprClDe', 'cprClSueltos', 'cprClUnidades', 'cprClElegidos', 'cprClNombre', 'cprClMiembros', 'cprClColumnas'];
 const ARBOL = ['cprArbol', 'cprCelda', 'cprSumar', 'cprPrecio', 'cprLunes', 'cprSemanaTxt', 'cprDiaTxt', 'cprOrdenCols', 'cprVolumen'];
-const FILA = ['cprFila', 'cprAbierto', 'cprCanasta', 'cprPct', 'cprCanastaTxt', 'cprDesvio', 'cprColor', 'cprNombre', 'cprPromTxt', 'cprRestoTxt'];
+const FILA = ['cprFila', 'cprAbierto', 'cprCanasta', 'cprPct', 'cprCanastaTxt', 'cprDesvio', 'cprColor', 'cprNombre', 'cprPromTxt', 'cprRestoTxt', 'cprEqTxt'];
 const AR_FNS = ['cprArbolGrupos', 'cprArValidar', 'cprArSelGrupo', 'cprArVacio', 'cprArComoArmar', 'cprArSinRemitos', 'cprArLeyenda',
   'cprArPorId', 'cprArClave', 'cprArMapa'];
-const MAPA_FNS = [...HELPERS, ...ARBOL, ...FILA, ...AR_FNS, 'cprPintar', 'cprKpis', 'cprLeyenda', 'cprDet', 'cprAcuNota', 'cprOcultosBarra', 'cprOcultoTxt',
+const MAPA_FNS = [...HELPERS, ...ARBOL, ...FILA, ...AR_FNS, 'cprPintar', 'cprKpis', 'cprLeyenda', 'cprDet', 'cprAcuNota', 'cprEqNota', 'cprOcultosBarra', 'cprOcultoTxt',
   'cprEsconder', 'cprClComoArmar', 'cprDentroCl', 'cprDentroArbol', 'cprDentroVacio', 'cprDentroSeFue', 'cprColNombre', 'cprDentroMax', 'cprDentroOyente'];
 const MAPA_STUBS = { cprOcultosGuardar() {}, cprArAbrir() {}, cprFilas() {} };
 const { cprFilas: _sinFilas, ...MAPA_STUBS_FILAS } = MAPA_STUBS;   // cuando se corre el cprFilas de verdad
@@ -804,7 +804,7 @@ test('«debajo de los filtros dice cuántos artículos tiene el grupo y, si hay,
   const debajo = (q) => {
     const d = srv.api('/api/sg/precios/analisis?h=matriz&articulo=' + id + q).data;
     const e = estado();
-    const p = panel(['cprAnSelects', 'cprAnArtSel', 'cprAnArtTxt', 'cprArPorId'], { CPR: Object.assign(e.CPR, { articulos: srv.grupos() }), CPRA: Object.assign(e.CPRA, { art: String(id) }) });
+    const p = panel(['cprAnSelects', 'cprAnArtSel', 'cprAnArtTxt', 'cprArPorId', 'cprAnEqTxt', 'cprEqTxt'], { CPR: Object.assign(e.CPR, { articulos: srv.grupos() }), CPRA: Object.assign(e.CPRA, { art: String(id) }) });
     p.cprAnSelects(d);
     assert.equal(p.el('cpr-an-art').value, String(id));
     return p.el('cpr-an-art-txt').innerHTML;

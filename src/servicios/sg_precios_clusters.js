@@ -25,6 +25,7 @@
 // node:sqlite en memoria) y NUNCA tiran: devuelven { error } con un texto para la pantalla.
 
 import { SIN_CLUSTER_TXT } from './sg_precios_analisis.js';
+import { ajusteBultosPorCliente, bultosConEquivalencia } from './sg_precios_parametros.js';
 
 export const NOMBRE_MAX = 40;        // letras del nombre de un cluster
 export const CLUSTERS_MAX = 50;      // clusters vivos a la vez
@@ -127,12 +128,14 @@ export function leerClusters(db) {
 
 // Los clientes para armar los clusters: clave, el último nombre con que vino escrito, y los
 // bultos de todo lo cargado (los más grandes primero).
+// V1176: los bultos, con la equivalencia de cada producto (como los cuenta el mapa). La lista vuelve a quedar de
+// más a menos; a igual volumen, por clave, como la ordenaba la consulta.
 export function clientesParaClusters(db) {
-  return seguro(db, () => db.prepare(`SELECT clave,
+  return seguro(db, () => bultosConEquivalencia(db.prepare(`SELECT clave,
         (SELECT r2.cliente FROM sg_precios_remitos r2 WHERE r2.clave = r.clave ORDER BY r2.fecha DESC, r2.id DESC LIMIT 1) AS nombre,
         SUM(cantidad) AS bultos
       FROM sg_precios_remitos r GROUP BY clave ORDER BY bultos DESC, clave`).all()
-    .map((k) => ({ clave: k.clave, nombre: k.nombre || k.clave, bultos: Number(k.bultos) || 0 })));
+    .map((k) => ({ clave: k.clave, nombre: k.nombre || k.clave, bultos: Number(k.bultos) || 0 })), ajusteBultosPorCliente(db)));
 }
 
 // ── CREAR ───────────────────────────────────────────────────────────────────────────

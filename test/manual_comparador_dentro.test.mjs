@@ -81,8 +81,8 @@ function panel(fns, { CPR = {}, CPRA = {}, puede = true, guardado = {}, api = nu
 }
 const HELPERS = ['cprClPorClave', 'cprClDe', 'cprClSueltos', 'cprClUnidades', 'cprClElegidos', 'cprClNombre', 'cprClMiembros', 'cprClColumnas'];
 const ARBOL = ['cprArbol', 'cprCelda', 'cprSumar', 'cprPrecio', 'cprLunes', 'cprSemanaTxt', 'cprDiaTxt', 'cprOrdenCols', 'cprVolumen'];
-const FILA = ['cprFila', 'cprAbierto', 'cprCanasta', 'cprPct', 'cprCanastaTxt', 'cprDesvio', 'cprColor', 'cprNombre', 'cprPromTxt', 'cprRestoTxt'];
-const MAPA_FNS = [...HELPERS, ...ARBOL, ...FILA, 'cprPintar', 'cprKpis', 'cprLeyenda', 'cprDet', 'cprAcuNota', 'cprOcultosBarra', 'cprClComoArmar',
+const FILA = ['cprFila', 'cprAbierto', 'cprCanasta', 'cprPct', 'cprCanastaTxt', 'cprDesvio', 'cprColor', 'cprNombre', 'cprPromTxt', 'cprRestoTxt', 'cprEqTxt'];
+const MAPA_FNS = [...HELPERS, ...ARBOL, ...FILA, 'cprPintar', 'cprKpis', 'cprLeyenda', 'cprDet', 'cprAcuNota', 'cprEqNota', 'cprOcultosBarra', 'cprClComoArmar',
   'cprDentroCl', 'cprDentroArbol', 'cprDentroVacio', 'cprDentroSeFue', 'cprColNombre', 'cprDentroMax', 'cprDentroOyente'];
 const AN_FNS = ['cprAnPintar', 'cprAnH', 'cprRico', 'cprAnAlDia', 'cprAnSinDentro', 'cprBaseVieja', 'cprDentroCl', 'cprDentroSeFue',
   'cprKpisHtml', 'cprLeyHtml', 'cprLeyClaro', ...HELPERS];

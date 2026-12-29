@@ -302,7 +302,8 @@ function base() {
 function rutas(db) {
   return new Function('db', 'SVC', 'PAR', [
     'const { validarCargaPrecios } = SVC;',
-    'const { acuerdosDe, aplicarAcuerdo } = PAR;',
+    // V1175/V1176: el acuerdo de cada cliente y la equivalencia de cada producto (prepararFilas, y los bultos de GET /).
+    'const { acuerdosDe, prepararFilas, ajusteBultosPorCliente, bultosConEquivalencia } = PAR;',
     'const FECHA = /^\\d{4}-\\d{2}-\\d{2}$/;',
     /^const SEGUIDOS_MAX = .*;\r?$/m.exec(RUTA)[0],
     /^const OCULTOS_MAX = .*;\r?$/m.exec(RUTA)[0],

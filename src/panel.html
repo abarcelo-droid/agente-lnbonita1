@@ -3404,6 +3404,7 @@ if ('serviceWorker' in navigator) {
       <button class="btn bo bs" onclick="sgManualAbrir('precios')">❓ ¿Cómo se usa?</button>
       <button class="btn bo bs" onclick="cprClAbrir()" title="Armar grupos de clientes con nombre, para compararlos">🧩 Clusters</button>
       <button class="btn bo bs" onclick="cprArAbrir()" title="Armar grupos de productos con nombre, para mirarlos juntos">⭐ Artículos de interés</button>
+      <button class="btn bo bs" onclick="cprEqAbrir()" title="Multiplicar o dividir el precio de un producto para compararlo con los demás, por ejemplo de unidad a caja">🔁 Equivalencias</button>
       <button class="btn bb" id="cpr-subir-btn" style="display:none" onclick="cprCargaAbrir()">📤 Subir informe de ventas</button>
     </div>
   </div>
@@ -3458,6 +3459,14 @@ if ('serviceWorker' in navigator) {
       opacity:0;transition:opacity .12s}
     #sec-sg-precios tr:hover .cpr-esc{opacity:.75}
     #sec-sg-precios .cpr-esc:hover{opacity:1 !important}
+    /* V1176: el botón de la equivalencia (EQ) de un producto, al lado del 🙈. Sin EQ aparece al pasar el mouse, como el
+       🙈; con EQ queda siempre a la vista y dice cuál es («EQ ×7»), con los colores del acuerdo comercial. */
+    #sec-sg-precios .cpr-eqb{float:right;border:1px solid #cbd5e1;background:#fff;color:#475569;cursor:pointer;font-size:10px;font-weight:700;
+      line-height:1.2;padding:1px 6px;margin:0 4px 0 0;border-radius:999px;opacity:0;transition:opacity .12s;font-family:inherit}
+    #sec-sg-precios tr:hover .cpr-eqb{opacity:.85}
+    #sec-sg-precios .cpr-eqb:hover{opacity:1 !important;border-color:#94a3b8;color:#0f172a}
+    #sec-sg-precios .cpr-eqb.si{opacity:1;background:#fff7ed;border-color:#fdba74;color:#9a3412}
+    @media (hover:none){ #sec-sg-precios .cpr-eqb{opacity:.6} #sec-sg-precios .cpr-eqb.si{opacity:1} }
     #sec-sg-precios .cpr-chip-oc{background:#f1f5f9;border-color:#cbd5e1;color:#475569;font-weight:500}
     #sec-sg-precios .cpr-tbl td.cpr-c:hover{outline:2px solid #3b82f6;outline-offset:-2px}
     #sec-sg-precios .cpr-tbl td.cpr-prom{background:#f8fafc;border-left:2px solid #d5e0f2}
@@ -3596,6 +3605,8 @@ if ('serviceWorker' in navigator) {
     </div>
     <!-- V1167: en el análisis, qué grupo de artículos de interés se mira (lo escribe cprAnSelects). -->
     <div class="cpr-solo-an cpr-an-art-txt" id="cpr-an-art-txt"></div>
+    <!-- V1176: en el análisis, qué productos de lo que se mira tienen equivalencia (EQ) (lo escribe cprAnSelects). -->
+    <div class="cpr-solo-an cpr-an-art-txt" id="cpr-an-eq-txt"></div>
     <div id="cpr-ocultos" style="display:none"></div>
   </div>
   <div class="cpr-kpis cpr-solo-mapa" id="cpr-kpis"></div>
@@ -11313,6 +11324,91 @@ if ('serviceWorker' in navigator) {
     <div id="cpr-ar-msg" style="font-size:12px;color:var(--mut);margin-top:10px;min-height:16px"></div>
     <div style="display:flex;justify-content:flex-end;margin-top:10px">
       <button class="btn bo" onclick="closeMB('cpr-art-modal')">Cerrar</button>
+    </div>
+  </div>
+</div>
+
+<!-- ══ COMPARADOR · LA EQUIVALENCIA DE CADA PRODUCTO (V1176) ═══════════════════════════
+     Pablo, 28/12/2026: «Hay productos que están puestos por "unidad" los precios de sistema, pero yo necesito
+     verlo por caja, por favor agregame un botón en cada producto para hacer una Equivalencia (EQ)... el melón
+     por unidad lo puedo multiplicar por 7 y me queda el precio por caja, debes recordarlo para ese producto».
+     La equivalencia de un producto multiplica (o divide) su precio por un número, y sus bultos al revés: lo
+     cobrado no cambia. Queda guardada para todos. Es un formulario: no se cierra al clic afuera; se sale con la ×,
+     con Cerrar o guardando. Se abre en blanco. El que sólo puede ver la mira sin poder cambiar nada. La arman
+     cprEqAbrir / cprEqElegir / cprEqPrevia / cprEqPintarLista. -->
+<div class="ab-modal-overlay" id="cpr-eq-modal">
+  <style>
+    #cpr-eq-modal .cpr-eq-intro{font-size:12.5px;color:var(--mut);margin-bottom:10px;line-height:1.45}
+    #cpr-eq-modal .cpr-eq-lbl{font-size:11px;color:var(--mut);font-weight:600;letter-spacing:.02em;text-transform:uppercase;margin:0 0 6px}
+    #cpr-eq-modal input[type=text]{width:100%;padding:6px 8px;border:1px solid var(--bor);border-radius:6px;background:var(--bg);font-size:12.5px;
+      box-sizing:border-box;margin:0 0 8px}
+    #cpr-eq-modal .cpr-eq-caja{border:1px solid var(--bor);border-radius:8px;max-height:min(36vh,300px);overflow-y:auto;overflow-x:hidden}
+    #cpr-eq-modal .cpr-eq-p{display:flex;align-items:center;gap:8px;width:100%;box-sizing:border-box;text-align:left;border:0;
+      border-bottom:1px solid var(--bor);background:transparent;padding:7px 10px;margin:0;font-size:12.5px;cursor:pointer;color:#0f172a;font-family:inherit}
+    #cpr-eq-modal .cpr-eq-p:last-child,#cpr-eq-modal .cpr-eq-it:last-child{border-bottom:0}
+    #cpr-eq-modal .cpr-eq-p:hover{background:#f0f7ff}
+    #cpr-eq-modal .cpr-eq-n{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    #cpr-eq-modal .cpr-eq-fam{color:var(--mut);font-size:11.5px;font-weight:500}
+    #cpr-eq-modal .cpr-eq-b{flex:none;color:var(--mut);font-size:11px;white-space:nowrap}
+    #cpr-eq-modal .cpr-eq-tag{flex:none;display:inline-block;font-size:10.5px;font-weight:700;background:#fff7ed;border:1px solid #fdba74;
+      color:#9a3412;border-radius:999px;padding:1px 7px;white-space:nowrap;vertical-align:middle}
+    #cpr-eq-modal .cpr-eq-nota{font-size:11.5px;color:var(--mut);padding:6px 10px;line-height:1.45}
+    #cpr-eq-modal .cpr-eq-ojo{color:#b45309}
+    #cpr-eq-modal .cpr-eq-ed{border:1px solid var(--bor);border-radius:10px;padding:12px 14px}
+    #cpr-eq-modal .cpr-eq-prod{font-size:14px;font-weight:700;color:#0a2744;margin:0 0 4px;overflow:hidden;text-overflow:ellipsis}
+    #cpr-eq-modal .cpr-eq-dato{font-size:12.5px;color:#334155;margin:0 0 10px;line-height:1.45}
+    #cpr-eq-modal .cpr-eq-fila{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 10px}
+    #cpr-eq-modal .cpr-seg{display:inline-flex;border:1px solid var(--bor);border-radius:8px;overflow:hidden}
+    #cpr-eq-modal .cpr-seg button{border:0;background:var(--pan,#fff);padding:6px 11px;font-size:12.5px;cursor:pointer;color:var(--mut);
+      border-right:1px solid var(--bor);font-family:inherit}
+    #cpr-eq-modal .cpr-seg button:last-child{border-right:0}
+    #cpr-eq-modal .cpr-seg button.on{background:#0a2744;color:#fff;font-weight:600}
+    #cpr-eq-modal .cpr-seg button:disabled{cursor:default}
+    #cpr-eq-modal .cpr-eq-por{font-size:12.5px;color:#334155}
+    /* El input de todo el panel viene a lo ancho: éste es un número corto. */
+    #cpr-eq-modal input[type=number]{width:96px;padding:6px 8px;border:1px solid var(--bor);border-radius:6px;font-size:14px;font-weight:700;
+      text-align:right;box-sizing:border-box;margin:0}
+    #cpr-eq-modal .cpr-eq-previa{background:#f8fafc;border:1px solid var(--bor);border-radius:8px;padding:8px 12px;font-size:12.5px;color:#0f172a;
+      line-height:1.65;font-variant-numeric:tabular-nums}
+    #cpr-eq-modal .cpr-eq-previa span{display:inline-block;min-width:120px;color:var(--mut)}
+    #cpr-eq-modal .cpr-eq-previa .cpr-eq-nota{padding:2px 0 0}
+    #cpr-eq-modal .cpr-eq-acc{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px}
+    #cpr-eq-modal .cpr-eq-it{display:flex;align-items:center;gap:8px;padding:6px 10px;border-bottom:1px solid var(--bor);font-size:12.5px}
+    #cpr-eq-modal .cpr-eq-it .btn{flex:none}
+  </style>
+  <div class="ab-modal" style="width:min(760px,98vw);max-width:98vw;max-height:92vh;overflow-y:auto;overflow-x:hidden;box-sizing:border-box">
+    <div class="mhd"><div class="mht">🔁 Equivalencias (EQ)</div>
+      <button class="mcl" onclick="closeMB('cpr-eq-modal')">×</button></div>
+    <div class="cpr-eq-intro">Para que un producto se pueda comparar con los demás: si el sistema lo trae por unidad y lo querés ver por
+      caja, su precio se multiplica (o se divide) por un número, y sus bultos al revés. <b>Lo cobrado no cambia.</b> Queda guardada para
+      todos y vale en todo el comparador. La 📷 foto de los remitos lo lleva sin la equivalencia.</div>
+    <div class="cpr-an-aviso" id="cpr-eq-solo" style="display:none">Podés mirarlas, pero no cambiarlas: poner una equivalencia pide poder operar el comparador.</div>
+    <div id="cpr-eq-elegir" style="display:none">
+      <div class="cpr-eq-lbl">Elegí el producto</div>
+      <input type="text" id="cpr-eq-buscar" placeholder="🔎 Buscar producto: escribí parte de la familia o del nombre" oninput="cprEqProductos()" autocomplete="off">
+      <div class="cpr-eq-caja" id="cpr-eq-prods"></div>
+    </div>
+    <div class="cpr-eq-ed" id="cpr-eq-editor" style="display:none">
+      <div class="cpr-eq-prod" id="cpr-eq-prod"></div>
+      <div class="cpr-eq-dato" id="cpr-eq-dato"></div>
+      <div class="cpr-eq-fila">
+        <div class="cpr-seg" id="cpr-eq-op"><button data-op="x" onclick="cprEqOp('x')">× Multiplicar</button><button data-op="/" onclick="cprEqOp('/')">÷ Dividir</button></div>
+        <span class="cpr-eq-por">el precio por</span>
+        <input type="number" id="cpr-eq-n" min="0.01" max="1000" step="any" placeholder="7" oninput="cprEqEscribio()" onkeydown="if(event.key==='Enter')cprEqGuardar()">
+      </div>
+      <div class="cpr-eq-previa" id="cpr-eq-previa"></div>
+      <div class="cpr-eq-acc">
+        <button class="btn bo bs" id="cpr-eq-otro" onclick="cprEqOtro()">← Otro producto</button>
+        <span style="flex:1 1 auto"></span>
+        <button class="btn bo bs" id="cpr-eq-quitar" style="display:none" onclick="cprEqQuitar()">Sacar la equivalencia</button>
+        <button class="btn bb" id="cpr-eq-guardar" onclick="cprEqGuardar()">Guardar</button>
+      </div>
+    </div>
+    <div class="cpr-eq-lbl" style="margin-top:14px">Equivalencias cargadas</div>
+    <div class="cpr-eq-caja" id="cpr-eq-lista"></div>
+    <div id="cpr-eq-msg" style="font-size:12px;color:var(--mut);margin-top:10px;min-height:16px"></div>
+    <div style="display:flex;justify-content:flex-end;margin-top:10px">
+      <button class="btn bo" onclick="closeMB('cpr-eq-modal')">Cerrar</button>
     </div>
   </div>
 </div>
@@ -28450,6 +28546,9 @@ SG_MANUAL.precios = { titulo: 'Comparador de precios', html:
   + 'con el tilde puesto, la imagen lleva <b>únicamente los remitos pendientes de precio</b>, con el total de sus bultos y '
   + 'sin las columnas de precio y total, para reclamárselos al cliente. La tabla de la pantalla no cambia. El tilde '
   + 'queda puesto para los próximos hasta que lo saques.</li>'
+  + '<li><span class="ver">V1176</span> Un producto con <b>equivalencia (EQ)</b> sale en la foto <b>sin la EQ</b>: con los '
+  + 'bultos del remito y su precio por bulto (con el acuerdo descontado, si el cliente tiene uno), que es lo que el cliente '
+  + 'tiene en la mano. Lo cobrado es lo mismo.</li>'
   + '<li>Las semanas van de <b>lunes a domingo</b>.</li>'
   + '<li><b>El encabezado queda fijo</b> <span class="ver">V1161</span>: al bajar, la tabla se mueve '
   + 'adentro de su recuadro y la fila con los clientes sigue arriba, para no perder de quién es cada columna.</li>'
@@ -28473,6 +28572,37 @@ SG_MANUAL.precios = { titulo: 'Comparador de precios', html:
   + 'a $ 1.025 y 100 de HASS UNIDAD a $ 1.200; «Córdoba», lo mismo y además 12 de HASS CAJA 10 KG a $ 51.000. Contra el '
   + 'promedio de la familia, «Supers» daba ▼57%. Por canasta da 0%, sin rojo: por cada producto pagó lo mismo que «Córdoba». '
   + 'La caja no entra en la cuenta porque la lleva uno solo.</div>'
+  // ── LA EQUIVALENCIA DE CADA PRODUCTO (V1176) ── Cada frase, con su test en test/sg_precios_equivalencia.test.mjs.
+  + '<h3>Equivalencias (EQ) <span class="ver">V1176</span></h3>'
+  + '<p>Hay productos que el sistema trae <b>por unidad</b> y conviene mirarlos <b>por caja</b>, como los demás. La '
+  + '<b>equivalencia (EQ)</b> de un producto multiplica o divide su precio por un número, para que se pueda comparar.</p>'
+  + '<ul>'
+  + '<li>Al pasar el mouse por el renglón de un producto aparece <b>EQ</b>, al lado del 🙈. Se toca, se elige '
+  + '<b>× Multiplicar</b> o <b>÷ Dividir</b>, se escribe el número y se guarda. Antes de guardar se ve cómo queda: el '
+  + 'precio promedio y los bultos, antes y después. También se abre con <b>🔁 Equivalencias</b>, arriba a la derecha, '
+  + 'que además muestra las que hay.</li>'
+  + '<li>Por ejemplo, el melón por unidad <b>×7</b>: 3.304 bultos a $ 5.300 se ven como 472 a $ 37.100. <b>Los bultos '
+  + 'van al revés que el precio</b>, así que lo cobrado es lo mismo.</li>'
+  + '<li>Queda guardada <b>para todos</b> y vale en <b>todo el comparador</b>: el mapa, el Promedio, los clusters, las '
+  + 'herramientas del análisis y la ficha. El producto con EQ lo dice en su renglón («EQ ×7»), siempre a la vista, y en '
+  + 'el análisis arriba de cada herramienta.</li>'
+  + '<li>Se cambia o se saca con el mismo botón; sacarla vuelve el precio y los bultos a los del remito. Pide poder operar '
+  + 'el comparador: el que sólo puede mirar la ve, pero no la cambia.</li>'
+  + '<li>Vale para <b>todo el producto</b>: todos sus envases y todos sus remitos, también los viejos. Es del producto '
+  + '<b>escrito tal cual</b>: si el informe lo trae con otro nombre, es otro producto.</li>'
+  + '<li>En el mapa, lo que compara a un cliente con los demás <b>no cambia</b>: el color, el %, la ★ y la canasta salen '
+  + 'igual, porque todo el producto se pasa por el mismo número. Cambian el precio que se lee, los bultos, el precio '
+  + 'promedio de la familia y el orden por volumen. En el análisis, el producto pesa por sus bultos pasados: la base se '
+  + 'cuenta en bultos, así que con menos bultos un cliente puede quedar con <b>poca base</b> (en hueco).</li>'
+  + '<li>Los bultos pasados llevan decimales: un melón ×7 es 0,14 de caja. Lo que en la cuenta da justo se toma justo: el que '
+  + 'devolvió todo queda en 0 bultos y sin precio, 140 melones son 20 cajas (no 19,99) y el que paga lo mismo que los demás '
+  + 'tiene índice 100.</li>'
+  + '<li>Con el Mercado Central, el índice y el % de la moda <b>no cambian</b>: los <b>⚖️ Kilos por bulto</b> siguen '
+  + 'siendo los de un bulto como viene en el remito, y el comparador los pasa solo. Los bultos sí, como en todo el '
+  + 'análisis: un cliente puede quedar con poca base, y una semana, con poco dato.</li>'
+  + '<li>En la ventana de los remitos, el renglón de un producto con EQ dice abajo cómo es <b>sin la EQ</b>: los bultos '
+  + 'y el precio del remito. La <b>📷 foto</b> lo lleva sin la EQ.</li>'
+  + '</ul>'
   + '<h3>Mapa de precios o Análisis de clientes <span class="ver">V1165</span></h3>'
   + '<p>Arriba hay dos botones. <b>🗺️ Mapa de precios</b> es lo de siempre: los precios uno al lado del otro. '
   + '<b>📊 Análisis de clientes</b> pone a cada cliente contra los demás <b>con reglas parejas</b> y lo ubica: si paga '
@@ -28600,8 +28730,7 @@ SG_MANUAL.precios = { titulo: 'Comparador de precios', html:
   + '(o «+ acuerdo» si no tiene). Se toca, se escribe el % y se guarda al salir del casillero o con Enter; Escape deja el '
   + 'que estaba. Vacío o 0 lo saca. Pide poder operar el comparador.</li>'
   + '<li>El acuerdo es <b>del cliente</b>, no del cluster: vale igual en todos los clusters donde esté, y también '
-  + 'comparando por clientes. También se ve y se cambia en la ventana de <b>condiciones de cada cliente</b>, como '
-  + '«Acuerdo (%)».</li>'
+  + 'comparando por clientes.</li>'
   + '<li>Se descuenta <b>en todo el comparador</b>: el mapa, el Promedio, los clusters, las herramientas del análisis, '
   + 'la ficha y la 📷 foto de los remitos. Lo sin precio sigue sin precio.</li>'
   + '<li>En el mapa, el encabezado de un cliente con acuerdo lo dice («acuerdo −7%»). En la ventana de los remitos, '
@@ -84778,12 +84907,23 @@ function cprLeerExcel(hojas){
 // los bultos CON precio y lo cobrado por ellos.
 function cprCelda(){ return { cant: 0, cantP: 0, imp: 0, sinP: 0, rows: [] }; }
 function cprSumar(c, r){
-  var q = Number(r.cantidad) || 0;
-  c.cant += q; c.rows.push(r);
+  // V1176: con una equivalencia (EQ) los bultos tienen decimales (5 melones a ×7 son 5/7 de caja), y remitos y
+  // devoluciones que se cancelan pueden sumar 5,55e-17 en vez de 0, según el orden: el precio sería lo cobrado dividido
+  // por casi nada, y diría «0 bultos sin precio». Lo que queda más cerca de 0 que un millonésimo de bulto, o que medio
+  // centavo, es 0: ningún bulto ni ninguna plata de verdad es tan chica, y el resto de sumar miles de renglones es
+  // mucho menor. Se cierra la SUMA y no cada sumando, como cerrarSuma en el servidor: a medio camino una suma puede valer
+  // de verdad 0,00000075 de caja (4 bolsas de 750 g ×13,3333 contra 3 de 1 kg ×10), y cerrarla ahí hacía depender el
+  // volumen del orden de los remitos. La suma sin cerrar va en c.suma. Y la plata de una devolución con EQ es la del
+  // remito (su precio por su cantidad): el precio pasado va redondeado a centavos, y por los bultos pasados no da lo mismo.
+  var q = Number(r.cantidad) || 0, B = 1e-6, s = c.suma || (c.suma = { cant: 0, cantP: 0, imp: 0, sinP: 0 });
+  var cerrar = function(v, t){ return v < t && v > -t ? 0 : v; };
+  s.cant += q; c.cant = cerrar(s.cant, B);
+  c.rows.push(r);
   if (Number(r.precio) > 0) {
-    c.cantP += q;
-    c.imp += Number(r.total) > 0 ? Number(r.total) : Number(r.precio) * q;
-  } else c.sinP += q;
+    s.cantP += q; c.cantP = cerrar(s.cantP, B);
+    s.imp += Number(r.total) > 0 ? Number(r.total) : r.eq_op ? Number(r.precio_orig) * (Number(r.cantidad_orig) || 0) : Number(r.precio) * q;
+    c.imp = cerrar(s.imp, 0.005);
+  } else { s.sinP += q; c.sinP = cerrar(s.sinP, B); }
 }
 function cprPrecio(c){ return c && c.cantP > 0 ? c.imp / c.cantP : null; }
 
@@ -84824,11 +84964,21 @@ function cprArbol(rows, claves, familia, ocultos, de){
     });
   });
   var ordenar = function(n){
+    // Las familias y los productos, por volumen (lo que más se mueve arriba); las semanas
+    // y los días, por fecha.
+    // V1176: con una EQ, el mismo volumen sumado de otros remitos puede diferir en el último decimal (12 + 8 melones a
+    // ×7 contra 20), y a igual volumen va el orden alfabético, como sin la EQ. Por eso se comparan con una tolerancia
+    // (una milmillonésima parte) y no redondeados: el valor justo puede caer en el borde del redondeo (3 melones a ×384).
+    // Y la tolerancia se aplica UNA vez, agrupando: de mayor a menor, el que queda a menos de ella del anterior es el mismo
+    // volumen. Comparados de a dos, tres volúmenes en fila (a ≈ b, b ≈ c, a < c) darían un orden que depende de qué más
+    // hay al lado.
+    var gr = {}, xs = n.hijos.length && n.hijos[0].nivel <= 1 ? n.hijos.slice().sort(function(a, b){ return b.tot.cant - a.tot.cant; }) : [];
+    xs.forEach(function(x, i){
+      var p = xs[i - 1];
+      gr[x.key] = !p ? 0 : gr[p.key] + (p.tot.cant - x.tot.cant > 1e-9 * Math.max(1, Math.abs(p.tot.cant), Math.abs(x.tot.cant)) ? 1 : 0);
+    });
     n.hijos.sort(function(a, b){
-      // Las familias y los productos, por volumen (lo que más se mueve arriba); las semanas
-      // y los días, por fecha.
-      if (a.nivel <= 1) return (b.tot.cant - a.tot.cant) || String(a.orden).localeCompare(String(b.orden));
-      return String(a.orden).localeCompare(String(b.orden));
+      return (a.nivel <= 1 ? gr[a.key] - gr[b.key] : 0) || String(a.orden).localeCompare(String(b.orden));
     });
     n.hijos.forEach(ordenar);
   };
@@ -84850,15 +85000,19 @@ function cprOrdenCols(arbol, claves){
   else (arbol || []).forEach(function(f){
     for (var k in f.celdas) vol[k] = (vol[k] || 0) + f.celdas[k].cant;
   });
-  return (claves || []).map(function(k, i){ return { k: k, i: i, v: vol[k] || 0 }; })
-    .sort(function(a, b){ return (b.v - a.v) || (a.i - b.i); })
-    .map(function(x){ return x.k; });
+  // V1176: con la tolerancia de cprArbol, agrupando como cprArbol: con una EQ, a igual volumen queda el orden en que se eligieron.
+  var xs = (claves || []).map(function(k, i){ return { k: k, i: i, v: vol[k] || 0, g: 0 }; });
+  xs.slice().sort(function(a, b){ return b.v - a.v; }).forEach(function(x, j, ys){
+    var p = ys[j - 1];
+    if (p) x.g = p.g + (p.v - x.v > 1e-9 * Math.max(1, Math.abs(p.v), Math.abs(x.v)) ? 1 : 0);
+  });
+  return xs.sort(function(a, b){ return (a.g - b.g) || (a.i - b.i); }).map(function(x){ return x.k; });
 }
 function cprVolumen(arbol, clave){
-  if (arbol && arbol.vol) return arbol.vol[clave] || 0;
   var v = 0;
-  (arbol || []).forEach(function(f){ if (f.celdas[clave]) v += f.celdas[clave].cant; });
-  return v;
+  if (arbol && arbol.vol) v = arbol.vol[clave] || 0;
+  else (arbol || []).forEach(function(f){ if (f.celdas[clave]) v += f.celdas[clave].cant; });
+  return Math.round(v * 1e6) / 1e6;   // V1176: al millonésimo, para el título (un -0 lo escribe «0» cprCant)
 }
 
 // ── EL COLOR ───────────────────────────────────────────────────────────────────
@@ -85205,6 +85359,11 @@ function cprFila(n){
   var car = n.hijos.length ? (cprAbierto(n) ? '▾' : '▸') : '';
   // Cómo se nombra el renglón en el globito: con «Filas: Artículos de interés» (V1167), el producto con su familia.
   var etiq = (n.fam != null ? n.fam + ' · ' : '') + n.label;
+  // V1176: la equivalencia (EQ) del producto. Todo renglón de un producto —el suyo, sus semanas y sus días— es de UN
+  // producto: su primer remito dice si tiene una (eq_op / eq_n los pone el servidor). Va en el globito de cada
+  // casillero; el botón, sólo en el renglón del producto (más abajo).
+  var r0 = n.nivel >= 1 && n.tot.rows.length ? n.tot.rows[0] : null, eqTxt = r0 && r0.eq_op ? cprEqTxt(r0.eq_op, r0.eq_n) : '';
+  if (eqTxt) etiq += ' · EQ ' + eqTxt;
   // LA CANASTA (V1167): en un renglón de nivel 0 —una familia, o un grupo de artículos de interés— el %, el
   // color y la ★ comparan producto por producto (cprCanasta), no el precio promedio, que mezcla una UNIDAD de
   // $ 1.025 con una caja de $ 51.000. El precio que se ve sigue siendo el promedio: es un dato. En los demás
@@ -85227,12 +85386,17 @@ function cprFila(n){
       return '<td class="cpr-c" onclick="cprDet(' + i + ',' + j + ')" title="' + escH(nombre + ': ' + cprCant(c.sinP) + ' bultos todavía sin precio') + '">'
         + '<div class="cpr-sp">sin precio</div><div class="cpr-b">' + cprCant(c.sinP) + ' b.</div></td>';
     }
+    // El % del globito con su signo. «-0.0» (un desvío de -0,0004, o el resto de la cuenta con una EQ) es «+0.0».
+    var pct = dv != null ? (dv * 100).toFixed(1) : '';
+    if (pct === '-0.0') pct = '0.0';
     var tip = nombre + ' · ' + etiq + '\n' + cprPlata(p, 1) + ' por bulto, ' + cprCant(c.cantP) + ' bultos con precio'
       + (c.sinP ? ' y ' + cprCant(c.sinP) + ' todavía sin precio' : '')
-      + (can ? '\n' + cprCanastaTxt(can[k]) : dv != null ? '\n' + (dv >= 0 ? '+' : '') + (dv * 100).toFixed(1) + '% contra el promedio' : '');
+      + (can ? '\n' + cprCanastaTxt(can[k]) : dv != null ? '\n' + (pct.charAt(0) === '-' ? '' : '+') + pct + '% contra el promedio' : '');
     var linea2 = (dv != null && Math.abs(dv) >= 0.005 ? (dv > 0 ? '▲' : '▼') + Math.abs(dv * 100).toFixed(0) + '% · ' : '')
       + cprCant(c.cant) + ' b.' + (c.sinP ? ' <span class="cpr-sp">+' + cprCant(c.sinP) + ' s/p</span>' : '');
-    var esMax = conPrecio > 1 && (can ? dv === max : p === max);
+    // V1176: la ★, a todos los que empatan arriba. Con una EQ, dos que pagan lo mismo pueden diferir en el último
+    // decimal (lo cobrado dividido por bultos con decimales): se compara con una tolerancia de la coma, no con ===.
+    var cmp = can ? dv : p, esMax = conPrecio > 1 && cmp != null && Math.abs(cmp - max) <= 1e-9 * Math.max(1, Math.abs(max));
     return '<td class="cpr-c' + (esMax ? ' cpr-max' : '') + '" style="background:' + cprColor(dv) + '"'
       + ' onclick="cprDet(' + i + ',' + j + ')" title="' + escH(tip) + '">'
       + '<div class="cpr-p">' + cprPlata(p) + '</div><div class="cpr-b">' + linea2 + '</div></td>';
@@ -85248,10 +85412,21 @@ function cprFila(n){
   var esc = oc ? '<button class="cpr-esc" onclick="event.stopPropagation();cprEsconder(' + i + ')" title="'
     + (n.fam != null ? 'Esconder este producto del mapa, en todos sus grupos' : 'Esconder ' + (n.nivel ? 'este producto' : 'toda la familia') + ' del mapa')
     + '">🙈</button>' : '';
+  // V1176: el botón de la equivalencia (EQ), en el renglón del producto, al lado del 🙈. Con EQ queda a la vista y dice
+  // cuál es: lo ve todo el que mira, y el que sólo puede mirar lo abre para verla. Sin EQ aparece al pasar el mouse, y
+  // sólo para quien puede ponerla. Lleva el número del renglón y nada más: la familia y el producto se leen de sus
+  // remitos, tal cual (un producto puede traer comillas).
+  var puedeEq = n.nivel === 1 && lnbPuedeOperar('sg-precios');
+  var eqb = n.nivel !== 1 ? '' : eqTxt
+    ? '<button class="cpr-eqb si" onclick="event.stopPropagation();cprEqDesdeFila(' + i + ')" title="'
+      + escH('Equivalencia (EQ ' + eqTxt + '): su precio y sus bultos van pasados para compararlo con los demás; lo cobrado es lo mismo. '
+        + (puedeEq ? 'Clic para cambiarla o sacarla.' : 'Clic para verla.')) + '">EQ ' + eqTxt + '</button>'
+    : puedeEq ? '<button class="cpr-eqb" onclick="event.stopPropagation();cprEqDesdeFila(' + i + ')"'
+      + ' title="Equivalencia (EQ): multiplicar o dividir el precio de este producto para compararlo con los demás, por ejemplo de unidad a caja">EQ</button>' : '';
   // En un grupo, el producto dice de qué familia es; el renglón del grupo lleva la ⭐.
   var nom = (n.grupo != null ? '⭐ ' : '') + (n.fam != null ? '<span class="cpr-fam">' + escH(n.fam) + ' · </span>' : '') + escH(n.label);
   return '<tr class="cpr-l' + n.nivel + '"><td class="cpr-n" onclick="cprToggle(' + i + ')" title="' + escH(etiq) + '">'
-    + esc + '<span class="cpr-car">' + car + '</span>' + nom + '</td>' + tds + prom + '</tr>';
+    + esc + eqb + '<span class="cpr-car">' + car + '</span>' + nom + '</td>' + tds + prom + '</tr>';
 }
 
 // ── ESCONDER LO QUE NO INTERESA (V1161) ────────────────────────────────────────
@@ -85357,7 +85532,7 @@ function cprDet(i, j){
       : !clave && CPR.unidad === 'clusters' ? 'Cada remito una sola vez, aunque su cliente esté en dos clusters. ' : '')
     + (p != null ? 'Precio promedio: <b style="color:#0f172a">' + cprPlata(p, 1) + '</b> por bulto, sobre ' + cprCant(c.cantP) + ' bultos con precio. ' : '')
     + (c.sinP ? '<span class="cpr-sp">' + cprCant(c.sinP) + ' bultos todavía sin precio, fuera del promedio.</span>' : '')
-    + cprAcuNota(rows) + '</div>'
+    + cprEqNota(rows) + cprAcuNota(rows) + '</div>'
     + '<table class="cpr-dt"><colgroup><col style="width:78px">' + (conCli ? '<col style="width:170px">' : '')
     + '<col style="width:118px"><col style="width:96px"><col><col style="width:64px"><col style="width:100px"><col style="width:118px"></colgroup>'
     + '<thead><tr><th class="t">Fecha</th>' + (conCli ? '<th class="t">Cliente</th>' : '')
@@ -85366,7 +85541,10 @@ function cprDet(i, j){
       var sp = !(Number(r.precio) > 0);
       return '<tr><td class="t">' + plaFechaTxt(r.fecha) + '</td>' + (conCli ? '<td class="t" title="' + escH(r.cliente) + '">' + escH(r.cliente) + '</td>' : '')
         + '<td class="t">' + escH(r.remito) + '</td><td class="t">' + escH(r.partida || '') + '</td>'
-        + '<td class="t w">' + escH(r.familia + ' ' + r.producto) + (r.envase ? ' <span style="color:var(--mut)">· ' + escH(r.envase) + '</span>' : '') + '</td>'
+        + '<td class="t w">' + escH(r.familia + ' ' + r.producto) + (r.envase ? ' <span style="color:var(--mut)">· ' + escH(r.envase) + '</span>' : '')
+        // V1176: con equivalencia, cómo es el renglón sin ella: los bultos y el precio por bulto del remito.
+        + (r.eq_op ? '<div style="font-size:11px;color:#9a3412">EQ ' + escH(cprEqTxt(r.eq_op, r.eq_n)) + ' · sin la EQ: ' + cprCant(r.cantidad_orig) + ' b.'
+          + (Number(r.precio_orig) > 0 ? ' a ' + cprPlata(r.precio_orig, 1).replace('$ ', '$\u00a0') : ', sin precio') + '</div>' : '') + '</td>'
         + '<td>' + cprCant(r.cantidad) + '</td>'
         + (sp ? '<td class="cpr-sp">sin precio</td><td class="cpr-sp">—</td>'
               : '<td' + (r.acuerdo_pct ? ' title="' + escH('De lista ' + cprPlata(r.precio_lista, 1) + ', menos ' + cprCant(r.acuerdo_pct) + '% de acuerdo comercial') + '"' : '')
@@ -85375,20 +85553,26 @@ function cprDet(i, j){
     + '<tr class="tot"><td class="t" colspan="' + (conCli ? 5 : 4) + '">Total</td><td>' + cprCant(c.cant) + '</td>'
     + '<td>' + (p != null ? cprPlata(p, 1) : '—') + '</td><td>' + cprPlata(c.imp, 1) + '</td></tr></tbody></table>';
   eid('cpr-det-cuerpo').innerHTML = html;
-  // Lo que va en la foto (V1171): lo mismo que la tabla, ya escrito como se lee.
+  // Lo que va en la foto (V1171): lo mismo que la tabla, ya escrito como se lee. V1176: un producto con equivalencia
+  // (EQ) va SIN la EQ —los bultos del remito y su precio por bulto—, que es lo que el cliente tiene en la mano; el
+  // promedio y los totales se vuelven a sumar así. Lo cobrado es lo mismo. Sin ningún renglón con EQ, lo de la tabla.
+  var conEq = rows.some(function(r){ return r.eq_op; });
+  var papel = !conEq ? rows : rows.map(function(r){ return r.eq_op ? Object.assign({}, r, { cantidad: r.cantidad_orig, precio: r.precio_orig }) : r; });
+  var cp = c, pp = p;
+  if (conEq) { cp = cprCelda(); papel.forEach(function(r){ cprSumar(cp, r); }); pp = cprPrecio(cp); }
   CPR.detFoto = {
     titulo: eid('cpr-det-tit').textContent,
-    nota: rows.length + (rows.length === 1 ? ' renglón' : ' renglones') + ' de remito.'
-      + (p != null ? ' Precio promedio: ' + cprPlata(p, 1) + ' por bulto, sobre ' + cprCant(c.cantP) + ' bultos con precio.' : '')
-      + (c.sinP ? ' ' + cprCant(c.sinP) + ' bultos todavía sin precio.' : ''),
+    nota: papel.length + (papel.length === 1 ? ' renglón' : ' renglones') + ' de remito.'
+      + (pp != null ? ' Precio promedio: ' + cprPlata(pp, 1) + ' por bulto, sobre ' + cprCant(cp.cantP) + ' bultos con precio.' : '')
+      + (cp.sinP ? ' ' + cprCant(cp.sinP) + ' bultos todavía sin precio.' : ''),
     conCli: conCli,
-    filas: rows.map(function(r){
+    filas: papel.map(function(r){
       var sp = !(Number(r.precio) > 0);
       return { fecha: plaFechaTxt(r.fecha), cliente: String(r.cliente || ''), remito: String(r.remito || ''),
         partida: String(r.partida || ''), producto: String(r.familia + ' ' + r.producto), envase: String(r.envase || ''),
         bultos: cprCant(r.cantidad), cant: Number(r.cantidad) || 0, precio: sp ? 'sin precio' : cprPlata(r.precio, 1), total: sp ? '—' : cprPlata(r.total, 1), sp: sp };
     }),
-    tot: { bultos: cprCant(c.cant), precio: p != null ? cprPlata(p, 1) : '—', total: cprPlata(c.imp, 1) }
+    tot: { bultos: cprCant(cp.cant), precio: pp != null ? cprPlata(pp, 1) : '—', total: cprPlata(cp.imp, 1) }
   };
   // El tilde de «sólo los sin precio» (V1172) aparece sólo si hay alguno sin precio. Queda como se lo dejó
   // la vez anterior: el que reclama precios los reclama de a muchos.
@@ -85994,13 +86178,18 @@ function cprAnSelects(d){
     + (faltaF ? '<option value="' + escH(CPRA.fam) + '">' + escH(CPRA.fam) + ' (sin remitos en estas fechas)</option>' : '');
   sf.value = CPRA.fam;
   var faltaP = CPRA.prod && !prods.some(function(p){ return p.v === CPRA.prod; });
-  sp.innerHTML = '<option value="">' + (CPRA.fam ? 'Todos (' + prods.length + ')' : 'Elegí una familia') + '</option>' + prods.map(opt).join('')
+  // V1176: el producto con equivalencia lo dice al lado del nombre; el valor sigue siendo el nombre.
+  var eqP = Object.create(null);
+  (d.eqs || []).forEach(function(e){ if (e.familia === CPRA.fam) eqP[e.producto] = cprEqTxt(e.op, e.n); });
+  var optP = function(o){ return '<option value="' + escH(o.v) + '">' + escH(o.v) + (eqP[o.v] ? ' · EQ ' + escH(eqP[o.v]) : '') + '</option>'; };
+  sp.innerHTML = '<option value="">' + (CPRA.fam ? 'Todos (' + prods.length + ')' : 'Elegí una familia') + '</option>' + prods.map(optP).join('')
     + (faltaP ? '<option value="' + escH(CPRA.prod) + '">' + escH(CPRA.prod) + ' (sin remitos en estas fechas)</option>' : '');
   sp.value = CPRA.prod;
   sp.disabled = !CPRA.fam;
   // V1167: «Artículos» y, debajo de los filtros, qué grupo se mira (lo dice el servidor en d.articulo).
   cprAnArtSel();
   eid('cpr-an-art-txt').innerHTML = cprAnArtTxt(d);
+  eid('cpr-an-eq-txt').innerHTML = cprAnEqTxt(d);
 }
 
 // ── EL GLOBITO Y EL CLIC ────────────────────────────────────────────────────────────
@@ -86117,10 +86306,16 @@ function cprKgAbrir(){
     var origen = { cargado: 'Cargado a mano', descripcion: 'De la descripción', falta: 'Falta' };
     eid('cpr-kg-cuerpo').innerHTML = '<div style="font-size:12.5px;color:var(--mut);margin-bottom:8px">' + ps.length + ' productos'
       + (r.data.faltan ? ', <b style="color:#b45309">' + r.data.faltan + ' sin kilos</b>: sin eso no se pueden comparar contra el Mercado Central.' : ', todos con sus kilos.')
+      // V1176: los kilos son los de un bulto del remito; el comparador los pasa solo en un producto con equivalencia.
+      + (ps.some(function(p){ return p.eq; }) ? ' <span style="color:#9a3412">Los kilos son los de un bulto como viene en el remito. Un producto con '
+        + 'equivalencia (EQ) los usa pasados, solo: abajo de cada uno, cómo queda en el comparador.</span>' : '')
       + '</div><table class="cpr-at"><colgroup><col style="width:14%"><col style="width:30%"><col style="width:17%"><col style="width:10%"><col style="width:12%"><col style="width:17%"></colgroup>'
       + '<thead><tr><th>Familia</th><th>Producto</th><th>Envase más usado</th><th style="text-align:right">Bultos</th><th style="text-align:right">Kilos por bulto</th><th>De dónde</th></tr></thead><tbody>'
       + ps.map(function(p, i){
-        return '<tr><td title="' + escH(p.familia) + '">' + escH(p.familia) + '</td><td style="white-space:normal">' + escH(p.producto) + '</td><td title="' + escH(p.envase || '') + '">' + escH(p.envase || '—') + '</td>'
+        return '<tr><td title="' + escH(p.familia) + '">' + escH(p.familia) + '</td><td style="white-space:normal">' + escH(p.producto)
+          + (p.eq ? '<div style="font-size:11px;color:#9a3412">EQ ' + escH(cprEqTxt(p.eq.op, p.eq.n)) + ': ' + cprCant(p.q_eq) + ' bultos'
+            + (p.kg_eq != null ? ' de ' + cprCant(p.kg_eq) + ' kg' : '') + '</div>' : '')
+          + '</td><td title="' + escH(p.envase || '') + '">' + escH(p.envase || '—') + '</td>'
           + '<td style="text-align:right">' + cprCant(p.q) + '</td>'
           + '<td style="text-align:right"><input type="number" min="0" max="2000" step="0.1" style="width:100%;box-sizing:border-box;text-align:right" data-i="' + i + '" value="' + (p.kg != null ? p.kg : '') + '"'
           + (puede ? ' oninput="cprKgCambio()"' : ' disabled') + '></td>'
@@ -86570,6 +86765,10 @@ function cprLeyenda(){
   t.push('<span>' + (cd ? 'Columnas: los clientes de «' + escH(cd.nombre) + '», de más a menos volumen'
     + ((CPR.resto || []).length ? '; los de menos, juntos en «Resto»'
       + (CPR.dentroMax < CPR_MAX_DENTRO ? ' (con la ventana más ancha, entran más)' : '') : '') : 'Columnas: de más a menos volumen') + '</span>');
+  // V1176: si algún producto tiene equivalencia, qué quiere decir su «EQ».
+  if ((CPR.datos || []).some(function(r){ return r.eq_op; })) {
+    t.push('<span>EQ: el producto tiene equivalencia; su precio y sus bultos van pasados para compararlo, y lo cobrado es lo mismo</span>');
+  }
   ley.innerHTML = t.join('');
 }
 
@@ -87068,12 +87267,16 @@ function cprArbolGrupos(rows, claves, grupo, ocultos, de){
     });
   });
   var ordenar = function(n){
+    // Los grupos, en su orden; los productos, por volumen (lo que más se mueve arriba); las semanas y los días,
+    // por fecha. V1176: los productos, agrupados por volumen con la tolerancia, como cprArbol.
+    var gr = {}, xs = n.hijos.length && n.hijos[0].nivel === 1 ? n.hijos.slice().sort(function(a, b){ return b.tot.cant - a.tot.cant; }) : [];
+    xs.forEach(function(x, i){
+      var p = xs[i - 1];
+      gr[x.key] = !p ? 0 : gr[p.key] + (p.tot.cant - x.tot.cant > 1e-9 * Math.max(1, Math.abs(p.tot.cant), Math.abs(x.tot.cant)) ? 1 : 0);
+    });
     n.hijos.sort(function(a, b){
-      // Los grupos, en su orden; los productos, por volumen (lo que más se mueve arriba); las semanas y los días,
-      // por fecha.
       if (a.nivel === 0) return a.orden - b.orden;
-      if (a.nivel === 1) return (b.tot.cant - a.tot.cant) || String(a.orden).localeCompare(String(b.orden));
-      return String(a.orden).localeCompare(String(b.orden));
+      return (a.nivel === 1 ? gr[a.key] - gr[b.key] : 0) || String(a.orden).localeCompare(String(b.orden));
     });
     n.hijos.forEach(ordenar);
   };
@@ -87365,6 +87568,427 @@ function cprArRefrescarLuego(){
     if (CPR.filas === 'articulos') cprPintar();
     if (CPR.vista === 'an' && habia) cprAnPedir();
   }, 500);
+}
+
+// ══ LA EQUIVALENCIA DE CADA PRODUCTO (V1176) ═══════════════════════════════════════════════════
+// Pablo, 28/12/2026: «Hay productos que están puestos por "unidad" los precios de sistema, pero yo necesito verlo por
+// caja, por favor agregame un botón en cada producto para hacer una Equivalencia (EQ)... el melón por unidad lo puedo
+// multiplicar por 7 y me queda el precio por caja, debes recordarlo para ese producto en las comparaciones que hagamos».
+// La equivalencia de un producto multiplica (o divide) su precio por un número, y sus bultos al revés: lo cobrado no
+// cambia. La aplica el SERVIDOR a cada renglón que lee (prepararFilas, en servicios/sg_precios_parametros.js): el mapa,
+// los clusters, el análisis y la ficha la reciben ya hecha, y cada renglón convertido trae eq_op / eq_n y cómo era sin
+// ella (cantidad_orig, precio_orig). Acá sólo se elige, se muestra y se guarda.
+// GET /api/sg/precios/analisis/equivalencias → { equivalencias: [{ familia, producto, op: 'x' | '/', n }] }.
+// PUT /api/sg/precios/analisis/equivalencia { familia, producto, op, n } la pone o la cambia; con n vacío, la saca.
+// Contesta con la lista entera. La ventana es #cpr-eq-modal.
+// abre: cuántas veces se abrió (la carga de una vuelta vieja no pisa la nueva). listo: la vuelta que ya terminó de
+// cargar bien; antes, la ventana dice «Cargando…» (o el error) y nada la toca. vez: cada vez que se abre o se elige
+// otra cosa, sube; una respuesta del servidor toca la ventana sólo si sigue en la misma vez. mandando: la vez que tiene
+// un guardado en camino (no se manda dos veces lo mismo). prodsOk: si en esta vuelta se pudieron leer los productos
+// para elegir. lee: cuántas veces se pidió leer lo que muestra la ventana (vale la última; abrirla también cuenta).
+// orden: los productos para elegir, en el orden en que están a la vista. relleno: el número y el × o ÷ que la ventana
+// puso sola, al elegir el producto o al ponerlo al día. En cuanto alguien escribe o aprieta × o ÷ deja de haberlo, aunque
+// vuelva a decir lo mismo: lo que quedó es de quien lo tocó (cprEqEscribio, cprEqOp).
+var CPREQ = { fam: null, prod: null, op: 'x', antes: null, muestra: null, abre: 0, listo: 0, vez: 0, mandando: 0, prodsOk: false, lee: 0, orden: [], relleno: null, luego: null };
+// «×7», «÷2», «×1,5»: cómo se escribe una equivalencia. Sin una (o con 1), nada.
+function cprEqTxt(op, n){
+  n = Number(n);
+  var f = cprEqTxt.f || (cprEqTxt.f = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 4 }));
+  return n > 0 && n !== 1 ? (op === '/' ? '÷' : '×') + f.format(n) : '';
+}
+// Lo que la ventana lee del servidor: la lista de equivalencias, y los productos para elegir, cuyos bultos y orden
+// cambian con cada equivalencia (sólo los productos: los grupos de artículos de interés no se tocan desde acá; si
+// cambiaron, los pone al día su pantalla, con lo que haya que volver a pedir). Se leen juntas, y las guarda quien las
+// pidió si todavía valen (cprEqAbrir, cprEqReleer): una respuesta de antes que vuelve tarde no pisa nada.
+function cprEqCargar(){
+  return api('/api/sg/precios/analisis/equivalencias');
+}
+function cprEqLeerProductos(){
+  return api('/api/sg/precios/analisis/articulos');
+}
+// Los productos leídos bien son los de la ventana (y los de «⭐ Artículos de interés»).
+function cprEqTomarProductos(r){
+  CPREQ.prodsOk = true;
+  CPR.arProductos = (r.data || {}).productos || [];
+}
+function cprEqGuardarLista(lista){
+  CPR.eqLista = lista || [];
+  CPR.eqs = {};
+  CPR.eqLista.forEach(function(e){ CPR.eqs[cprArClave(e.familia, e.producto)] = e; });
+}
+// Lo que quedó guardado de UN producto, en la lista de acá (en el orden del servidor: familia y producto). No se
+// reemplaza la lista entera por la que trae la respuesta: con dos guardados en camino, la de uno viejo que vuelve tarde
+// desharía lo del otro. La lista entera se vuelve a leer al abrir la ventana y después de cada guardado que la deja
+// abierta (cprEqReleer).
+function cprEqPoner(familia, producto, op, n){
+  var k = cprArClave(familia, producto);
+  var l = (CPR.eqLista || []).filter(function(e){ return cprArClave(e.familia, e.producto) !== k; });
+  if (n) l.push({ familia: familia, producto: producto, op: op, n: n });
+  l.sort(function(a, b){
+    return a.familia < b.familia ? -1 : a.familia > b.familia ? 1 : a.producto < b.producto ? -1 : a.producto > b.producto ? 1 : 0;
+  });
+  cprEqGuardarLista(l);
+}
+// Lo que dicen los remitos de un producto SIN la equivalencia: sus bultos y el precio promedio de los que tienen precio
+// (como en el mapa, con el acuerdo del cliente descontado si tiene uno). Es la muestra de la vista previa. null sin
+// remitos.
+function cprEqMuestra(rows){
+  if (!rows || !rows.length) return null;
+  var q = 0, qP = 0, imp = 0, env = [];
+  rows.forEach(function(r){
+    var c = Number(r.eq_op ? r.cantidad_orig : r.cantidad) || 0, p = Number(r.eq_op ? r.precio_orig : r.precio) || 0;
+    q += c;
+    if (p > 0) { qP += c; imp += Number(r.total) > 0 ? Number(r.total) : p * c; }
+    if (r.envase && env.indexOf(String(r.envase)) < 0) env.push(String(r.envase));
+  });
+  return { q: q, precio: qP > 0 ? imp / qP : null, envases: env };
+}
+// El botón EQ del renglón de un producto: la ventana con ese producto, y sus remitos del mapa como muestra. La familia
+// y el producto se leen de su primer remito, tal cual.
+function cprEqDesdeFila(i){
+  var n = CPR.nodos[i];
+  if (!n || n.nivel !== 1 || !n.tot.rows.length) return;
+  var r = n.tot.rows[0];
+  cprEqAbrir(r.familia, r.producto, n.tot.rows.slice());
+}
+// La ventana. Con un producto, va derecho a su equivalencia; sin uno (el botón de arriba), a elegirlo. Se abre en
+// blanco: nada de lo que quedó escrito la vez anterior. La lista se lee antes de mostrar nada (la pudo cambiar otro
+// usuario), y los productos para elegir también, recién leídos: sus bultos y su orden cambian con cada equivalencia.
+// Hasta que vuelven, «Cargando…» y nada para tocar: ni un guardado de antes que vuelve la pone al día (cprEqAlDia).
+// Lo que se pidió leer antes (cprEqReleer) ya no vale, y lo que lee una vuelta vieja, si vuelve tarde, no se guarda.
+function cprEqAbrir(familia, producto, rows){
+  var puede = lnbPuedeOperar('sg-precios'), s = ++CPREQ.abre, conProd = familia != null && producto != null;
+  CPREQ.fam = null; CPREQ.prod = null; CPREQ.op = 'x'; CPREQ.antes = null; CPREQ.muestra = null; CPREQ.relleno = null; CPREQ.vez++;
+  CPREQ.prodsOk = false; CPREQ.lee++;
+  eid('cpr-eq-solo').style.display = puede ? 'none' : '';
+  eid('cpr-eq-buscar').value = '';
+  eid('cpr-eq-prods').innerHTML = '';
+  eid('cpr-eq-n').value = '';
+  eid('cpr-eq-previa').innerHTML = '';
+  eid('cpr-eq-msg').textContent = '';
+  eid('cpr-eq-guardar').disabled = false;
+  eid('cpr-eq-editor').style.display = 'none';
+  eid('cpr-eq-elegir').style.display = 'none';
+  eid('cpr-eq-lista').innerHTML = '<div class="cpr-eq-nota">Cargando…</div>';
+  eid('cpr-eq-modal').classList.add('on');
+  return Promise.all([cprEqCargar(), cprEqLeerProductos()]).then(function(rs){
+    if (s !== CPREQ.abre) return;   // se volvió a abrir mientras tanto: manda la última
+    var r = rs[0];
+    if (rs[1] && rs[1].ok) cprEqTomarProductos(rs[1]);
+    if (!r || !r.ok) {
+      eid('cpr-eq-lista').innerHTML = '<div class="cpr-eq-nota" style="color:var(--err,#dc2626)">' + escH((r && r.error) || 'No se pudo cargar') + '</div>';
+      return;
+    }
+    cprEqGuardarLista((r.data || {}).equivalencias);
+    CPREQ.listo = s;
+    cprEqPintarLista();
+    if (conProd) cprEqElegir(familia, producto, rows);
+    else if (puede) cprEqOtro();
+  });
+}
+// Elegido el producto: su muestra (los remitos de su renglón del mapa; si no, los del mapa que se ve), su equivalencia
+// de ahora si tiene, y la vista previa.
+function cprEqElegir(familia, producto, rows){
+  var puede = lnbPuedeOperar('sg-precios'), e = (CPR.eqs || {})[cprArClave(familia, producto)] || null;
+  if (!rows) rows = (CPR.datos || []).filter(function(r){ return r.familia === familia && r.producto === producto; });
+  CPREQ.fam = familia; CPREQ.prod = producto; CPREQ.vez++;
+  CPREQ.antes = e ? { op: e.op === '/' ? '/' : 'x', n: Number(e.n) } : null;
+  CPREQ.op = CPREQ.antes ? CPREQ.antes.op : 'x';
+  var m = CPREQ.muestra = cprEqMuestra(rows);
+  eid('cpr-eq-elegir').style.display = 'none';
+  eid('cpr-eq-editor').style.display = '';
+  eid('cpr-eq-msg').textContent = '';
+  eid('cpr-eq-guardar').disabled = false;   // un guardado de antes, si sigue en camino, es de otra vez
+  eid('cpr-eq-prod').innerHTML = cprEqCabeza(familia, producto, e);
+  eid('cpr-eq-dato').innerHTML = m
+    ? 'En lo que mirás en el mapa, sin la equivalencia: <b>' + cprCant(m.q) + ' bultos</b>'
+      + (m.precio != null ? ' a <b>' + cprPlata(m.precio) + '</b> de promedio.' : ', todavía sin precio.')
+      + (m.envases.length > 1 ? ' <span class="cpr-eq-ojo">Viene en más de un envase (' + escH(m.envases.join(', ')) + '): la equivalencia vale para todos.</span>' : '')
+    : 'No tiene remitos en lo que mirás en el mapa. La equivalencia vale igual para todos sus remitos.';
+  var inp = eid('cpr-eq-n');
+  inp.value = CPREQ.antes ? String(CPREQ.antes.n) : '';
+  CPREQ.relleno = { v: inp.value, op: CPREQ.op };
+  inp.disabled = !puede;
+  eid('cpr-eq-guardar').style.display = puede ? '' : 'none';
+  eid('cpr-eq-quitar').style.display = puede && CPREQ.antes ? '' : 'none';
+  cprEqOpPintar();
+  cprEqPrevia();
+  if (puede) { try { inp.focus(); inp.select(); } catch (x) {} }
+}
+// El producto elegido, arriba del editor: la familia en gris, el producto y su EQ de ahora, si tiene.
+function cprEqCabeza(familia, producto, e){
+  return '<span class="cpr-eq-fam">' + escH(familia) + ' · </span>' + escH(producto)
+    + (e ? ' <span class="cpr-eq-tag">EQ ' + escH(cprEqTxt(e.op, e.n)) + '</span>' : '');
+}
+function cprEqDe(el){ cprEqElegir(el.getAttribute('data-f'), el.getAttribute('data-p')); }
+// Volver a elegir: la lista de productos, con lo escrito en blanco. Al que sólo puede ver le queda la lista de abajo.
+function cprEqOtro(){
+  var puede = lnbPuedeOperar('sg-precios');
+  CPREQ.fam = null; CPREQ.prod = null; CPREQ.antes = null; CPREQ.muestra = null; CPREQ.relleno = null; CPREQ.vez++;
+  eid('cpr-eq-editor').style.display = 'none';
+  eid('cpr-eq-elegir').style.display = puede ? '' : 'none';
+  eid('cpr-eq-msg').textContent = '';
+  eid('cpr-eq-buscar').value = '';
+  if (!puede) return;
+  cprEqProductos();
+  try { eid('cpr-eq-buscar').focus(); } catch (x) {}
+}
+// Lo que se escribe en el número ya es de quien lo escribió: lo que vuelve del servidor no lo cambia (cprEqEditorAlDia),
+// aunque vuelva a decir lo que la ventana había puesto sola. Escribir 9 y después otra vez el 2 también es cambiarlo.
+function cprEqEscribio(){
+  CPREQ.relleno = null;
+  cprEqPrevia();
+}
+function cprEqOp(op){
+  if (!lnbPuedeOperar('sg-precios')) return;
+  CPREQ.relleno = null;   // el × o ÷ apretado, como lo escrito, ya es de quien lo tocó
+  CPREQ.op = op === '/' ? '/' : 'x';
+  cprEqOpPintar();
+  cprEqPrevia();
+}
+function cprEqOpPintar(){
+  var puede = lnbPuedeOperar('sg-precios');
+  [].forEach.call(document.querySelectorAll('#cpr-eq-op button'), function(b){
+    b.classList.toggle('on', b.getAttribute('data-op') === CPREQ.op);
+    b.disabled = !puede;
+  });
+}
+// Lo escrito: un número de 0,01 a 1.000 (con coma o con punto), a cuatro decimales. Vacío es «sin equivalencia» (0);
+// null, que no se entiende o se pasa del rango.
+function cprEqLeer(){
+  var inp = eid('cpr-eq-n');
+  if (inp.validity && inp.validity.badInput) return null;
+  var v = String(inp.value == null ? '' : inp.value).trim().replace(',', '.');
+  if (v === '') return 0;
+  var n = Number(v);
+  if (!isFinite(n) || n < 0.01 || n > 1000) return null;
+  return Math.round(n * 10000) / 10000;
+}
+// La vista previa: el precio promedio y los bultos de la muestra, antes y después. Lo cobrado no cambia.
+function cprEqPrevia(){
+  var caja = eid('cpr-eq-previa'), n = cprEqLeer(), m = CPREQ.muestra;
+  if (n === null) { caja.innerHTML = '<span class="cpr-eq-ojo">Tiene que ser un número entre 0,01 y 1.000.</span>'; return; }
+  if (!n || n === 1) {
+    caja.innerHTML = CPREQ.antes ? 'Sin número, la equivalencia se saca: el precio y los bultos vuelven a ser los del remito.'
+      : 'Escribí por cuánto se multiplica (o se divide) el precio. Por ejemplo, 7 para pasar de la unidad a la caja de 7.';
+    return;
+  }
+  var op = CPREQ.op, k = op === '/' ? 1 / n : n, t = cprEqTxt(op, n), alReves = cprEqTxt(op === '/' ? 'x' : '/', n);
+  caja.innerHTML = (m && m.precio != null
+      ? '<div><span>Precio promedio</span>' + cprPlata(m.precio) + ' ' + t + ' = <b>' + cprPlata(m.precio * k) + '</b></div>'
+      : '<div><span>Precio</span>cada precio ' + t + '</div>')
+    + (m ? '<div><span>Bultos</span>' + cprCant(m.q) + ' ' + alReves + ' = <b>' + cprCant(m.q / k) + '</b></div>'
+      : '<div><span>Bultos</span>cada cantidad ' + alReves + '</div>')
+    + '<div class="cpr-eq-nota">Lo cobrado es lo mismo. Queda guardada para todos y vale en todo el comparador.</div>';
+}
+function cprEqGuardar(){
+  if (!lnbPuedeOperar('sg-precios') || CPREQ.fam == null) return;
+  if (cprEqEnCamino()) { eid('cpr-eq-msg').textContent = CPR_EQ_ESPERA; return; }
+  var n = cprEqLeer();
+  if (n === null) { toast('La equivalencia tiene que ser un número entre 0,01 y 1.000', 'er'); return; }
+  if (!n || n === 1) {
+    if (CPREQ.antes) cprEqQuitar();
+    else toast('Escribí por cuánto se multiplica o se divide el precio', 'er');
+    return;
+  }
+  var a = CPREQ.antes;
+  if (a && a.op === CPREQ.op && Math.round(a.n * 10000) === Math.round(n * 10000)) { eid('cpr-eq-msg').textContent = 'No hay cambios para guardar.'; return; }
+  // El número va como número: «1.000» escrito como texto el servidor lo leería 1, y eso es sacarla.
+  cprEqMandar({ familia: CPREQ.fam, producto: CPREQ.prod, op: CPREQ.op, n: n });
+}
+function cprEqQuitar(){
+  if (!lnbPuedeOperar('sg-precios') || CPREQ.fam == null || !CPREQ.antes) return;
+  if (cprEqEnCamino()) { eid('cpr-eq-msg').textContent = CPR_EQ_ESPERA; return; }
+  if (!confirm('¿Sacar la equivalencia de ' + CPREQ.fam + ' · ' + CPREQ.prod + '?\nSu precio y sus bultos vuelven a ser los del remito.')) return;
+  cprEqMandar({ familia: CPREQ.fam, producto: CPREQ.prod, op: CPREQ.antes.op, n: null });
+}
+// Lo que se está mirando en la ventana ya se mandó a guardar y no volvió.
+function cprEqEnCamino(){ return !!CPREQ.mandando && CPREQ.mandando === CPREQ.vez; }
+var CPR_EQ_ESPERA = 'Esperá: todavía se está guardando.';
+// Al servidor. Si sale bien, la ventana se cierra y el comparador se vuelve a pedir: cambiaron precios y bultos. Si no,
+// queda abierta con lo escrito y el error a la vista.
+// La respuesta toca lo que se está haciendo en la ventana sólo si sigue en la misma vez que cuando se mandó. Si mientras
+// tanto se cerró y se volvió a abrir, o se eligió otro producto (o el mismo otra vez), se avisa igual, con el nombre del
+// producto, y en la ventana se pone al día sólo lo que muestra lo guardado (cprEqAlDia). Y si en la misma vez se cambió
+// lo escrito, no se cierra: eso todavía no se guardó.
+function cprEqMandar(body){
+  var vez = CPREQ.mandando = CPREQ.vez, btn = eid('cpr-eq-guardar'), que = body.familia + ' · ' + body.producto;
+  var escrito = eid('cpr-eq-n').value, op = CPREQ.op;   // lo que decía la ventana al mandar
+  CPREQ.relleno = null;   // lo que hay escrito ya es de quien lo mandó: una respuesta no lo cambia
+  eid('cpr-eq-msg').textContent = 'Guardando…';
+  btn.disabled = true;
+  return api('/api/sg/precios/analisis/equivalencia', 'PUT', body).then(function(r){
+    var aca = vez === CPREQ.vez;
+    if (CPREQ.mandando === vez) CPREQ.mandando = 0;
+    if (aca) btn.disabled = false;
+    if (!r || !r.ok) {
+      var e = (r && r.error) || 'No se pudo guardar';
+      if (aca) eid('cpr-eq-msg').innerHTML = '<span style="color:var(--err,#dc2626)">⚠️ ' + escH(e) + '</span>';
+      toast(aca ? e : que + ': la equivalencia no se guardó. ' + e, 'er');
+      return null;
+    }
+    var d = r.data || {}, fa = d.familia != null ? d.familia : body.familia, pr = d.producto != null ? d.producto : body.producto;
+    var cambio = aca && (eid('cpr-eq-n').value !== escrito || CPREQ.op !== op);
+    cprEqPoner(fa, pr, d.op, d.n);
+    toast(d.n ? que + ': equivalencia ' + cprEqTxt(d.op, d.n) + '. El comparador ya la usa.' : que + ' quedó sin equivalencia.', 'ok');
+    if (aca && !cambio) closeMB('cpr-eq-modal');
+    else cprEqAlDia(fa, pr);
+    if (cambio) eid('cpr-eq-msg').textContent = (d.n ? 'Se guardó ' + cprEqTxt(d.op, d.n) + '.' : 'Se sacó la equivalencia.')
+      + ' Lo que cambiaste después todavía no está guardado: apretá Guardar.';
+    cprEqRefrescar();
+    return d;
+  });
+}
+// Volvió un guardado con la ventana en otra cosa, o con lo escrito cambiado: se pone al día lo que en ella muestra lo
+// guardado —la lista de abajo y, si es el producto que se está mirando, su EQ de ahora y el botón de sacarla—, y se
+// vuelve a leer todo (cprEqReleer). Lo que se está escribiendo no se toca. Si se volvió a abrir y todavía no terminó de
+// cargar (o no pudo), no se toca nada: lo que va a mostrar ya lo trae la carga. Una lista con botones en lugar de
+// «Cargando…» se podría tocar, y al terminar la carga desharía lo que se eligió.
+function cprEqAlDia(familia, producto){
+  if (!eid('cpr-eq-modal').classList.contains('on') || CPREQ.listo !== CPREQ.abre) return;
+  cprEqPintarLista();
+  cprEqReleer();
+  if (CPREQ.fam === familia && CPREQ.prod === producto) cprEqEditorAlDia();
+}
+// El producto que se está mirando, con su EQ de ahora (la de la lista de acá): la etiqueta y el botón de sacarla. El
+// número y el × o ÷ que la ventana puso sola, si nadie los tocó, pasan a decir la de ahora; lo escrito no se toca.
+function cprEqEditorAlDia(){
+  var familia = CPREQ.fam, producto = CPREQ.prod, e = (CPR.eqs || {})[cprArClave(familia, producto)] || null;
+  CPREQ.antes = e ? { op: e.op === '/' ? '/' : 'x', n: Number(e.n) } : null;
+  eid('cpr-eq-prod').innerHTML = cprEqCabeza(familia, producto, e);
+  eid('cpr-eq-quitar').style.display = lnbPuedeOperar('sg-precios') && CPREQ.antes ? '' : 'none';
+  var inp = eid('cpr-eq-n'), r0 = CPREQ.relleno;
+  if (r0 && inp.value === r0.v && CPREQ.op === r0.op) {
+    CPREQ.op = CPREQ.antes ? CPREQ.antes.op : 'x';
+    inp.value = CPREQ.antes ? String(CPREQ.antes.n) : '';
+    CPREQ.relleno = { v: inp.value, op: CPREQ.op };
+    cprEqOpPintar();
+    // Si se lo estaba por escribir (tiene el foco) y cambió, queda marcado como al elegir el producto: lo que se escriba lo
+    // reemplaza. Cambiado desde acá el navegador lo desmarca, y el 6 escrito para ×6 quedaría pegado al 7: ×76. Si no
+    // cambió, el navegador deja el cursor donde lo puso el que lo estaba por escribir (con Fin, con un clic), y ahí queda.
+    if (inp.value !== r0.v && document.activeElement === inp) { try { inp.select(); } catch (x) {} }
+  }
+  cprEqPrevia();
+}
+// Después de un guardado que deja la ventana abierta, lo que muestra se vuelve a leer: la lista y los productos para
+// elegir, juntos, para que cada producto diga su EQ al lado de sus bultos —también la que puso o sacó otro usuario
+// mientras tanto—. Vale la última lectura que se pidió (abrir la ventana también cuenta). Con las dos bien, todo se
+// pinta con ellas: la lista de abajo, el producto que se está mirando y los productos para elegir, cada uno en el lugar
+// en que ya estaba a la vista (no se mueven solos bajo el mouse: el orden nuevo, la próxima vez que se pintan). Si
+// alguna no se pudo leer, queda lo que había, y los productos se pintan igual, para que se vea la EQ que se guardó.
+function cprEqReleer(){
+  var n = ++CPREQ.lee;
+  return Promise.all([cprEqCargar(), cprEqLeerProductos()]).then(function(rs){
+    if (n !== CPREQ.lee) return;
+    if (rs[0] && rs[0].ok && rs[1] && rs[1].ok) {
+      cprEqGuardarLista((rs[0].data || {}).equivalencias);
+      cprEqTomarProductos(rs[1]);
+      cprEqPintarLista();
+      if (CPREQ.fam != null) cprEqEditorAlDia();
+    }
+    if (eid('cpr-eq-elegir').style.display !== 'none') cprEqProductos(true);
+  });
+}
+// Cambian los PRECIOS y los bultos: se vuelve a pedir lo que se está mirando, comparando por lo que sea. Y la lista de
+// clientes de arriba, que va por volumen y el servidor ahora cuenta con la equivalencia: los bultos de «＋ Agregar
+// cliente…» y quiénes son «Los de más volumen». Si todavía no se eligió a nadie, los de arriba son ésos (cprInit): con
+// los bultos pasados pueden ser otros, y entonces se vuelve a pedir con ellos.
+function cprEqRefrescar(){
+  clearTimeout(CPREQ.luego);
+  CPREQ.luego = setTimeout(function(){
+    cprCargarDatos();
+    if (CPR.vista === 'an') cprAnPedir();
+    api('/api/sg/precios').then(function(r){
+      if (!r || !r.ok || !r.data || !CPR.info) return;
+      var antes = CPR.seguidos.slice().sort().join(',');
+      CPR.info.clientes = r.data.clientes || [];
+      if (CPR.porDefecto) CPR.seguidos = CPR.info.clientes.slice(0, 6).map(function(c){ return c.clave; });
+      cprChips();
+      if (CPR.seguidos.slice().sort().join(',') !== antes) { cprCargarDatos(); if (CPR.vista === 'an') cprAnPedir(); }
+    });
+  }, 300);
+}
+// Los productos para elegir: los que tienen remitos en lo cargado (los mismos de «⭐ Artículos de interés», los que más
+// se mueven primero), filtrados por lo escrito. Cada uno dice su equivalencia, si tiene. La familia y el producto van
+// en data-f y data-p, no adentro del onclick: un nombre puede traer comillas. Con `quieto` (los pinta una lectura que
+// volvió sola, no algo que se tocó), cada uno queda en el lugar en que ya estaba a la vista y los que no estaban van al
+// final: un renglón no cambia de producto bajo el mouse.
+function cprEqProductos(quieto){
+  var caja = eid('cpr-eq-prods'), escrito = eid('cpr-eq-buscar').value || '';
+  var palabras = sgNorm(escrito).split(/\s+/).filter(Boolean);
+  var todos = CPR.arProductos || [], eqs = CPR.eqs || {};
+  if (!todos.length) {
+    caja.innerHTML = CPREQ.prodsOk || CPR.arLeido ? '<div class="cpr-eq-nota">Todavía no hay productos: subí el informe de ventas.</div>'
+      : '<div class="cpr-eq-nota" style="color:var(--err,#dc2626)">No se pudieron leer los productos. Cerrá la ventana y volvé a abrirla.</div>';
+    return;
+  }
+  var hay = todos.filter(function(p){
+    var t = sgNorm(p.familia + ' ' + p.producto);
+    return palabras.every(function(w){ return t.indexOf(w) >= 0; });
+  });
+  if (!hay.length) { caja.innerHTML = '<div class="cpr-eq-nota">Ningún producto tiene «' + escH(escrito) + '» en la familia ni en el nombre.</div>'; return; }
+  if (quieto) {
+    var lugar = {};
+    CPREQ.orden.forEach(function(k, i){ lugar[k] = i + 1; });
+    hay = hay.map(function(p, i){ return { p: p, i: i, l: lugar[cprArClave(p.familia, p.producto)] || 1e9 }; })
+      .sort(function(a, b){ return a.l - b.l || a.i - b.i; }).map(function(x){ return x.p; });
+  }
+  var MAX = 150, ver = hay.slice(0, MAX);
+  CPREQ.orden = ver.map(function(p){ return cprArClave(p.familia, p.producto); });
+  caja.innerHTML = ver.map(function(p){
+    var e = eqs[cprArClave(p.familia, p.producto)];
+    return '<button class="cpr-eq-p" data-f="' + escH(p.familia) + '" data-p="' + escH(p.producto) + '" onclick="cprEqDe(this)" title="' + escH(p.familia + ' · ' + p.producto) + '">'
+      + '<span class="cpr-eq-n"><span class="cpr-eq-fam">' + escH(p.familia) + ' · </span>' + escH(p.producto) + '</span>'
+      + (e ? '<span class="cpr-eq-tag">EQ ' + escH(cprEqTxt(e.op, e.n)) + '</span>' : '')
+      + '<span class="cpr-eq-b">' + cprCant(p.bultos) + ' b.</span></button>';
+  }).join('')
+    + (hay.length > MAX ? '<div class="cpr-eq-nota">' + (hay.length - MAX === 1 ? 'Hay 1 más: escribí parte del nombre para encontrarlo.'
+      : 'Hay ' + (hay.length - MAX) + ' más: escribí parte del nombre para encontrarlos.') + '</div>' : '');
+}
+// Las equivalencias cargadas, cada una con su botón para cambiarla (o para verla, el que sólo mira). La de un producto
+// que ya no está en lo cargado se marca: no cambia nada, y se puede sacar.
+function cprEqPintarLista(){
+  var caja = eid('cpr-eq-lista'), puede = lnbPuedeOperar('sg-precios'), l = CPR.eqLista || [];
+  if (!l.length) {
+    caja.innerHTML = '<div class="cpr-eq-nota">Todavía no hay ninguna.' + (puede ? ' Elegí un producto arriba, o tocá «EQ» en su renglón del mapa.' : '') + '</div>';
+    return;
+  }
+  var hay = {}, todos = CPR.arProductos || [];
+  todos.forEach(function(p){ hay[cprArClave(p.familia, p.producto)] = 1; });
+  caja.innerHTML = l.map(function(e){
+    var viejo = (CPREQ.prodsOk || CPR.arLeido) && todos.length && !hay[cprArClave(e.familia, e.producto)];
+    return '<div class="cpr-eq-it"><span class="cpr-eq-n" title="' + escH(e.familia + ' · ' + e.producto) + '"><span class="cpr-eq-fam">' + escH(e.familia) + ' · </span>'
+      + escH(e.producto) + (viejo ? ' <small class="cpr-eq-ojo">sin remitos en lo cargado</small>' : '') + '</span>'
+      + '<span class="cpr-eq-tag">EQ ' + escH(cprEqTxt(e.op, e.n)) + '</span>'
+      + '<button class="btn bo bs" data-f="' + escH(e.familia) + '" data-p="' + escH(e.producto) + '" onclick="cprEqDe(this)">' + (puede ? 'Cambiar' : 'Ver') + '</button></div>';
+  }).join('');
+}
+// V1176: en el análisis, qué productos de lo que se mira tienen equivalencia (d.eqs, de la cabeza de cada herramienta;
+// con una familia o un producto elegido, sólo ésos). Sus precios y sus bultos vienen pasados.
+function cprAnEqTxt(d){
+  var es = ((d && d.eqs) || []).filter(function(e){
+    return (!CPRA.fam || e.familia === CPRA.fam) && (!CPRA.prod || e.producto === CPRA.prod);
+  });
+  if (!es.length) return '';
+  var MAX = 4, nom = es.slice(0, MAX).map(function(e){ return escH(e.familia + ' · ' + e.producto) + ' <b>' + escH(cprEqTxt(e.op, e.n)) + '</b>'; });
+  return '🔁 Con equivalencia (EQ): ' + nom.join(', ') + (es.length > MAX ? ' y ' + (es.length - MAX) + ' más' : '')
+    + '. Sus precios y sus bultos van pasados para compararlos; lo cobrado es lo mismo.'
+    + ' <button class="btn bo bs" onclick="cprEqAbrir()">Ver equivalencias</button>';
+}
+// V1176: qué productos de estos remitos tienen equivalencia (EQ). En la tabla sus bultos y su precio van pasados, y
+// abajo de cada renglón dice cómo es sin la EQ; la foto los lleva sin la EQ.
+function cprEqNota(rows){
+  var vistos = {}, partes = [];
+  rows.forEach(function(r){
+    if (!r.eq_op) return;
+    var k = JSON.stringify([String(r.familia), String(r.producto)]);
+    if (vistos[k]) return;
+    vistos[k] = 1;
+    partes.push(String(r.familia) + ' · ' + String(r.producto) + ' ' + cprEqTxt(r.eq_op, r.eq_n));
+  });
+  if (!partes.length) return '';
+  return ' <span style="color:#9a3412">Con equivalencia (EQ): ' + escH(partes.join(', ')) + '. Sus bultos y su precio van pasados '
+    + 'para compararlos (lo cobrado es lo mismo); abajo de cada renglón, cómo es sin la EQ. La 📷 foto los lleva sin la EQ.</span>';
 }
 
 function cmAbrirModulo(modulo) {
