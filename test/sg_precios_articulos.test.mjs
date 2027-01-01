@@ -171,7 +171,7 @@ test('por el catálogo: la matriz con un grupo es la matriz de sus productos, y 
 });
 
 test('TODAS las herramientas (la ficha también) dicen qué grupo se miró, aunque no corran', () => {
-  assert.equal(CAT.HERRAMIENTAS.length, 23);
+  assert.equal(CAT.HERRAMIENTAS.length, 22);
   assert.ok(CAT.HERRAMIENTAS.some((h) => h.id === 'ficha'));
   for (const h of CAT.HERRAMIENTAS) {
     const r = CAT.correrHerramienta(h.id, FILAS, { articulo: '1', cliente: 'A' }, { articulos: ARTS });

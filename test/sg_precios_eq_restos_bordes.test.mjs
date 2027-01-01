@@ -124,8 +124,6 @@ const renglones = (d, re) => leible(d).filter((x) => re.test(x));
 const lineas = (db, h, q) => leible(correr(db, h, q), { globitosTabla: true });
 const una = (L, re, que) => { const x = L.filter((y) => re.test(y)); assert.equal(x.length >= 1, true, 'no está ' + que + '\n' + L.join('\n')); return x; };
 const ninguna = (L, re, que) => { const x = L.filter((y) => re.test(y)); assert.deepEqual(x, [], que); };
-// Sólo el title de cada casillero de la tabla.
-const titulos = (d) => [...String(d.tabla || '').matchAll(/title="([^"]*)"/g)].map((m) => sinTags(m[1]));
 // Las fichas de arriba y las notas, sin la marca del renglón.
 const kpisDe = (d) => (d.kpis || []).map((k) => k.t + ' = ' + k.v + ' · ' + sinTags(k.s));
 const notasDe = (d) => (d.notas || []).map(sinTags);
@@ -180,15 +178,11 @@ test('el que llevó en consignación y devolvió todo esa misma semana no cuenta
   assert.deepEqual(fi.filter((x) => SIN.test(x)), []);
 });
 
-test('el lote y el pareto: K, con un remito de precio raro devuelto entero, no tiene «sin precio» ni «(… con precio)» de más', () => {
-  // Protege lo sin precio de un cliente, cerrado (cerrarSuma(q − qP)) antes de escribirlo: en sg_precios_h_lote.js, el
-  // globito de su renglón en «Sin comparar» («N con precio y M sin precio»); en sg_precios_h_pareto.js, el globito del
-  // que no tiene precio comparable («N bultos remitidos (M con precio)»). K lleva 10 melones a $ 53.000 (raro) y los
-  // devuelve, y 25 a $ 5.300 en otro lote: todo lo remitido tiene precio. Pero lo remitido que rehace cerrarSumas,
-  // (25/7 − 10/7) + 10/7 (la devolución cuenta como sin precio), da 3,571428571428572 y lo con precio, 25/7,
-  // 3,5714285714285716: la resta da 0,00000000000000044 y no 0, y sin el cierre se leía «4 con precio y 0 sin precio»
-  // en el lote y «4 bultos remitidos (4 con precio)» en el pareto. Ese resto lo crea el propio arreglo al rehacer lo
-  // remitido: en la base sin el arreglo el caso pasa también.
+test('el pareto: K, con un remito de precio raro devuelto entero, no tiene «sin precio» ni «(… con precio)» de más', () => {
+  // Protege, en sg_precios_h_pareto.js, lo sin precio de un cliente, cerrado (cerrarSuma(q − qP)) antes de escribirlo:
+  // el globito del que no tiene precio comparable («N bultos remitidos (M con precio)»). K lleva 10 melones a $ 53.000
+  // (raro) y los devuelve, y 25 a $ 5.300 en otra partida: todo lo remitido tiene precio. En séptimos, lo remitido da
+  // 3,571428571428572 y lo con precio 3,5714285714285716: sin el cierre se leía «4 bultos remitidos (4 con precio)».
   const f = [];
   for (const [k, u, p] of LOS_CUATRO.slice(0, 3)) f.push(R(k, VERDE, u, p, { fecha: '2026-12-01', partida: '7001' }));
   f.push(R('K', VERDE, 10, 53000, { fecha: '2026-12-02', partida: '7001' }), R('K', VERDE, -10, 53000, { fecha: '2026-12-03', partida: '7001' }),
@@ -196,9 +190,6 @@ test('el lote y el pareto: K, con un remito de precio raro devuelto entero, no t
   for (const [caso, eqs] of CON_Y_SIN) {
     const db = preparar(f, { eqs, kilos: KILOS_VERDE });
     const n = caso === 'EQ' ? '4' : '25';
-    const d = correr(db, 'lote', {});
-    assert.ok(leible(d).some((x) => x.startsWith('FILA CLIENTE K ' + n + ' ')), caso + ': K en «Sin comparar»');
-    assert.deepEqual(titulos(d).filter((x) => /^\d+ con precio/.test(x)), [n + ' con precio'], caso + ': globito de K');
     const tips = leible(correr(db, 'pareto', {})).filter((x) => x.startsWith('TIP CLIENTE K '));
     assert.ok(tips.length > 0, caso + ': falta el globito de K en pareto');
     for (const t of tips) assert.equal(t.split(' / ')[1], n + ' bultos remitidos', caso + ': ' + t);
@@ -712,135 +703,6 @@ test('el índice: con Fisher, dos con el mismo punto medio justo van por nombre'
   const filas = renglones(correr(preparar(f, { eqs: [X7, G7] }), 'indice', { formula: 'fisher' }), /^FILA [12] CLIENTE/);
   assert.deepEqual(filas.map((x) => x.split(' ').slice(1, 4).join(' ')), ['1 CLIENTE D', '2 CLIENTE E']);
   assert.match(filas[0], /^FILA 1 CLIENTE D 101,2 96,8 105,8 101,2 /);
-});
-
-// ══ EL LOTE ═════════════════════════════════════════════════════════════════════════════
-
-test('el lote: 20 cajas justas comparadas (2 + 115 + 23 melones a ×7, en tres lotes) son base firme, no «poca base»', () => {
-  // Protege, en sg_precios_h_lote.js, lo comparado de cada cliente (cerrarSuma(o.qComp)), que se mide contra el mínimo
-  // de 20 bultos. X lleva 2, 115 y 23 melones con precio, uno en cada lote: 20 cajas, pero en séptimos
-  // 2/7 + 115/7 + 23/7 da 19,999999999999996, y sin el cierre X quedaba con «Poca base».
-  const f = [];
-  LUNES.forEach((l, i) => {
-    const o = { fecha: l, partida: String(7001 + i) };
-    cuatro(f, o);
-    f.push(R('X', VERDE, [2, 115, 23][i], 5250, o));
-  });
-  for (const [caso, eqs] of CON_Y_SIN) {
-    const L = leible(correr(preparar(f, { eqs, kilos: KILOS_VERDE }), 'lote', { vista: 'clientes' }));
-    const fila = L.find((x) => x.startsWith('FILA CLIENTE X '));
-    assert.ok(fila, caso + ': falta la fila de CLIENTE X');
-    assert.match(fila, / Firme$/, caso + ': ' + fila);
-    if (caso === 'EQ') assert.match(fila, /^FILA CLIENTE X 3 20 b\. \(100%\)/, fila);
-    const tips = L.filter((x) => x.startsWith('TIP CLIENTE X '));
-    assert.ok(tips.length > 0, caso + ': falta el globito de CLIENTE X');
-    for (const t of tips) assert.doesNotMatch(t, /Poca base/, caso + ': ' + t);
-  }
-});
-
-test('el lote: 1 + 4 + 2 melones a ×7 sin partida son «1 bulto vino sin número de partida»; 210 devueltos en 149 y 61 no son nada', () => {
-  // Protege, en sg_precios_h_lote.js, las sumas de lo que vino sin partida: por clientes (cerrarSumas(sinP)) y por
-  // clusters (cerrarSumas de lo sin partida de lo que se mira). G lleva 1, 4 y 2 melones sin partida: 1 caja justa. F
-  // lleva 210 sin partida y los devuelve en 149 y 61. Sumado por fecha, lo de los dos
-  // (210/7 − 149/7 − 61/7 + 1/7 + 4/7 + 2/7) da 1,0000000000000018, y sin el cierre se leía «1 bultos vinieron sin
-  // número de partida». Con F solo, 210/7 − 149/7 − 61/7 da 0,0000000000000018 y no 0, y sin el cierre salía «0 bultos
-  // vinieron sin número de partida».
-  const lote = [];
-  for (const [k, u, p] of LOS_CUATRO.slice(0, 3)) lote.push(R(k, VERDE, u, p, { fecha: '2026-11-30', partida: '7001' }));
-  const F = [R('F', VERDE, 210, 5100, { fecha: '2026-11-30', partida: '' }),
-    ...[149, 61].map((a) => R('F', VERDE, -a, 5100, { fecha: '2026-12-02', partida: '' }))];
-  const G = [1, 4, 2].map((a) => R('G', VERDE, a, 5200, { fecha: '2026-12-03', partida: '0000' }));
-  const notas = (L) => L.filter((x) => /^NOTA .*sin número de partida/.test(x));
-  for (const [caso, eqs] of CON_Y_SIN) {
-    // CLIENTE G: 7 melones sin partida, 1 caja justa.
-    const db1 = preparar([...lote, ...F, ...G], { eqs, kilos: KILOS_VERDE });
-    const ids1 = clusters(db1, [['SUPER', ['A', 'F']], ['RESTO', ['B', 'C', 'G']]]).join(',');
-    for (const q of [{}, { unidad: 'clusters', clusters: ids1 }]) {
-      const n = notas(leible(correr(db1, 'lote', q)));
-      assert.deepEqual(n.map((x) => x.split(':')[0]), [caso === 'EQ' ? 'NOTA 1 bulto vino sin número de partida' : 'NOTA 7 bultos vinieron sin número de partida'],
-        caso + ' ' + JSON.stringify(q));
-    }
-    // Sólo CLIENTE F: lo que vino sin partida se devolvió entero.
-    const db2 = preparar([...lote, ...F], { eqs, kilos: KILOS_VERDE });
-    const ids2 = clusters(db2, [['SUPER', ['A', 'F']], ['RESTO', ['B', 'C']]]).join(',');
-    for (const q of [{}, { unidad: 'clusters', clusters: ids2 }]) {
-      assert.deepEqual(notas(leible(correr(db2, 'lote', q))), [], caso + ' ' + JSON.stringify(q));
-    }
-  }
-});
-
-test('el lote: lo sin precio devuelto entero (30 − 30 melones) no aparece como «0 sin precio»', () => {
-  // Protege, en sg_precios_h_lote.js, lo sin precio de cada lote (cerrarSuma(l.q − l.qP)): en el globito del punto
-  // (tipLote) y en el globito de la columna de bultos de la tabla. M lleva 15 con precio y 30 en consignación, y
-  // devuelve los 30; N lleva 45 con precio. En séptimos, lo remitido del lote (15/7 + 30/7 + 45/7 − 30/7) menos lo con
-  // precio (15/7 + 45/7) da 0,0000000000000018 y no 0: sin el cierre el globito del punto decía «9 bultos con precio ·
-  // 0 sin precio», y el de la tabla, «9 bultos con precio y 0 sin precio».
-  const o = { partida: '7001' };
-  const f = [R('M', VERDE, 15, 5300, { ...o, fecha: '2026-12-01' }), R('M', VERDE, 30, 0, { ...o, fecha: '2026-12-01' }),
-    R('N', VERDE, 45, 5200, { ...o, fecha: '2026-12-01' }), R('M', VERDE, -30, 0, { ...o, fecha: '2026-12-03' })];
-  for (const [caso, eqs] of CON_Y_SIN) {
-    const d = correr(preparar(f, { eqs, kilos: KILOS_VERDE }), 'lote', {});
-    const bultos = caso === 'EQ' ? '9' : '60';
-    const tips = leible(d).filter((x) => /^TIP Partida 7001 /.test(x));
-    assert.ok(tips.length > 0, caso + ': falta el globito del lote');
-    for (const t of tips) {
-      assert.match(t, new RegExp(' · ' + bultos + ' bultos con precio / '), caso + ': ' + t);
-      assert.doesNotMatch(t, /sin precio/, caso + ': ' + t);
-    }
-    const tt = titulos(d).filter((x) => /bultos con precio/.test(x));
-    assert.deepEqual(tt, [bultos + ' bultos con precio'], caso);
-  }
-});
-
-test('el lote: lo que es 1 caja justa dice «1 bulto», y a igual volumen manda la clave (lotes) o el orden de siempre (puntos)', () => {
-  // Protege, en sg_precios_h_lote.js, lo con precio de cada cliente en el lote (cerrarSuma(x.qP)) y lo con precio del
-  // lote entero (cerrarSuma(e.tot.qP)): se escriben («1 bulto» o «bultos») y ordenan los lotes y los puntos. En el 8001
-  // el lote entero es 1 caja justa (M 1 + 4 melones, N 2), y en el 8003 M lleva 1 caja justa (1 + 4 + 2): en séptimos,
-  // 1/7 + 4/7 + 2/7 da 0,9999999999999999, y sin el cierre se leía «1 bultos con precio». En el 8002, N lleva
-  // 2 + 58 + 24 melones (12 cajas; sumadas, 12,000000000000002) y M 84 de una vez, al mismo precio: se dibujan en el
-  // orden de siempre. En el 8000, M lleva 2 + 115 + 23 (19,999999999999996) y el lote suma 29,999999999999996: sin el
-  // cierre quedaba detrás del 8004 (30 justas), cuando a igual volumen manda la clave.
-  const f = [];
-  const o = (p, fecha = '2026-12-01') => ({ fecha, partida: p });
-  // 8001: el lote entero es 1 caja justa (M 1 + 4 melones, N 2).
-  f.push(R('M', VERDE, 1, 5300, o('8001')), R('M', VERDE, 4, 5300, o('8001')), R('N', VERDE, 2, 5200, o('8001')));
-  // 8003: M lleva 1 caja justa (1 + 4 + 2 melones), N 7.
-  f.push(R('M', VERDE, 1, 5300, o('8003')), R('M', VERDE, 4, 5300, o('8003')), R('M', VERDE, 2, 5300, o('8003')), R('N', VERDE, 7, 5200, o('8003')));
-  // 8002: N 2 + 58 + 24 melones (12 cajas) y M 84 de una vez, al mismo precio.
-  for (const a of [2, 58, 24]) f.push(R('N', VERDE, a, 5300, o('8002')));
-  f.push(R('M', VERDE, 84, 5300, o('8002')));
-  // 8000 y 8004: 30 cajas con precio cada uno (M 2 + 115 + 23 y N 70; P 140 y Q 70).
-  for (const a of [2, 115, 23]) f.push(R('M', VERDE, a, 5300, o('8000', '2026-12-02')));
-  f.push(R('N', VERDE, 70, 5200, o('8000', '2026-12-02')), R('P', VERDE, 140, 5300, o('8004', '2026-12-02')), R('Q', VERDE, 70, 5200, o('8004', '2026-12-02')));
-  for (const [caso, eqs] of CON_Y_SIN) {
-    const d = correr(preparar(f, { eqs, kilos: KILOS_VERDE }), 'lote', {});
-    const L = leible(d);
-    assert.deepEqual(L.filter((x) => /^FILA 800\d /.test(x)).map((x) => x.slice(5, 9)), ['8000', '8004', '8002', '8003', '8001'], caso + ': orden de los lotes');
-    const uno = caso === 'EQ' ? '1 bulto con precio' : '7 bultos con precio';
-    const t8001 = L.filter((x) => /^TIP Partida 8001 /.test(x));
-    assert.ok(t8001.length > 0, caso + ': falta el globito del lote 8001');
-    for (const t of t8001) assert.equal(t.split(' / ')[2], '2 clientes con precio · ' + uno, caso + ': ' + t);
-    const tM = L.filter((x) => /^TIP CLIENTE M \/ Partida 8003/.test(x));
-    assert.ok(tM.length > 0, caso + ': falta el globito de CLIENTE M en el 8003');
-    for (const t of tM) assert.equal(t.split(' / ')[2], uno, caso + ': ' + t);
-    const pts = [...String(d.svg).matchAll(/data-tip="(CLIENTE [MN])&#10;Partida 8002/g)].map((m) => m[1]);
-    assert.deepEqual(pts, ['CLIENTE M', 'CLIENTE N'], caso + ': orden de dibujo en el 8002');
-  }
-});
-
-test('el lote: el 20% justo de lo que tiene precio puesto cara a cara (7 de 35 melones a ×7) no dispara «Sólo el 20%»', () => {
-  // Protege, en sg_precios_h_lote.js, la parte de lo con precio que se puso cara a cara (aRedondo(qPComp / qPTotal)).
-  // En el 7001, A lleva 1 + 4 melones y B 2 (1 caja justa, la única comparada); en el 7002 y el 7003, A y B 14 cada
-  // uno, solos: 7 de 35 melones, el 20% justo. En séptimos, lo cara a cara da 0,9999999999999999, y sobre las 5 cajas
-  // con precio, 0,19999999999999998: sin el cierre avisaba «Sólo el 20% de los bultos con precio se puede poner cara a
-  // cara».
-  const o = (p) => ({ fecha: '2026-12-01', partida: p });
-  const f = [R('A', VERDE, 1, 5300, o('7001')), R('A', VERDE, 4, 5300, o('7001')), R('B', VERDE, 2, 5200, o('7001')),
-    R('A', VERDE, 14, 5300, o('7002')), R('B', VERDE, 14, 5200, o('7003'))];
-  for (const [caso, eqs] of CON_Y_SIN) {
-    const L = leible(correr(preparar(f, { eqs, kilos: KILOS_VERDE }), 'lote', {}));
-    assert.deepEqual(L.filter((x) => /^AVISO .*Sólo el/.test(x)), [], caso);
-  }
 });
 
 // ══ EL MERCADO CENTRAL ══════════════════════════════════════════════════════════════════

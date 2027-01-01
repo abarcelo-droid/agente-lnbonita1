@@ -508,17 +508,15 @@ test('adentro de un cluster ninguna herramienta manda a «Contra», que no está
   assert.equal(correr('calor', 2).vacio.texto, 'El cluster «Uno» necesita al menos dos clientes con remitos en estas fechas para compararlos entre ellos. Elegí otro cluster, o poné «Comparar: Clientes».');
 });
 
-// Revisión V1167: el «Cómo se lee» de «Cara a cara» y de «Mismo lote» seguía diciendo «Con Contra: sólo los
+// Revisión V1167: el «Cómo se lee» de «Cara a cara» seguía diciendo «Con Contra: sólo los
 // del cluster X…», una opción que ya no está, y contradecía al manual, que ya dice «Comparar: Adentro de un cluster».
-test('«Cómo se lee» de Cara a cara y de Mismo lote ya no nombra «Contra: sólo los del cluster X»: dice «Comparar: Adentro de un cluster»', () => {
+test('«Cómo se lee» de Cara a cara ya no nombra «Contra: sólo los del cluster X»: dice «Comparar: Adentro de un cluster»', () => {
   const cat = CAT.catalogo();
   for (const h of cat.herramientas) for (const t of h.comoSeLee || []) assert.ok(!/sólo los del cluster/i.test(t), h.id + ': ' + t);
   const lee = (id) => cat.herramientas.find((h) => h.id === id).comoSeLee;
   assert.ok(lee('cara').includes('Con **Comparar: Adentro de un cluster**, van cara a cara los clientes de ese cluster; con **Contra: sólo los elegidos**, los elegidos y nadie más.'));
-  assert.ok(lee('lote').includes('Con **Comparar: Adentro de un cluster**, se comparan los clientes de ese cluster entre ellos; los demás no entran en la cuenta.'));
   // Lo mismo que dice el manual de cada una (la parte generada, con su V1167).
   assert.ok(MANUAL.includes('Con «Comparar: Adentro de un cluster», van cara a cara los clientes de ese cluster y nadie de afuera.'));
-  assert.ok(MANUAL.includes('Con «Comparar: Adentro de un cluster», se comparan los clientes de ese cluster entre ellos.'));
 });
 
 test('«las que comparan siempre contra todos, como Mezcla, momento y precio, quedan en gris; si se abre una, lo dice»', () => {
