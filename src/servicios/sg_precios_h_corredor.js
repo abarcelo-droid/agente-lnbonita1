@@ -964,7 +964,7 @@ function notasDe(d, dib) {
   notas.push('**Qué hacer con cada color:** rojo, vender debajo del piso sólo con un motivo (calidad, mercadería que no se iba a vender, un cliente que conviene cuidar) y con aprobación; amarillo, negociar hacia el objetivo; verde, precio sano; azul, ver qué valora ese cliente y no regalarle bajas.');
   notas.push('**Para negociar:** abrir en el techo, cerrar en el objetivo y no bajar del piso. Medir todos los meses qué parte se va en rojo, cliente por cliente.');
   notas.push('**El corredor muestra lo que se hizo, no lo que se podría lograr:** si todos venden barato, el piso queda bajo. Conviene mirarlo al lado del Mercado Central.');
-  notas.push('**Un rojo puede ser calidad:** si esa partida era de otra calidad, mirala en «Mismo lote». Y los pisos se ponen de a poco: de golpe, dejan en riesgo muchas ventas.');
+  notas.push('**Un rojo puede ser calidad:** antes de reclamar, fijate si esa partida era de otra calidad; en el «Mapa de precios», un clic en el precio muestra sus remitos. Y los pisos se ponen de a poco: de golpe, dejan en riesgo muchas ventas.');
   const T = d.tot;
   if (T.qJ > 0 && T.qAprox > 0 && aRedondo(T.qAprox / T.qJ) <= 0.2) notas.push(fmtPct(T.qAprox / T.qJ * 100) + ' de los bultos juzgados usó la semana anterior sumada (aproximado), porque esa semana no hubo otros ' + MINIMO_TXT + '.');
   if (tx.clusters && d.compartidos > 0) {

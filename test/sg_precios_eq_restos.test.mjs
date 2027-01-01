@@ -208,7 +208,7 @@ test('lo mismo en los lotes: la partida que un cliente devolvió entera, con pre
   const GRUPOS = [['SUPER', ['A', 'F']], ['RESTO', ['B', 'C', 'D', 'G']]];
   const ids = clusters(db1, GRUPOS);
   clusters(db2, GRUPOS);
-  const lista = pedidos({ fichas: ['F', 'G'], ids }).filter(([h]) => ['lote', 'cara', 'corredor', 'embudo', 'explica'].includes(h));
+  const lista = pedidos({ fichas: ['F', 'G'], ids }).filter(([h]) => ['cara', 'corredor', 'embudo', 'explica'].includes(h));
   assert.deepEqual(distinto(db1, db2, lista), []);
 });
 
@@ -360,16 +360,12 @@ test('una cartera al azar a precio de lista: nadie paga distinto, así que nadie
     // Nadie pagó de menos: ni «−$ 0», ni «−0,0», ni «de menos: $ 0», ni «0,0% menos».
     for (const q of [{}, { momento: 'dia' }]) { pedir('matriz', q); pedir('calor', q); }
     for (const formula of ['paasche', 'laspeyres', 'fisher', 'cpd']) pedir('indice', { formula });
-    pedir('evolucion'); pedir('evolucion', porClusters); pedir('lote'); pedir('lote', { vista: 'clientes' });
+    pedir('evolucion'); pedir('evolucion', porClusters);
     assert.deepEqual(y(/−\$ 0(?![\d.,])|−0,0(?!\d)|de menos: \$ 0(?![\d.,])|\$ 0 menos|0,0% menos/), [], nombre);
     // Con el margen de 100,0 a 100,0, nadie es «Firme» en la matriz ni en el índice, nadie «se viene quedando atrás» y
     // nadie «viene subiendo».
     assert.deepEqual(y(/^(matriz|indice) .* · FILA .* Firme$/), [], nombre);
     assert.deepEqual(y(/^evolucion .* · KPI (Para llamar|Vienen subiendo) = [1-9]/), [], nombre);
-    // Los clientes del lote, todos en 100: en orden alfabético.
-    const lote = y(/^lote \{"vista":"clientes"\} · FILA CLIENTE . \d+ [\d.]+ b\. \(/).map((x) => x.split(' · FILA ')[1].slice(0, 9));
-    assert.ok(lote.length > 3, nombre + ': ' + lote.length);
-    assert.deepEqual(lote, lote.slice().sort(), nombre);
     // El cara a cara por mes, por clientes y por clusters: nadie pagó más ni menos que nadie, y los que tienen con quién
     // compararse van de más a menos bultos.
     for (const q of [{ momento: 'mes' }, { momento: 'mes', ...porClusters }]) {
@@ -415,33 +411,6 @@ test('el corredor por producto: la semana en que se devolvió todo lo que se lle
     const fila = renglonesDe(correr(preparar(f, { eq }), 'corredor', { vista: 'productos' }), /^FILA MELON · VERDE X UNIDAD sem\. 30\/11 /);
     assert.equal(fila.length, 1, 'eq ' + eq);
     assert.ok(!fila[0].includes('%'), fila[0]);
-  }
-});
-
-test('en el lote, dos que pagaron lo mismo por bulto quedan empatados: el renglón va por orden y el mínimo y el máximo nombran a los dos', () => {
-  // Partida 8888 a $ 810 el melón ($ 5.670 la caja). M se lleva 84 melones (12 cajas) en tres remitos, 2 + 58 + 24, y
-  // N los 84 de una vez. Sumando séptimos, lo de M da un pelo más de 12 cajas: dividido, $ 5.669,999…
-  const o = { fecha: '2026-12-03', partida: '8888' };
-  const d = correr(preparar([2, 58, 24].map((a) => R('M', VERDE, a, 810, o)).concat([R('N', VERDE, 84, 810, o)])), 'lote', {});
-  assert.deepEqual(renglonesDe(d, /^FILA 8888 /), ['FILA 8888 · 3/12 MELON · VERDE X UNIDAD CLIENTE M 0,0% CLIENTE N 0,0% 24 $ 5.670 $ 5.670 0,0% Por cliente']);
-  const globitos = [...String(d.tabla).matchAll(/(?:title|data-tip)="([^"]*)"/g)].map((m) => sinTags(m[1])).filter((x) => /CLIENTE/.test(x));
-  assert.deepEqual(globitos, ['CLIENTE M, CLIENTE N', 'CLIENTE M, CLIENTE N']);
-  // Y con una EQ que divide por un número con decimales: la uva por caja ÷13,3333. En la partida 7777, A y B pagan
-  // $ 65.000 la caja y C $ 61.000. El precio justo por bulto pasado (4.875,0121875…) no es redondo: cerrar el cociente no
-  // alcanza, y lo de B en 4 + 6 cajas (133,33299999999997 bultos contra los 133,333 de A) lo dejaba un pelo arriba, 1,8e-12:
-  // más que una billonésima, por eso la tolerancia va en proporción al precio. El renglón va por clave aunque B llegue
-  // primero, y el máximo nombra a los dos, se carguen como se carguen.
-  const U = { fecha: '2026-11-03', partida: '7777', familia: 'UVA', envase: 'CAJA' };
-  const DOS = 'CLIENTE A +2,1% CLIENTE B +2,1% CLIENTE C -4,2% 400 $ 4.575 $ 4.875 6,3%';
-  for (const [as, bs, esperado] of [[[10], [4, 6], DOS], [[10], [6, 4], DOS], [[4, 6], [10], DOS], [[10], [10], DOS],
-    [[10], [30], 'CLIENTE A +1,2% CLIENTE B +1,2% CLIENTE C -5,0% 667 $ 4.575 $ 4.875 6,2%']]) {
-    const caso = 'A en ' + as.join(' + ') + ', B en ' + bs.join(' + ');
-    const db = base([...bs.map((u) => R('B', 'UVA RACIMO', u, 65000, U)), ...as.map((u) => R('A', 'UVA RACIMO', u, 65000, U)), R('C', 'UVA RACIMO', 10, 61000, U)]);
-    poner(db, { familia: 'UVA', producto: 'UVA RACIMO', op: '/', n: 13.3333 });
-    const d2 = correr(db, 'lote', {});
-    assert.deepEqual(renglonesDe(d2, /^FILA 7777 /), ['FILA 7777 · 3/11 UVA · UVA RACIMO ' + esperado + ' Por cliente'], caso);
-    const g2 = [...String(d2.tabla).matchAll(/(?:title|data-tip)="([^"]*)"/g)].map((m) => sinTags(m[1])).filter((x) => /CLIENTE/.test(x));
-    assert.deepEqual(g2, ['CLIENTE C', 'CLIENTE A, CLIENTE B'], caso);
   }
 });
 

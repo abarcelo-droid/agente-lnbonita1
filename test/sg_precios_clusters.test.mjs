@@ -272,9 +272,9 @@ test('con «Comparar: Clientes», pasar clusters no cambia ni un número', () =>
     assert.deepEqual([...con.entries()], [...sin.entries()]);
     assert.deepEqual(con.dispersion, sin.dispersion);
   }
-  // Las doce herramientas terminadas, contra todos y contra los elegidos.
+  // Las once herramientas terminadas, contra todos y contra los elegidos.
   const hechas = CAT.catalogo().herramientas.filter((h) => !h.pendiente);
-  assert.equal(hechas.length, 12);
+  assert.equal(hechas.length, 11);
   for (const h of hechas) {
     for (const pedido of [{}, { base: 'elegidos', seguidos: ['ROMERO', 'DON PEPE'] }, { cliente: 'ROMERO' }]) {
       const a = CAT.correrHerramienta(h.id, f, pedido);

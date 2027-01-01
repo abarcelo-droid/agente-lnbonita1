@@ -18,7 +18,6 @@ import matriz from './sg_precios_h_matriz.js';
 import indice from './sg_precios_h_indice.js';
 import explica from './sg_precios_h_explica.js';
 import banda from './sg_precios_h_banda.js';
-import lote from './sg_precios_h_lote.js';
 import evolucion from './sg_precios_h_evolucion.js';
 import bolsillo from './sg_precios_h_bolsillo.js';
 import mcba from './sg_precios_h_mcba.js';
@@ -38,7 +37,7 @@ import fuga from './sg_precios_h_fuga.js';
 import operacion from './sg_precios_h_operacion.js';
 import cpd from './sg_precios_h_cpd.js';
 
-export const HERRAMIENTAS = [matriz, indice, explica, banda, lote, evolucion, bolsillo, mcba,
+export const HERRAMIENTAS = [matriz, indice, explica, banda, evolucion, bolsillo, mcba,
   pareto, rfm, costo, crecimiento, blancos, ficha, embudo, calor, cara, ballena, consignacion, corredor, fuga, operacion,
   cpd].sort((a, b) => a.orden - b.orden);
 const POR_ID = new Map(HERRAMIENTAS.map((h) => [h.id, h]));
