@@ -816,7 +816,7 @@ const CONSTANTES = [...PANEL.matchAll(/\nvar CPR_[A-Z_]+ = [^\n]*;/g)].map((m) =
 // Los armadores del árbol, el renglón, la ventana de los remitos y las fichas de arriba, de verdad. Las de la caja
 // para valorizar lo sin precio, si están.
 const FNS = ['cprDet', 'cprAcuNota', 'cprEqNota', 'cprEqTxt', 'cprCelda', 'cprSumar', 'cprPrecio', 'cprNombre', 'cprPlata', 'cprCant',
-  'spMontoFormatear', 'spMontoValor', 'spMontoTexto', 'escH', 'plaFechaTxt', 'cprArbol', 'cprArbolGrupos', 'cprLunes', 'cprSemanaTxt',
+  'spMontoFormatear', 'spMontoEntero', 'spMontoValor', 'spMontoTexto', 'escH', 'plaFechaTxt', 'cprArbol', 'cprArbolGrupos', 'cprLunes', 'cprSemanaTxt',
   'cprDiaTxt', 'cprArMapa', 'cprArClave', 'cprOrdenCols', 'cprVolumen', 'cprClPorClave', 'cprClDe', 'cprClSueltos', 'cprClUnidades',
   'cprClElegidos', 'cprClNombre', 'cprClMiembros', 'cprClColumnas', 'cprDentroCl', 'cprDentroArbol', 'cprRestoTxt', 'cprFila',
   'cprCanasta', 'cprDesvio', 'cprColor', 'cprPromTxt', 'cprCanastaTxt', 'cprPct', 'cprAbierto', 'cprKpis', 'cprDetPendientes',
@@ -833,7 +833,7 @@ function pantalla(claves, extra = {}) {
     clFuera: [], clusters: [], ...extra };
   const dom = {}, hijos = new Set();
   const nuevo = (id, a = {}) => ({ id, attrs: a, value: a.value ?? '', checked: 'checked' in a, textContent: '', innerHTML: '',
-    style: { display: /display:\s*none/.test(a.style || '') ? 'none' : '' }, focus() {}, setSelectionRange() {},
+    style: { display: /display:\s*none/.test(a.style || '') ? 'none' : '' }, focus() {}, setSelectionRange() {}, addEventListener() {},
     classList: { add() {}, remove() {}, contains() { return false; } } });
   for (const id of ['cpr-det-tit', 'cpr-det-solosp-lbl', 'cpr-det-solosp', 'cpr-det-modal', 'cpr-kpis']) dom[id] = nuevo(id);
   let html = '';

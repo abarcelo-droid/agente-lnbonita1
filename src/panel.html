@@ -28564,7 +28564,8 @@ SG_MANUAL.precios = { titulo: 'Comparador de precios', html:
   + 'sin precio</b>: cuánto darían esos bultos si se cierran a un precio, y la <b>valorización total</b>, sumando lo ya '
   + 'cobrado (que con devoluciones con precio puede ser negativo, y entonces resta). El precio por bulto viene con el '
   + 'promedio de lo que ya tiene precio en esa tabla (si no hay ninguno, o si con las devoluciones no da más de $ 0, con '
-  + 'el de la columna Promedio) y se cambia escribiendo. En el renglón de una familia o de un ⭐ grupo ese promedio puede '
+  + 'el de la columna Promedio) y se cambia escribiendo. Los centavos van con coma o con punto '
+  + '<span class="ver">V1179</span>. En el renglón de una familia o de un ⭐ grupo ese promedio puede '
   + 'ser de otros productos: si lo sin precio es de varios, o el precio sale de otros, lo avisa (y si ese producto todavía '
   + 'no tiene precio ni en esa columna ni en el Promedio, también lo dice); cada producto se valoriza aparte en su '
   + 'renglón. Es una cuenta <b>sólo para ver</b>: no se guarda, no cambia nada del comparador y no va en la 📷 foto. El '
@@ -42838,7 +42839,7 @@ function sgRepExport(){
     <div class="fl"><label>Monto *</label>
       <span class="sp-money" style="display:block"><span class="sp-money-sig">$</span>
       <input id="sp-n-monto" type="text" inputmode="decimal" class="sp-inp sp-num" style="width:100%"
-             placeholder="0,00" autocomplete="off" oninput="spMontoFormatear(this)"></span></div>
+             placeholder="0,00" autocomplete="off" onfocus="spMontoFormatear(this)" oninput="spMontoFormatear(this)"></span></div>
     <div class="fl"><label>Moneda</label>
       <select id="sp-n-moneda" class="sp-inp"><option value="ARS">ARS</option><option value="USD">USD</option></select>
     </div>
@@ -85640,7 +85641,7 @@ function cprDetVal(c, tot){
     // lnb-ok-readonly: en modo sólo lectura el panel bloquea los inputs, y éste no guarda nada: el visor también hace la cuenta.
     + '<div>Los <b>' + cprCant(c.sinP) + ' bultos</b> sin precio, a $ <input type="text" inputmode="decimal" id="cpr-det-val-p" class="lnb-ok-readonly" autocomplete="off"'
     + ' aria-label="Precio por bulto" placeholder="por bulto" value="' + (precio != null ? escH(spMontoTexto(cent(precio))) : '') + '"'
-    + ' oninput="spMontoFormatear(this); cprDetValCuenta()"> por bulto: <b id="cpr-det-val-sp">—</b></div>'
+    + ' onfocus="spMontoFormatear(this)" oninput="spMontoFormatear(this); cprDetValCuenta()"> por bulto: <b id="cpr-det-val-sp">—</b></div>'
     + '<div id="cpr-det-val-tot"></div>'
     + '<div class="cpr-val-de">'
     + (p != null ? 'El precio viene con el promedio de lo que ya tiene precio en esta tabla.'
@@ -93497,32 +93498,101 @@ function spTablaHtml(arr, vista) {
 // Lo delicado es el CURSOR: al insertar un punto, si se reasigna el valor el
 // cursor se va al final y escribir un monto largo se vuelve imposible. Por eso se
 // cuenta cuántos DÍGITOS había antes del cursor y se lo vuelve a poner después
-// del mismo dígito, que es una posición que los separadores no mueven.
-function spMontoFormatear(inp) {
-  var caret = inp.selectionStart;
-  var previo = inp.value;
-  // Dígitos a la izquierda del cursor: es el ancla que sobrevive al reformateo.
-  var digitosAntes = (previo.slice(0, caret).match(/\d/g) || []).length;
+// del mismo dígito, que es una posición que los puntos no mueven.
+//
+// LA COMA SE CUENTA COMO UN DÍGITO MÁS (V1179). Sin contarla, recién escrita el cursor volvía a quedar ANTES de ella y
+// los centavos entraban en los pesos: 125000,50 quedaba en 12.500.050, cien veces más.
+//
+// Y EL PUNTO PUEDE SER LA COMA: es lo que escribe el teclado numérico, y se descartaba con el mismo resultado. Si detrás
+// vienen tres cifras eran los miles puestos a mano (1.250.000), salvo que adelante ya haya más de tres: 125000.505 no
+// son miles. Se mira QUÉ SE ESCRIBIÓ y no cómo quedó el texto, que tiene puntos puestos por esta misma función: al
+// borrar las últimas tres cifras de 125.000 queda «125.», y nadie escribió una coma.
+function spMontoFormatear(inp, ev) {
+  ev = ev || (typeof event !== 'undefined' && event) || {};
+  var tipo = ev.inputType || '', puso = ev.data || '', entra = ev.type === 'focus';
+  var v = inp.value, caret = inp.selectionStart, borra = tipo.indexOf('delete') === 0;
+  if (!inp._sp) inp.addEventListener('compositionend', function() { spMontoArmado(inp); });
+  // Lo que se sabe de la última tecla: cómo quedó el casillero, si la coma se escribió como punto, si los miles se
+  // están separando a mano, y a dónde se vuelve si se borra la cifra que los hizo miles. Vale mientras se escribe: al
+  // volver a entrar al casillero se empieza de nuevo.
+  if (!inp._sp || entra) inp._sp = { quedo: entra ? v : '' };
+  var st = inp._sp, sabe = {};
+  if (ev.isComposing || v === st.quedo) return;
+  var sigue = puso && v.slice(0, caret - puso.length) + v.slice(caret) === st.quedo;
+  var retrocede = borra && v === st.quedo.slice(0, -1);
+  var solo = function(t) { return t.replace(/[^\d.,]/g, ''); };
+  if (!tipo || tipo.indexOf('history') === 0 || (puso.length > 1 && solo(puso) === solo(v))) {
+    v = spMontoEntero(v);                                               // entró entero: pegado, soltado, deshecho
+  } else if (puso.length > 1) {
+    return spMontoArmado(inp);                                          // un pedazo: se escribe tecla por tecla
+  } else if (puso === '.' && (v[caret] === ',' || (v.indexOf(',') < 0 && v.slice(caret).replace(/\D/g, '').length < 3))) {
+    v = v.slice(0, caret - 1) + ',' + v.slice(caret);
+    sabe = { punto: true, miles: sigue && st.miles };
+  } else if (retrocede && st.volver) {
+    v = st.volver;
+    sabe = { punto: true, miles: st.eran };
+  } else if (st.punto && (sigue || retrocede) && puso !== ',') {
+    sabe = { punto: true, miles: st.miles };
+    if (caret === v.length && /,\d{3}$/.test(v) && (st.miles || /^[1-9]\d{0,2},/.test(v))) {
+      sabe = { miles: true, eran: st.miles, volver: v.slice(0, -1) };
+      v = v.replace(',', '');
+    }
+  }
+  // Dígitos y coma a la izquierda del cursor: es el ancla que sobrevive al reformateo. Una segunda coma no cuenta: se va.
+  var izq = v.slice(0, caret), antes = izq.replace(/\D/g, '').length + (izq.indexOf(',') >= 0 ? 1 : 0);
 
-  var v = previo.replace(/[^\d,]/g, '');       // fuera todo menos dígitos y coma
-  var partes = v.split(',');
-  var ent = partes[0].replace(/^0+(?=\d)/, '');  // sin ceros a la izquierda
+  var partes = v.replace(/[^\d,]/g, '').split(',');       // fuera todo menos dígitos y coma
+  // Sin ceros a la izquierda, menos al borrar: para pasar 1.000.000 a dos millones se borra el 1 y se escribe el 2.
+  var ent = borra ? partes[0] : partes[0].replace(/^0+(?=\d)/, '');
   var dec = partes.length > 1 ? partes.slice(1).join('').slice(0, 2) : null;  // una sola coma, 2 decimales
+  antes = Math.max(0, antes - (partes[0].length - ent.length));
 
   var conPuntos = ent.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
   var salida = conPuntos + (dec !== null ? ',' + dec : '');
   inp.value = salida;
+  sabe.quedo = salida;
+  inp._sp = sabe;
 
-  // Se recoloca el cursor después del mismo dígito que tenía antes.
+  // Se recoloca el cursor después del mismo dígito (o la coma) que tenía antes.
   var vistos = 0, pos = salida.length;
   for (var i = 0; i < salida.length; i++) {
-    if (/\d/.test(salida[i])) {
+    if (/[\d,]/.test(salida[i])) {
       vistos++;
-      if (vistos === digitosAntes) { pos = i + 1; break; }
+      if (vistos === antes) { pos = i + 1; break; }
     }
   }
-  if (digitosAntes === 0) pos = 0;
+  if (antes === 0) pos = 0;
   try { inp.setSelectionRange(pos, pos); } catch (_) {}
+}
+
+// Lo que entró de a varias letras —un pedazo pegado, o un teclado de teléfono que arma el número y lo entrega al final: si
+// se lo toca en el medio, lo repite— se vuelve a escribir tecla por tecla donde iba.
+function spMontoArmado(inp) {
+  var q = inp._sp.quedo, v = inp.value, alFinal = inp.selectionStart === v.length, a = 0, b = 0;
+  if (v === q) return;
+  while (a < q.length && q[a] === v[a]) a++;
+  while (b < Math.min(q.length, v.length) - a && q[q.length - 1 - b] === v[v.length - 1 - b]) b++;
+  inp.value = q.slice(0, a) + q.slice(q.length - b);
+  inp.setSelectionRange(a, a);
+  if (a + b < q.length) spMontoFormatear(inp, { inputType: 'delete' });
+  v.slice(a, v.length - b).split('').forEach(function(t) {
+    var p = inp.selectionStart;
+    inp.value = inp.value.slice(0, p) + t + inp.value.slice(p);
+    inp.setSelectionRange(p + 1, p + 1);
+    spMontoFormatear(inp, { inputType: 'insertText', data: t });
+  });
+  if (alFinal) inp.setSelectionRange(inp.value.length, inp.value.length);
+  inp.dispatchEvent(new Event('input', { bubbles: true }));              // que se enteren los demás: el borrador, la cuenta
+}
+
+// Un importe que entra ENTERO, venga como lo escriba el otro sistema. Se dan vuelta los que no pueden ser otra cosa:
+// 1,250,000.50 · 1,250,000 · 125000.50 · 125.000.50. Los demás se leen como se escribe acá, el punto en los miles y la
+// coma en los centavos: 1.250 son mil doscientos cincuenta.
+function spMontoEntero(t) {
+  t = t.replace(/[^\d.,]/g, '').replace(/[.,]+$/, '');                  // «$ 1.250,50.-»
+  if (/^\d{1,3}(,\d{3})+\.\d+$/.test(t) || /^\d{1,3}(,\d{3}){2,}$/.test(t)) return t.replace(/,/g, '').replace('.', ',');
+  var m = /^(\d{1,3}(?:\.\d{3})+|\d*)\.(\d+)$/.exec(t);
+  return m && !(m[2].length === 3 && /^[1-9]\d{0,2}(\.|$)/.test(m[1])) ? m[1] + ',' + m[2] : t;
 }
 
 // "4.230.000,33" → 4230000.33. Vacío o basura → null, nunca NaN disfrazado de 0:
@@ -94459,7 +94529,7 @@ function spPagoRender() {
             + (p.auto && p.tipo === 'cheque_propio'
                 ? ' title="Se reparte solo entre los cheques propios. Escribí un importe para fijarlo."'
                 : '')
-            + ' oninput="spMontoFormatear(this)"'
+            + ' onfocus="spMontoFormatear(this)" oninput="spMontoFormatear(this)"'
             + ' onchange="spPagoSet(' + i + ',\'importe\',this.value)"></span>'
           // Se marca cuál se está repartiendo solo: si no, ver moverse un número
           // que uno no tocó da la sensación de que el panel hace cualquier cosa.
@@ -94666,6 +94736,11 @@ function spAyudaHtml(d) {
   html += '<h3>Si vos pedís pagos</h3><ol style="padding-left:20px">'
     + '<li><strong>+ Solicitar un pago</strong> y completá: proveedor, <strong>cuenta corriente (solo números)</strong>, '
       + 'concepto, monto y moneda. La cuenta es obligatoria porque es con lo que se rastrea el pago en el sistema.</li>'
+    + '<li><span class="sp-chica">V1179</span> <strong>Los centavos</strong> se escriben con coma o con el punto del '
+      + 'teclado numérico: <em>125000,50</em> queda <em>125.000,50</em>. Los puntos de los miles los pone la pantalla; '
+      + 'si los escribís vos, un punto seguido de tres cifras son miles: <em>1.250</em> son mil doscientos cincuenta. '
+      + 'Hasta la V1178 los centavos entraban como pesos y el importe quedaba hasta cien veces más grande: si '
+      + 'cargaste un pago con centavos, revisá el importe.</li>'
     + '<li>Escribí la <strong>condición de pago</strong> como la acordaste con el proveedor '
       + '(por ejemplo: <em>30 días fecha factura</em>, <em>contado contra entrega</em>, '
       + '<em>50% anticipo y 50% a 60 días</em>). Es texto libre porque manejamos varias, y la leen '
@@ -94705,7 +94780,8 @@ function spAyudaHtml(d) {
     + '<li>Poné la <strong>fecha de pago</strong> y cargá <strong>cómo se va a pagar</strong>.</li>'
     + '<li>Podés combinar los tres medios: <strong>transferencia</strong> (importe), '
       + '<strong>cheque propio</strong> (importe y vencimiento) y <strong>cheque de terceros</strong> '
-      + '(importe, vencimiento y <strong>código del cheque</strong>, que es obligatorio).</li>'
+      + '(importe, vencimiento y <strong>código del cheque</strong>, que es obligatorio). Los centavos, con coma o con '
+      + 'punto <span class="sp-chica">V1179</span>.</li>'
     + '<li>Se agregan con los botones <em>+ Transferencia</em>, <em>+ Cheque propio</em>, <em>+ Cheque de terceros</em>. '
       + 'Hasta 20 de cada uno.</li>'
     + '<li><strong>En cada cheque hay que marcar si es físico o e-cheq.</strong> Es obligatorio: uno se '
