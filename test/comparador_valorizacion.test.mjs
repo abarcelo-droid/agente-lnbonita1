@@ -47,7 +47,7 @@ const desH = (s) => String(s).replace(/&quot;/g, '"').replace(/&lt;/g, '<').repl
 const CONSTANTES = [...PANEL.matchAll(/\nvar CPR_[A-Z_]+ = [^\n]*;/g)].map((m) => m[0]).join('');
 // Y los que arman el árbol del mapa (cprArbol / cprArbolGrupos), para abrir los renglones como los arma el panel.
 const FNS = ['cprDet', 'cprDetVal', 'cprDetValorizar', 'cprDetValCuenta', 'cprAcuNota', 'cprEqNota', 'cprEqTxt', 'cprCelda', 'cprSumar',
-  'cprPrecio', 'cprNombre', 'cprPlata', 'cprCant', 'spMontoFormatear', 'spMontoValor', 'spMontoTexto', 'escH', 'plaFechaTxt',
+  'cprPrecio', 'cprNombre', 'cprPlata', 'cprCant', 'spMontoFormatear', 'spMontoEntero', 'spMontoValor', 'spMontoTexto', 'escH', 'plaFechaTxt',
   'cprArbol', 'cprArbolGrupos', 'cprArMapa', 'cprArClave', 'cprLunes', 'cprSemanaTxt', 'cprDiaTxt'];
 
 function ventana(CPR) {
@@ -55,7 +55,7 @@ function ventana(CPR) {
   const nuevo = (id, a = {}) => {
     const s = new Set();
     return { id, attrs: a, value: a.value ?? '', checked: 'checked' in a, textContent: '', innerHTML: '', selectionStart: 0,
-      style: { display: /display:\s*none/.test(a.style || '') ? 'none' : '' }, setSelectionRange(x) { this.selectionStart = x; }, focus() {},
+      style: { display: /display:\s*none/.test(a.style || '') ? 'none' : '' }, setSelectionRange(x) { this.selectionStart = x; }, addEventListener() {}, focus() {},
       classList: { add: (c) => s.add(c), remove: (c) => s.delete(c), contains: (c) => s.has(c) } };
   };
   for (const id of ['cpr-det-tit', 'cpr-det-solosp-lbl', 'cpr-det-solosp', 'cpr-det-modal']) dom[id] = nuevo(id);
