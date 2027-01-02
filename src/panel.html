@@ -93535,7 +93535,9 @@ function spMontoFormatear(inp, ev) {
   if (ev.isComposing || v === st.quedo) return;
   var resto = v.slice(0, caret - puso.length) + v.slice(caret);          // lo que había, sin lo que se acaba de escribir
   var sigue = borra ? v === st.quedo.slice(0, -1) : resto === st.quedo;
-  var sabe = { miles: st.miles && /\d/.test(resto) }, mudo = !puso && !borra;              // mudo: no dice qué se pegó
+  // Cambiar una parte de un importe es seguir con los puntos que ya muestra: 300.000 escrito sobre el final de 1.250.000.
+  var miles = st.miles || (!sigue && resto.indexOf('.') >= 0);
+  var sabe = { miles: miles && /\d/.test(resto) }, mudo = !puso && !borra;                 // mudo: no dice qué se pegó
   var solo = function(t) { return t.replace(/[^\d.,]/g, ''); };
   if (tipo.indexOf('history') === 0 && st.quedo) {                      // deshacer o rehacer: si no deja un importe, nada
     if (!bien.test(v)) v = st.quedo;

@@ -211,7 +211,12 @@ test('con los puntos de los miles puestos a mano se puede corregir una cifra y s
   assert.equal(casillero().escribir('1.250').salir().tocar().escribir('.000').ve, '1.250.000');
   assert.equal(casillero().pegar('1.250').escribir('.000').ve, '1.250.000');
   assert.equal(casillero('1.250').escribir('.000').ve, '1.250.000', 'el importe ya estaba, con sus puntos a la vista');
+  // Escrito de corrido, el panel le puso los puntos: escribir encima del final con puntos es seguir con ésos.
+  assert.equal(casillero().escribir('1250000').marcar(2).escribir('300.000').ve, '1.300.000');
+  assert.equal(casillero().escribir('1250000').marcar(5).escribir('.500').ve, '1.250.500');
+  assert.equal(casillero().escribir('1250000').marcar(5).borrar().escribir('.500').ve, '1.250.500');
   // Y los centavos también siguen andando.
+  assert.equal(casillero().escribir('1250000').marcar(5).escribir('.50').ve, '1.250,50');
   assert.equal(casillero().escribir('1.2500').borrar().escribir('.50').ve, '1.250,50');
   assert.equal(casillero('1.250').escribir('.50').ve, '1.250,50');
   assert.equal(casillero('0').escribir('.505').ve, '0,50');
