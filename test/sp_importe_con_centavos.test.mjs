@@ -74,11 +74,12 @@ function casillero(valor) {
     marcar(a, b) { inp.setSelectionRange(a, b === undefined ? inp.value.length : b); return c; },
     // La ventana se vuelve a abrir: el casillero es el mismo, le ponen otro importe y se lo toca.
     abrir(v) { inp.value = v; return c.cursor(v.length).tocar(); },
-    // Un teclado que arma el número antes de entregarlo: los pasos son cómo va quedando el casillero.
+    // Un teclado que arma el número antes de entregarlo: los pasos son cómo va quedando el casillero, y el «|» el cursor.
     armando(...pasos) {
       oyen.compositionstart();
-      for (const t of pasos) {
-        inp.value = t; c.cursor(t.length);
+      for (const paso of pasos) {
+        const t = paso.replace('|', '');
+        inp.value = t; c.cursor(paso.includes('|') ? paso.indexOf('|') : t.length);
         m.formatear(inp, { inputType: 'insertCompositionText', data: t, isComposing: true });
         assert.equal(inp.value, t, 'lo tocó en el medio');
       }
@@ -130,6 +131,8 @@ test('quien pone los puntos de los miles a mano llega al mismo importe', () => {
     ['1.000.000.000', '1.000.000.000', 1000000000],
     // Los miles a mano y los centavos también con punto.
     ['1.250.000.50', '1.250.000,50', 1250000.5],
+    // Los millones con apóstrofo, como se escribe a mano.
+    ["1'250.000", '1.250.000', 1250000], ["12'500.000,50", '12.500.000,50', 12500000.5], ["1'250'000", '1.250.000', 1250000],
   ]) {
     const c = casillero().escribir(tecleado);
     assert.equal(c.ve, ve, 'se escribió ' + tecleado);
@@ -333,6 +336,10 @@ test('un teclado que arma el número antes de entregarlo no lo repite, ni toma p
     ['12.345,67', ['12.345,6', '12.345,68'], '12.345,68|'], ['1.050.000', ['050.000'], '050.000|'], ['1.250', ['300'], '300|'], ['125.000', [''], '|'],
   ]) assert.equal(casillero(habia).armando(...pasos).conCursor, conCursor, habia + ' → ' + pasos.at(-1));
   assert.equal(casillero('50.000').armando('50.0000', '50.00000', '50.000000').conCursor, '50.000.000|', 'lo que agrega es igual a lo que ya estaba');
+  // Y si entrega de a una cifra, la que sigue va detrás de la que puso y no de las iguales que tiene al lado.
+  const c = casillero('11.000').cursor(0).armando('1|11.000');
+  assert.equal(c.conCursor, '1|11.000');
+  assert.equal(c.armando('15|11.000').conCursor, '1.5|11.000');
   // Lo que estaba marcado se reemplaza: lo armado es un importe nuevo, aunque a la vista se parezca al de antes.
   assert.equal(casillero('1.250').marcar(0).armando('1', '1.', '1.2', '1.25').ve, '1,25');
   assert.equal(casillero('125.000,50').marcar(0, 7).armando('9,50', '98,50', '98.,50', '98.5,50', '98.50,50', '98.500,50').ve, '98.500,50');
@@ -379,6 +386,14 @@ test('de una sola vez: con coma, con punto o como lo copia un sistema en inglés
     ['Bs. 5000', '5.000'], ['U$S. 1250', '1.250'], ['$.125000', '125.000'], ['Imp. 50', '50'], ['$ .125000', '125.000'],
     // Dos celdas copiadas juntas: la primera. Un espacio en los miles no son dos celdas.
     ['12.500 800', '12.500'], ['12.500\t800', '12.500'], ['1 250 000,50', '1.250.000,50'], ['125.000,50 ARS', '125.000,50'],
+    ['1.250 300.000', '1.250'], ['125.000 50', '125.000'], ['950,50 12', '950,50'],
+    // Los millones separados con un apóstrofo o con un espacio.
+    ["1'250.000", '1.250.000'], ['1’250.000,50', '1.250.000,50'], ["$ 12'500.000", '12.500.000'], ["1'250'000", '1.250.000'], ['1 250.000', '1.250.000'],
+    // El espacio de más que a veces deja un PDF.
+    ['125.000, 50', '125.000,50'], ['125.000 ,50', '125.000,50'], ['125. 000,50', '125.000,50'], ['$ 1. 250.000,00', '1.250.000,00'], ['950, 50', '950,50'],
+    ['Imp. 125.000, 50', '125.000,50'], ['1. 250 ARS', '1.250'], ['0, 75', '0,75'],
+    // Lo que viene pegado atrás no es del importe.
+    ['$125.000(50%)', '125.000'], ['$125.000+21%', '125.000'], ['$125.000/2', '125.000'], ['$35.000x100 bultos', '35.000'], ['125.000,50ARS', '125.000,50'],
     // Una coma sola es la de los centavos: es como se escribe acá.
     ['125,5', '125,5'], ['125,000', '125,00'], ['sin números', ''],
   ]) {

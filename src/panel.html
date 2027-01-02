@@ -93509,7 +93509,8 @@ function spTablaHtml(arr, vista) {
 // misma función: al borrar las últimas tres cifras de 125.000 queda «125.», y nadie escribió una coma.
 function spMontoFormatear(inp, ev) {
   ev = ev || (typeof event !== 'undefined' && event) || {};
-  var tipo = ev.inputType || '', puso = ev.data || '', entra = ev.type === 'focus', borra = tipo.indexOf('delete') === 0;
+  // El apóstrofo de los millones (1'250.000) es un punto más.
+  var tipo = ev.inputType || '', puso = (ev.data || '').replace(/^['´`’]$/, '.'), entra = ev.type === 'focus', borra = tipo.indexOf('delete') === 0;
   var v = inp.value, caret = inp.selectionStart, bien = /^(\d{1,3}(\.\d{3})*)?(,\d{0,2})?$/;       // como lo escribe esta función
   if (!inp._sp) {
     // Un teclado que arma el número antes de entregarlo. Lo que estaba marcado se va: no cuenta como lo que había.
@@ -93597,7 +93598,9 @@ function spMontoArmado(inp, puso) {
     a = hasta - puso.length;
     b = v.length - hasta;
   } else {
-    while (a < q.length && q[a] === v[a]) a++;
+    // Sin pasarse de donde empieza lo que se agregó: un 1 puesto delante de 11.000 no va después de esos dos.
+    var desde = v.length > q.length ? hasta - (v.length - q.length) : q.length;
+    while (a < desde && q[a] === v[a]) a++;
     while (b < Math.min(q.length, v.length) - a && q[q.length - 1 - b] === v[v.length - 1 - b]) b++;
   }
   inp.value = q.slice(0, a) + q.slice(q.length - b);
@@ -93617,9 +93620,15 @@ function spMontoArmado(inp, puso) {
 // 1,250,000.50 · 1,250,000 · 125000.50 · 125.000.50. Los demás se leen como se escribe acá, el punto en los miles y la
 // coma en los centavos: 1.250 son mil doscientos cincuenta.
 function spMontoEntero(t) {
-  // «Imp. $ 1.250,50.-»: lo de adelante no es del importe, salvo la coma o el punto de unos centavos solos (.50). Y de dos
-  // celdas copiadas juntas, la primera.
-  if (!/^(\D*[\s+-])?[.,]\d{1,2}\D*$/.test(t)) t = t.replace(/^\D+/, '').replace(/^(\d+[.,]\S*)\s.*$/, '$1');
+  // «Imp. $ 1.250,50.-»: lo de adelante no es del importe, salvo la coma o el punto de unos centavos solos (.50).
+  if (!/^(\D*[\s+-])?[.,]\d{1,2}\D*$/.test(t)) {
+    t = t.replace(/^\D+/, '').replace(/(\d)['´`’](?=\d{3}(?!\d))/g, '$1.').replace(/^(\d{1,3})[ \u00a0](?=\d{3}\.\d{3}(?!\d))/, '$1.');
+    // Un PDF a veces deja un espacio de más al lado de la coma o del punto (125.000, 50). Si sin él queda bien escrito, es ése.
+    var junto = t.replace(/\s/g, '').replace(/\D+$/, '');
+    if (/^(0|[1-9]\d{0,2}(\.\d{3})*)(,\d{1,2})?$/.test(junto)) return junto;
+    // Termina donde termina el número: 125.000(50%). Y de dos celdas copiadas juntas, la primera.
+    t = t.replace(/^(\d+[.,][\d.,]*)[^\d.,][\s\S]*$/, '$1');
+  }
   t = t.replace(/[^\d.,]/g, '').replace(/[.,]+$/, '');
   if (/^\d{1,3}(,\d{3})+\.\d+$/.test(t) || /^\d{1,3}(,\d{3}){2,}$/.test(t)) return t.replace(/,/g, '').replace('.', ',');
   var m = /^(\d{1,3}(?:\.\d{3})+|\d*)\.(\d+)$/.exec(t);
