@@ -93504,38 +93504,57 @@ function spTablaHtml(arr, vista) {
 // los centavos entraban en los pesos: 125000,50 quedaba en 12.500.050, cien veces más.
 //
 // Y EL PUNTO PUEDE SER LA COMA: es lo que escribe el teclado numérico, y se descartaba con el mismo resultado. Si detrás
-// vienen tres cifras eran los miles puestos a mano (1.250.000), salvo que adelante ya haya más de tres: 125000.505 no
-// son miles. Se mira QUÉ SE ESCRIBIÓ y no cómo quedó el texto, que tiene puntos puestos por esta misma función: al
-// borrar las últimas tres cifras de 125.000 queda «125.», y nadie escribió una coma.
+// vienen tres cifras eran los miles puestos a mano (1.250.000), salvo que adelante haya más de tres escritas de corrido:
+// en 125000.505 la última sobra. Se mira QUÉ SE ESCRIBIÓ y no cómo quedó el texto, que tiene puntos puestos por esta
+// misma función: al borrar las últimas tres cifras de 125.000 queda «125.», y nadie escribió una coma.
 function spMontoFormatear(inp, ev) {
   ev = ev || (typeof event !== 'undefined' && event) || {};
-  var tipo = ev.inputType || '', puso = ev.data || '', entra = ev.type === 'focus';
-  var v = inp.value, caret = inp.selectionStart, borra = tipo.indexOf('delete') === 0;
-  if (!inp._sp) inp.addEventListener('compositionend', function() { spMontoArmado(inp); });
-  // Lo que se sabe de la última tecla: cómo quedó el casillero, si la coma se escribió como punto, si los miles se
-  // están separando a mano, y a dónde se vuelve si se borra la cifra que los hizo miles. Vale mientras se escribe: al
-  // volver a entrar al casillero se empieza de nuevo.
-  if (!inp._sp || entra) inp._sp = { quedo: entra ? v : '' };
-  var st = inp._sp, sabe = {};
+  var tipo = ev.inputType || '', puso = ev.data || '', entra = ev.type === 'focus', borra = tipo.indexOf('delete') === 0;
+  var v = inp.value, caret = inp.selectionStart, bien = /^(\d{1,3}(\.\d{3})*)?(,\d{0,2})?$/;       // como lo escribe esta función
+  if (!inp._sp) {
+    // Un teclado que arma el número antes de entregarlo. Lo que estaba marcado se va: no cuenta como lo que había.
+    inp.addEventListener('compositionstart', function() {
+      inp._sp.quedo = inp.value.slice(0, inp.selectionStart) + inp.value.slice(inp.selectionEnd);
+    });
+    inp.addEventListener('compositionend', function() { spMontoArmado(inp); });
+    inp.addEventListener('blur', function() {
+      // Irse a mirar otra ventana no es salir: el casillero sigue siendo el activo, y al volver se sigue donde se estaba.
+      inp._sp.vuelve = document.activeElement === inp;
+      // Los ceros que quedaron adelante al borrar la primera cifra esperan a la nueva. Si no vino, se van.
+      if (!inp._sp.vuelve && /^0[\d.]/.test(inp.value)) inp.value = spMontoTexto(spMontoValor(inp.value));
+    });
+  }
+  // Lo que se sabe hasta la última tecla: cómo quedó el casillero, si los miles están separados a mano —o ya estaban—, si
+  // la coma se escribió como punto, y los centavos que había cuando ese punto se puso delante de ellos. Al volver a entrar
+  // al casillero se empieza de nuevo. Un importe soltado con el mouse entra antes que el aviso: todavía está sin acomodar.
+  if (!inp._sp || (entra && !inp._sp.vuelve)) {
+    inp._sp = { quedo: entra && bien.test(v) ? v : '', miles: entra && v.indexOf('.') >= 0 };
+  }
+  var st = inp._sp;
   if (ev.isComposing || v === st.quedo) return;
-  var sigue = puso && v.slice(0, caret - puso.length) + v.slice(caret) === st.quedo;
-  var retrocede = borra && v === st.quedo.slice(0, -1);
+  var resto = v.slice(0, caret - puso.length) + v.slice(caret);          // lo que había, sin lo que se acaba de escribir
+  var sigue = borra ? v === st.quedo.slice(0, -1) : resto === st.quedo;
+  var sabe = { miles: st.miles && /\d/.test(resto) }, mudo = !puso && !borra;              // mudo: no dice qué se pegó
   var solo = function(t) { return t.replace(/[^\d.,]/g, ''); };
-  if (!tipo || tipo.indexOf('history') === 0 || (puso.length > 1 && solo(puso) === solo(v))) {
-    v = spMontoEntero(v);                                               // entró entero: pegado, soltado, deshecho
-  } else if (puso.length > 1) {
-    return spMontoArmado(inp);                                          // un pedazo: se escribe tecla por tecla
+  if (tipo.indexOf('history') === 0 && st.quedo) {                      // deshacer o rehacer: si no deja un importe, nada
+    if (!bien.test(v)) v = st.quedo;
+  } else if (!tipo || (mudo && !st.quedo) || (puso.length > 1 && solo(puso) === solo(v))) {
+    v = spMontoEntero(v);                                               // entró entero: pegado, soltado, una sugerencia
+    sabe.miles = v.indexOf('.') >= 0;
+  } else if (mudo || puso.length > 1) {
+    return spMontoArmado(inp, puso);                                    // un pedazo: se escribe tecla por tecla
   } else if (puso === '.' && (v[caret] === ',' || (v.indexOf(',') < 0 && v.slice(caret).replace(/\D/g, '').length < 3))) {
+    sabe.punto = true;
+    sabe.centavos = v[caret] === ',' ? v.slice(caret) : '';
     v = v.slice(0, caret - 1) + ',' + v.slice(caret);
-    sabe = { punto: true, miles: sigue && st.miles };
-  } else if (retrocede && st.volver) {
-    v = st.volver;
-    sabe = { punto: true, miles: st.eran };
-  } else if (st.punto && (sigue || retrocede) && puso !== ',') {
-    sabe = { punto: true, miles: st.miles };
+  } else if (st.punto && sigue && puso !== ',') {
     if (caret === v.length && /,\d{3}$/.test(v) && (st.miles || /^[1-9]\d{0,2},/.test(v))) {
-      sabe = { miles: true, eran: st.miles, volver: v.slice(0, -1) };
-      v = v.replace(',', '');
+      v = v.replace(',', '') + st.centavos;
+      caret--;
+      sabe.miles = true;
+    } else {
+      sabe.punto = true;
+      sabe.centavos = st.centavos;
     }
   }
   // Dígitos y coma a la izquierda del cursor: es el ancla que sobrevive al reformateo. Una segunda coma no cuenta: se va.
@@ -93562,16 +93581,25 @@ function spMontoFormatear(inp, ev) {
     }
   }
   if (antes === 0) pos = 0;
+  // Suprimir delante de un punto lo saca y acá se lo vuelve a poner: se lo saltea, o no avanza nunca.
+  if (tipo === 'deleteContentForward' && salida === st.quedo) pos++;
   try { inp.setSelectionRange(pos, pos); } catch (_) {}
 }
 
 // Lo que entró de a varias letras —un pedazo pegado, o un teclado de teléfono que arma el número y lo entrega al final: si
-// se lo toca en el medio, lo repite— se vuelve a escribir tecla por tecla donde iba.
-function spMontoArmado(inp) {
-  var q = inp._sp.quedo, v = inp.value, alFinal = inp.selectionStart === v.length, a = 0, b = 0;
+// se lo toca en el medio, lo repite— se vuelve a escribir tecla por tecla donde iba. De lo pegado se sabe dónde cayó; de lo
+// que armó el teclado, no: es en lo que difieren los dos textos.
+function spMontoArmado(inp, puso) {
+  var q = inp._sp.quedo, v = inp.value, hasta = inp.selectionStart, alFinal = hasta === v.length, a = 0, b = 0;
   if (v === q) return;
-  while (a < q.length && q[a] === v[a]) a++;
-  while (b < Math.min(q.length, v.length) - a && q[q.length - 1 - b] === v[v.length - 1 - b]) b++;
+  puso = (puso || '').replace(/[\r\n]/g, '');
+  if (puso && v.slice(0, hasta).slice(-puso.length) === puso) {
+    a = hasta - puso.length;
+    b = v.length - hasta;
+  } else {
+    while (a < q.length && q[a] === v[a]) a++;
+    while (b < Math.min(q.length, v.length) - a && q[q.length - 1 - b] === v[v.length - 1 - b]) b++;
+  }
   inp.value = q.slice(0, a) + q.slice(q.length - b);
   inp.setSelectionRange(a, a);
   if (a + b < q.length) spMontoFormatear(inp, { inputType: 'delete' });
@@ -93589,7 +93617,10 @@ function spMontoArmado(inp) {
 // 1,250,000.50 · 1,250,000 · 125000.50 · 125.000.50. Los demás se leen como se escribe acá, el punto en los miles y la
 // coma en los centavos: 1.250 son mil doscientos cincuenta.
 function spMontoEntero(t) {
-  t = t.replace(/[^\d.,]/g, '').replace(/[.,]+$/, '');                  // «$ 1.250,50.-»
+  // «Imp. $ 1.250,50.-»: lo de adelante no es del importe, salvo la coma o el punto de unos centavos solos (.50). Y de dos
+  // celdas copiadas juntas, la primera.
+  if (!/^(\D*[\s+-])?[.,]\d{1,2}\D*$/.test(t)) t = t.replace(/^\D+/, '').replace(/^(\d+[.,]\S*)\s.*$/, '$1');
+  t = t.replace(/[^\d.,]/g, '').replace(/[.,]+$/, '');
   if (/^\d{1,3}(,\d{3})+\.\d+$/.test(t) || /^\d{1,3}(,\d{3}){2,}$/.test(t)) return t.replace(/,/g, '').replace('.', ',');
   var m = /^(\d{1,3}(?:\.\d{3})+|\d*)\.(\d+)$/.exec(t);
   return m && !(m[2].length === 3 && /^[1-9]\d{0,2}(\.|$)/.test(m[1])) ? m[1] + ',' + m[2] : t;
@@ -93694,6 +93725,9 @@ function spNuevaAbrir(id) {
         var el = document.getElementById(k);
         if (el && b[k] !== undefined && k !== 'sp-n-autorizador') el.value = b[k];
       });
+      // Si la página se recargó mientras un teclado de teléfono armaba el importe, quedó guardado sin acomodar.
+      var im = document.getElementById('sp-n-monto');
+      if (/\.\d{1,2}$|\d{4}/.test(im.value)) im.value = spMontoTexto(spMontoValor(spMontoEntero(im.value)));
       SP.borradorAut = b['sp-n-autorizador'] || '';
       toast('Se recuperó lo que habías escrito', 'ok');
     } else { SP.borradorAut = ''; }
@@ -94737,8 +94771,10 @@ function spAyudaHtml(d) {
     + '<li><strong>+ Solicitar un pago</strong> y completá: proveedor, <strong>cuenta corriente (solo números)</strong>, '
       + 'concepto, monto y moneda. La cuenta es obligatoria porque es con lo que se rastrea el pago en el sistema.</li>'
     + '<li><span class="sp-chica">V1179</span> <strong>Los centavos</strong> se escriben con coma o con el punto del '
-      + 'teclado numérico: <em>125000,50</em> queda <em>125.000,50</em>. Los puntos de los miles los pone la pantalla; '
-      + 'si los escribís vos, un punto seguido de tres cifras son miles: <em>1.250</em> son mil doscientos cincuenta. '
+      + 'teclado numérico: <em>125000,50</em> queda <em>125.000,50</em>. Los puntos de los miles los pone la pantalla. '
+      + 'Si los escribís vos, ponelos todos: un punto seguido de tres cifras son miles (<em>1.250</em> son mil '
+      + 'doscientos cincuenta), pero después de cuatro o más cifras de corrido van los centavos (<em>1250.50</em> son '
+      + 'mil doscientos cincuenta con cincuenta). '
       + 'Hasta la V1178 los centavos entraban como pesos y el importe quedaba hasta cien veces más grande: si '
       + 'cargaste un pago con centavos, revisá el importe.</li>'
     + '<li>Escribí la <strong>condición de pago</strong> como la acordaste con el proveedor '

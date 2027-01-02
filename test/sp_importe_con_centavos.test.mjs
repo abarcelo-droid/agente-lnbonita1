@@ -27,9 +27,10 @@ function fuente(nombre) {
 // `event` es el del navegador: la función lo mira para saber qué se escribió. Los tipos y los datos de acá abajo son los
 // que manda Chrome, anotados de un Chrome de verdad.
 const NUEVAS = ['spMontoEntero', 'spMontoArmado'];
-const m = new Function('Event', 'var event = null;' + ['spMontoFormatear', ...NUEVAS, 'spMontoValor', 'spMontoTexto'].filter(n => !NUEVAS.includes(n) || PANEL.includes('function ' + n + '(')).map(fuente).join('\n')
+const doc = { activeElement: null };
+const m = new Function('Event', 'document', 'var event = null;' + ['spMontoFormatear', ...NUEVAS, 'spMontoValor', 'spMontoTexto'].filter(n => !NUEVAS.includes(n) || PANEL.includes('function ' + n + '(')).map(fuente).join('\n')
   + '\nreturn { formatear: function(inp, ev) { event = ev; spMontoFormatear(inp); event = null; }, valor: spMontoValor, texto: spMontoTexto };')(
-  class { constructor(type) { this.type = type; } });
+  class { constructor(type) { this.type = type; } }, doc);
 
 function casillero(valor) {
   const oyen = {};
@@ -50,6 +51,9 @@ function casillero(valor) {
     inp, avisos: 0,
     // Se entra al casillero: el navegador avisa una vez, antes de la primera tecla.
     tocar() { m.formatear(inp, { type: 'focus' }); return c; },
+    salir() { oyen.blur(); return c; },
+    // A mirar la factura en otra ventana, y de vuelta: el navegador avisa lo mismo que al salir, pero sigue siendo el activo.
+    otraVentana(mientras) { doc.activeElement = inp; oyen.blur(); if (mientras) inp.value = mientras; m.formatear(inp, { type: 'focus' }); doc.activeElement = null; return c; },
     entra(txt, tipo, mas) { return cambia(inp.selectionStart, inp.selectionEnd, txt, { inputType: tipo, data: txt, ...mas }); },
     escribir(txt) { for (const t of txt) c.entra(t, 'insertText'); return c; },
     pegar(txt) { return c.entra(txt, 'insertFromPaste'); },
@@ -72,6 +76,7 @@ function casillero(valor) {
     abrir(v) { inp.value = v; return c.cursor(v.length).tocar(); },
     // Un teclado que arma el número antes de entregarlo: los pasos son cómo va quedando el casillero.
     armando(...pasos) {
+      oyen.compositionstart();
       for (const t of pasos) {
         inp.value = t; c.cursor(t.length);
         m.formatear(inp, { inputType: 'insertCompositionText', data: t, isComposing: true });
@@ -174,18 +179,59 @@ test('con el punto, una cifra de más sobra: son miles sólo si adelante hay de 
     ['950,5.07', '950,50'], ['950.,505', '950,50'],
   ]) assert.equal(casillero().escribir(tecleado).ve, ve, 'se escribió ' + tecleado);
   assert.equal(casillero().escribir('.50').guarda, 0.5);
-  // 950.505 puede ser cualquiera de las dos: borrar la última vuelve a los centavos, y seguir escribiendo también anda.
+  // Ya son miles: borrar la última saca esa cifra, como si se hubieran escrito sin el punto.
   const c = casillero().escribir('950.505').borrar();
-  assert.equal(c.ve, '950,50');
-  assert.equal(c.borrar().ve, '950,5');
-  assert.equal(c.escribir('7').ve, '950,57');
-  assert.equal(c.escribir('7').ve, '950.577');
+  assert.equal(c.ve, '95.050');
+  assert.equal(c.escribir('7').ve, '950.507');
+  assert.equal(casillero().escribir('50.000').borrar().ve, '5.000', 'sobraba un cero');
+  assert.equal(casillero().escribir('50.000').cursor(4).borrar().conCursor, '5.0|00');
   assert.equal(casillero().escribir('1.250.000').borrar().escribir('5').ve, '1.250.005');
   // Una cifra metida en el medio de los centavos no los hace miles, ni los centavos vueltos a escribir.
   assert.equal(casillero().escribir('950.55').cursor(5).escribir('5').ve, '950,55');
   assert.equal(casillero().escribir('950.50').marcar(4).escribir('505').ve, '950,50');
   // Borrar todo es borrar todo.
   assert.equal(casillero().escribir('950.505').marcar(0).borrar().ve, '');
+});
+
+test('con los puntos de los miles puestos a mano se puede corregir una cifra y seguir', () => {
+  // La cifra de más se borra, se pisa o se corta; y mientras tanto se puede ir a mirar la factura y volver.
+  assert.equal(casillero().escribir('203.4903').borrar().escribir('.000').ve, '203.490.000');
+  assert.equal(casillero().escribir('1.2500').borrar().escribir('.000').ve, '1.250.000');
+  assert.equal(casillero().escribir('1.259').marcar(4).escribir('0.000').ve, '1.250.000');
+  assert.equal(casillero().escribir('1.250.999').marcar(5).escribir('.000').ve, '1.250.000');
+  assert.equal(casillero('1.250.000').marcar(5).escribir('.500').ve, '1.250.500');
+  assert.equal(casillero('1.250.000').marcar(5).cortar().pegar('.000').ve, '1.250.000', 'cortar y volver a pegar lo mismo');
+  assert.equal(casillero().escribir('1.250.000').marcar(6).pegar('500').ve, '1.250.500');
+  assert.equal(casillero().escribir('1.250.01').borrar().escribir('00').ve, '1.250.000');
+  assert.equal(casillero().escribir('1.250').otraVentana().escribir('.000').ve, '1.250.000');
+  assert.equal(casillero().escribir('1.250.0').otraVentana().escribir('00').ve, '1.250.000');
+  assert.equal(casillero().escribir('1.250').salir().tocar().escribir('.000').ve, '1.250.000');
+  assert.equal(casillero().pegar('1.250').escribir('.000').ve, '1.250.000');
+  assert.equal(casillero('1.250').escribir('.000').ve, '1.250.000', 'el importe ya estaba, con sus puntos a la vista');
+  // Y los centavos también siguen andando.
+  assert.equal(casillero().escribir('1.2500').borrar().escribir('.50').ve, '1.250,50');
+  assert.equal(casillero('1.250').escribir('.50').ve, '1.250,50');
+  assert.equal(casillero('0').escribir('.505').ve, '0,50');
+  assert.equal(casillero().escribir('950.50').marcar(0, 3).borrar().escribir('12').cursor(5).escribir('5').ve, '12,50', 'se cambiaron los pesos: los centavos ya estaban');
+  // Borrado todo, no queda nada de antes: 4600.505 no son miles.
+  assert.equal(casillero().escribir('1.250').marcar(0).borrar().escribir('4600.505').ve, '4.600,50');
+  assert.equal(casillero().escribir('1.250').marcar(0).escribir('4600.505').ve, '4.600,50');
+  assert.equal(casillero('1.250').marcar(0).pegar('4600').escribir('.505').ve, '4.600,50');
+});
+
+test('cambiar sólo los pesos deja los centavos que había', () => {
+  const pesos = (v) => v.indexOf(',');
+  for (const [habia, nuevos, queda] of [
+    ['125.000,50', '98.500', '98.500|,50'], ['1.250.000,50', '1.000.000', '1.000.000|,50'], ['12.500,50', '13.800', '13.800|,50'],
+    ['6.077.200,5', '6.140.101', '6.140.101|,5'], ['125.000,50', '98500', '98.500|,50'], ['125.000,50', '850', '850|,50'],
+  ]) {
+    assert.equal(casillero(habia).marcar(0, pesos(habia)).escribir(nuevos).conCursor, queda, 'pisando los pesos de ' + habia);
+    assert.equal(casillero(habia).cursor(pesos(habia)).borrar(pesos(habia)).escribir(nuevos).conCursor, queda, 'borrándolos de a uno');
+    assert.equal(casillero(habia).marcar(0, pesos(habia)).pegar(nuevos).conCursor, queda, 'pegando ' + nuevos);
+  }
+  // Con dos cifras detrás del punto, son los centavos nuevos.
+  assert.equal(casillero('125.000,50').marcar(0, 7).escribir('98.75').ve, '98,75');
+  assert.equal(casillero('125.000,50').marcar(0, 7).escribir('98500.75').ve, '98.500,75');
 });
 
 test('corregir en el medio deja el cursor donde se estaba escribiendo', () => {
@@ -210,6 +256,22 @@ test('corregir en el medio deja el cursor donde se estaba escribiendo', () => {
   assert.equal(casillero('1.000.000').cursor(0).suprimir().escribir('2').ve, '2.000.000');
   // Borrar lo de adelante deja el cursor adelante.
   assert.equal(casillero('1.234.567').marcar(0, 2).suprimir().conCursor, '|234.567');
+  // Suprimir pasa por encima de los puntos: no se queda trabado delante de uno.
+  const s = casillero('1.250.000').cursor(1).suprimir();
+  assert.equal(s.conCursor, '1.|250.000');
+  assert.equal(s.suprimir().suprimir().conCursor, '1|0.000');
+  assert.equal(casillero('1.250.000').cursor(2).borrar().conCursor, '1|.250.000', 'ni Retroceso detrás');
+});
+
+test('los ceros que quedan adelante al borrar la primera cifra se van al salir', () => {
+  const c = casillero().escribir('10500').cursor(0).suprimir();
+  assert.equal(c.ve, '0.500');
+  assert.equal(c.guarda, 500);
+  assert.equal(c.salir().ve, '500');
+  assert.equal(c.guarda, 500, 'salir no cambia el importe');
+  for (const v of ['0,50', '0', '', '1.250,50', ',5']) assert.equal(casillero(v).salir().ve, v);
+  assert.equal(casillero('000.000,75').salir().ve, '0,75');
+  assert.equal(casillero().escribir('10500').cursor(0).suprimir().otraVentana().escribir('2').ve, '20.500', 'mirar otra ventana no es salir');
 });
 
 test('borrar las últimas cifras no convierte en centavos lo que se escriba después', () => {
@@ -270,6 +332,10 @@ test('un teclado que arma el número antes de entregarlo no lo repite, ni toma p
     ['1.250', ['1.2505'], '12.505|'], ['1.250', ['1.25'], '125|'], ['1.250', ['1.250.', '1.250.5', '1.250.50'], '1.250,50|'],
     ['12.345,67', ['12.345,6', '12.345,68'], '12.345,68|'], ['1.050.000', ['050.000'], '050.000|'], ['1.250', ['300'], '300|'], ['125.000', [''], '|'],
   ]) assert.equal(casillero(habia).armando(...pasos).conCursor, conCursor, habia + ' → ' + pasos.at(-1));
+  assert.equal(casillero('50.000').armando('50.0000', '50.00000', '50.000000').conCursor, '50.000.000|', 'lo que agrega es igual a lo que ya estaba');
+  // Lo que estaba marcado se reemplaza: lo armado es un importe nuevo, aunque a la vista se parezca al de antes.
+  assert.equal(casillero('1.250').marcar(0).armando('1', '1.', '1.2', '1.25').ve, '1,25');
+  assert.equal(casillero('125.000,50').marcar(0, 7).armando('9,50', '98,50', '98.,50', '98.5,50', '98.50,50', '98.500,50').ve, '98.500,50');
   // Lo dejó como estaba: no hay nada que avisar.
   assert.equal(casillero('1.250').armando('1.2505', '1.250').avisos, 0);
 });
@@ -278,7 +344,25 @@ test('un pedazo pegado vale lo mismo que escrito', () => {
   for (const [habia, desde, hasta, txt, conCursor] of [
     ['125.000', 7, 7, '.50', '125.000,50|'], ['125.000', 7, 7, ',50', '125.000,50|'], ['5', 1, 1, '1.250', '51.250|'],
     ['1.234.567', 2, 5, '99', '199|.567'], ['950,55', 4, 6, '07', '950,07|'], ['950,55', 0, 3, '12', '12|,55'],
+    // Lo pegado es igual a lo que tiene al lado: cuenta dónde se pegó, no dónde empiezan a diferir los textos.
+    ['50.000', 6, 6, '000', '50.000.000|'], ['125.000', 3, 7, '.50', '125,50|'], ['11.111', 1, 1, '1', '11|1.111'], ['950,55', 0, 3, '98.765,25', '98.765,25|'],
+    ['125.000', 3, 7, '.50\n', '125,50|'],
   ]) assert.equal(casillero(habia).marcar(desde, hasta).pegar(txt).conCursor, conCursor, 'se pegó «' + txt + '» en ' + habia);
+});
+
+test('si el navegador dice que pegó otra cosa, vale lo que quedó', () => {
+  assert.equal(casillero('125.000').entra('.50', 'insertFromPaste', { data: 'Importe total: 50' }).conCursor, '125.000,50|');
+});
+
+test('si el navegador no dice qué se pegó, también', () => {
+  const mudo = (c, txt) => c.entra(txt, 'insertFromPaste', { data: null }).conCursor;
+  assert.equal(mudo(casillero(), '125000.50'), '125.000,50|');
+  assert.equal(mudo(casillero(), '1,250,000.50'), '1.250.000,50|');
+  assert.equal(mudo(casillero('125.000'), '.50'), '125.000,50|');
+  assert.equal(mudo(casillero('950,55').marcar(0, 3), '98.765'), '98.765|,55');
+  assert.equal(mudo(casillero('125.000').marcar(4), '50'), '12.550|');
+  // Y si no dice ni que se pegó, lo puso otro programa: es un importe entero, aunque hubiera otro.
+  assert.equal(casillero('950,50').marcar(0).entra('1,250,000.50', undefined, { data: null }).ve, '1.250.000,50');
 });
 
 test('de una sola vez: con coma, con punto o como lo copia un sistema en inglés', () => {
@@ -290,6 +374,11 @@ test('de una sola vez: con coma, con punto o como lo copia un sistema en inglés
     // Como se escribe a mano en una factura, y dos renglones copiados juntos.
     ['$ 1.250,50.-', '1.250,50'], ['$125.000.-', '125.000'], ['$ 125000.50.-', '125.000,50'], ['1,250,000.-', '1.250.000'],
     ['1.250,50 1.300,00', '1.250,50'], ['125000.50\n', '125.000,50'], ['1,250,000.50\n', '1.250.000,50'],
+    // Con una etiqueta adelante: su punto no es del importe.
+    ['Imp. 125000.50', '125.000,50'], ['Imp.125000', '125.000'], ['Imp. 1.250', '1.250'], ['Total.. $ 950.50', '950,50'], ['$ .50', ',50'], ['-,5', ',5'],
+    ['Bs. 5000', '5.000'], ['U$S. 1250', '1.250'], ['$.125000', '125.000'], ['Imp. 50', '50'], ['$ .125000', '125.000'],
+    // Dos celdas copiadas juntas: la primera. Un espacio en los miles no son dos celdas.
+    ['12.500 800', '12.500'], ['12.500\t800', '12.500'], ['1 250 000,50', '1.250.000,50'], ['125.000,50 ARS', '125.000,50'],
     // Una coma sola es la de los centavos: es como se escribe acá.
     ['125,5', '125,5'], ['125,000', '125,00'], ['sin números', ''],
   ]) {
@@ -298,6 +387,39 @@ test('de una sola vez: con coma, con punto o como lo copia un sistema en inglés
       assert.equal(casillero().entra(txt, tipo).ve, ve, tipo + ' «' + txt + '»');
     }
     for (const tipo of ['historyUndo', undefined]) assert.equal(casillero().entra(txt, tipo, { data: null }).ve, ve, tipo + ' «' + txt + '»');
+  }
+});
+
+test('un importe soltado con el mouse queda acomodado', () => {
+  // El navegador primero pone el texto, después avisa que se entró al casillero y recién ahí que cambió.
+  for (const [txt, ve] of [['125000.50', '125.000,50'], ['1250000', '1.250.000'], ['1.250', '1.250']]) {
+    const c = casillero();
+    c.inp.value = txt; c.cursor(txt.length).tocar();
+    m.formatear(c.inp, { inputType: 'insertFromDrop', data: txt });
+    assert.equal(c.ve, ve, 'se soltó ' + txt);
+  }
+});
+
+test('deshacer y rehacer no dejan un importe que nunca estuvo', () => {
+  const historia = (c, txt) => { c.inp.value = txt; c.cursor(txt.length); m.formatear(c.inp, { inputType: 'historyRedo', data: null }); return c.ve; };
+  // Lo que deja Chrome al rehacer un pegado, y al deshacerlo: vuelve a poner el texto pegado al lado del que ya está.
+  assert.equal(historia(casillero().pegar('125000'), '125.000125000'), '125.000');
+  assert.equal(historia(casillero().pegar('125000.50'), '125.000,50000.000'), '125.000,50');
+  assert.equal(historia(casillero().escribir('950.50').otraVentana('81,25'), '81,25950,50'), '81,25', 'el importe que había es el de ahora');
+  // Si lo que deja es un importe, es ése; los ceros de adelante no lo hacen centavos.
+  for (const [v, queda] of [['125.000,', '125.000,'], ['125.000', '125.000'], ['0.500', '500'], ['', '']]) assert.equal(historia(casillero('125.000,5'), v), queda);
+});
+
+// La ventana de «Solicitar un pago» de verdad, con lo que había quedado escrito.
+test('lo que se recupera al volver a abrir queda acomodado, aunque se haya cortado mientras el teclado lo armaba', () => {
+  const abrir = (monto) => {
+    const el = {}, de = (k) => (el[k] ||= { value: '', style: {}, classList: { add() {} }, addEventListener() {} });
+    new Function('document', 'SP', 'SP_CAMPOS', 'spBorradorLeer', 'spCargarAutorizadores', 'toast', 'spBorradorGuardar', ['spMontoEntero', 'spMontoValor', 'spMontoTexto', 'spNuevaAbrir'].map(fuente).join('\n') + '\nspNuevaAbrir();')(
+      { getElementById: de }, { listas: {} }, ['sp-n-prov', 'sp-n-monto'], () => ({ 'sp-n-prov': 'Juan', 'sp-n-monto': monto }), () => {}, () => {}, () => {});
+    return el['sp-n-monto'].value;
+  };
+  for (const [quedo, vuelve] of [['125000.50', '125.000,50'], ['12.5', '12,50'], ['1250', '1.250'], ['125.000,50', '125.000,50'], ['1.250', '1.250'], ['950.505', '950.505'], ['0.500', '0.500'], ['125.000,', '125.000,'], ['', '']]) {
+    assert.equal(abrir(quedo), vuelve, 'había quedado ' + quedo);
   }
 });
 
@@ -316,9 +438,13 @@ test('lo que dice el manual es lo que hace la pantalla', () => {
   assert.ok(ej, 'el manual de Órdenes de Pago no dice cómo se escriben los centavos');
   assert.equal(casillero().escribir(ej[1]).ve, ej[2]);
   assert.equal(casillero().escribir(ej[1].replace(',', '.')).ve, ej[2], 'dice que también con punto');
-  const mil = /un punto seguido de tres cifras son miles: <em>([\d.]+)<\/em> son mil doscientos cincuenta/.exec(pagos);
+  const mil = /un punto seguido de tres cifras son miles \(<em>([\d.]+)<\/em> son mil doscientos cincuenta\)/.exec(pagos);
   assert.ok(mil, 'el manual no aclara qué pasa con un punto seguido de tres cifras');
   assert.equal(casillero().escribir(mil[1]).guarda, 1250);
+  const corrido = /después de cuatro o más cifras de corrido van los centavos \(<em>([\d.]+)<\/em> son mil doscientos cincuenta con cincuenta\)/.exec(pagos);
+  assert.ok(corrido, 'ni que de corrido son centavos');
+  assert.equal(casillero().escribir(corrido[1]).guarda, 1250.5);
+  assert.equal(casillero().escribir('1250.000').guarda, 1250, 'después de cuatro cifras de corrido, también con tres');
   const resto = PANEL.replace(/'\s*\+\s*'/g, '');
   assert.ok(resto.includes('y se cambia escribiendo. Los centavos van con coma o con punto'), 'el manual del Comparador');
 });
